@@ -18,6 +18,9 @@ import 'device_command_handler.dart';
 @pragma('vm:entry-point')
 Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   try {
+    if (message.notification == null && message.data.isEmpty) {
+      return;
+    }
     WidgetsFlutterBinding.ensureInitialized();
     if (defaultTargetPlatform != TargetPlatform.android &&
         defaultTargetPlatform != TargetPlatform.iOS) {
@@ -284,6 +287,9 @@ class PushNotificationService {
 
       // Penanganan pesan saat aplikasi aktif di layar (Foreground)
       FirebaseMessaging.onMessage.listen((RemoteMessage message) async {
+        if (message.notification == null && message.data.isEmpty) {
+          return;
+        }
         final data = message.data;
         final type = data['type'] as String? ?? 'message';
         final title = data['title'] as String? ?? 'Pesan Baru';

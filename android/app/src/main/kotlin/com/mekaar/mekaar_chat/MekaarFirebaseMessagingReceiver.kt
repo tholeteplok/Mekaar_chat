@@ -2,6 +2,7 @@ package com.mekaar.mekaar_chat
 
 import android.content.Context
 import android.content.Intent
+import android.os.Parcelable
 import android.util.Log
 import com.google.firebase.messaging.RemoteMessage
 import io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingReceiver
@@ -51,11 +52,32 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             return
         }
 
+        // Guard v17+: abaikan event sistem non-pesan (mis. NOTIFICATION_DISMISS pada wrapped_intent
+        // atau message_type selain "gcm" seperti deleted_messages / send_event).
+        @Suppress("DEPRECATION")
+        val wrappedIntent: Parcelable? = intent.getParcelableExtra("wrapped_intent")
+        if (wrappedIntent is Intent) {
+            Log.d(TAG, "Broadcast event notifikasi (${wrappedIntent.action}) diabaikan.")
+            super.onReceive(context, intent)
+            return
+        }
+        val messageType = intent.getStringExtra("message_type")
+        if (messageType != null && messageType != "gcm") {
+            Log.d(TAG, "Broadcast message_type '$messageType' bukan pesan FCM. Diabaikan.")
+            super.onReceive(context, intent)
+            return
+        }
+
         val remoteMessage = try {
             RemoteMessage(extras)
         } catch (e: Exception) {
             Log.e(TAG, "Gagal mengurai RemoteMessage dari intent extras", e)
             super.onReceive(context, intent)
+            return
+        }
+
+        if (remoteMessage.notification == null && remoteMessage.data.isEmpty()) {
+            Log.d(TAG, "RemoteMessage kosong (tanpa notification & data). Diabaikan.")
             return
         }
 
