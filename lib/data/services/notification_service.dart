@@ -187,7 +187,7 @@ class NotificationService {
         iOS: iosSettings,
       );
       await _localNotificationsPlugin.initialize(
-        initSettings,
+        settings: initSettings,
         onDidReceiveNotificationResponse: _onDidReceiveNotificationResponse,
       );
       await _createNotificationChannels();
@@ -234,10 +234,14 @@ class NotificationService {
 
       // Hapus channel pesan legacy agar cache low/default importance dari OS direset
       try {
-        await androidImpl.deleteNotificationChannel(legacyOldMessageChannelId);
+        await androidImpl.deleteNotificationChannel(
+          channelId: legacyOldMessageChannelId,
+        );
       } catch (_) {}
       try {
-        await androidImpl.deleteNotificationChannel(legacyMessageChannelId);
+        await androidImpl.deleteNotificationChannel(
+          channelId: legacyMessageChannelId,
+        );
       } catch (_) {}
 
       // 2. Channel Pesan Masuk v3 (High Importance, suara & getar default)
@@ -393,12 +397,41 @@ class NotificationService {
     }
   }
 
+  /// Memastikan pemanggilan `show()` aman meski driver platform lokal belum
+  /// terinisialisasi (mis. pada unit/widget test atau platform non-mobile).
+  static Future<void> _safeShowNotification({
+    required int id,
+    required String title,
+    required String body,
+    required NotificationDetails notificationDetails,
+    required String contextLabel,
+    String? payload,
+  }) async {
+    try {
+      await _localNotificationsPlugin.show(
+        id: id,
+        title: title,
+        body: body,
+        notificationDetails: notificationDetails,
+        payload: payload,
+      );
+    } catch (e) {
+      _logger.e("NotificationService: Gagal menampilkan $contextLabel: $e");
+    }
+  }
+
+  /// Memastikan pemanggilan `cancel()` aman meski driver platform lokal belum
+  /// terinisialisasi (mis. `LateInitializationError` di widget test).
+  static Future<void> _safeCancelNotification(int id) async {
+    try {
+      await _localNotificationsPlugin.cancel(id: id);
+    } catch (_) {}
+  }
+
   /// Batalkan notifikasi pesan untuk [roomId] tertentu (misal saat room dibuka).
   static Future<void> cancelMessageNotification(String roomId) async {
     final notificationId = getMessageNotificationId(roomId);
-    try {
-      await _localNotificationsPlugin.cancel(notificationId);
-    } catch (_) {}
+    await _safeCancelNotification(notificationId);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
         await const MethodChannel('com.mekaar.mekaar_chat/call_intent')
@@ -530,17 +563,14 @@ class NotificationService {
       ),
     );
 
-    try {
-      await _localNotificationsPlugin.show(
-        notificationId,
-        title,
-        body,
-        details,
-        payload: effectiveRoute.encodePayload(),
-      );
-    } catch (e) {
-      _logger.e("NotificationService: Gagal menampilkan notifikasi pesan: $e");
-    }
+    await _safeShowNotification(
+      id: notificationId,
+      title: title,
+      body: body,
+      notificationDetails: details,
+      payload: effectiveRoute.encodePayload(),
+      contextLabel: 'notifikasi pesan',
+    );
   }
 
   static Future<void> showMissedCallNotification({
@@ -607,24 +637,20 @@ class NotificationService {
       ),
     );
 
-    try {
-      await _localNotificationsPlugin.show(
-        notificationId,
-        'Panggilan Tak Terjawab',
-        '$callerName mencoba menghubungi Anda (${callType == "video" ? "Video" : "Suara"})',
-        details,
-        payload: NotificationRoute(
-          type: NotificationRouteType.message,
-          roomId: roomId,
-          chatName: callerName,
-          otherUserId: callerId,
-        ).encodePayload(),
-      );
-    } catch (e) {
-      _logger.e(
-        "NotificationService: Gagal menampilkan notifikasi panggilan tak terjawab: $e",
-      );
-    }
+    await _safeShowNotification(
+      id: notificationId,
+      title: 'Panggilan Tak Terjawab',
+      body:
+          '$callerName mencoba menghubungi Anda (${callType == "video" ? "Video" : "Suara"})',
+      notificationDetails: details,
+      payload: NotificationRoute(
+        type: NotificationRouteType.message,
+        roomId: roomId,
+        chatName: callerName,
+        otherUserId: callerId,
+      ).encodePayload(),
+      contextLabel: 'notifikasi panggilan tak terjawab',
+    );
   }
 
   static Future<void> showNormalNotification({
@@ -666,18 +692,20 @@ class NotificationService {
       ),
     );
 
-    await _localNotificationsPlugin.show(
-      _tripNotificationId(tripId),
-      '📍 Konfirmasi Tiba di $destinationLabel',
-      'Waktu perkiraan tiba Anda telah lewat $graceMinutes menit. '
+    await _safeShowNotification(
+      id: _tripNotificationId(tripId),
+      title: '📍 Konfirmasi Tiba di $destinationLabel',
+      body:
+          'Waktu perkiraan tiba Anda telah lewat $graceMinutes menit. '
           'Apakah Anda sudah sampai?',
-      details,
+      notificationDetails: details,
       payload: '$_tripPayloadPrefix$tripId',
+      contextLabel: 'notifikasi konfirmasi trip',
     );
   }
 
   static Future<void> cancelTripConfirmationNotification(String tripId) =>
-      _localNotificationsPlugin.cancel(_tripNotificationId(tripId));
+      _safeCancelNotification(_tripNotificationId(tripId));
 
   static Future<void> showIncomingCallNotification({
     required String callerName,
@@ -725,11 +753,11 @@ class NotificationService {
         categoryIdentifier: 'incoming_call',
       ),
     );
-    await _localNotificationsPlugin.show(
-      incomingCallNotificationId,
-      callType == 'video' ? 'Panggilan video masuk' : 'Panggilan masuk',
-      callerName,
-      details,
+    await _safeShowNotification(
+      id: incomingCallNotificationId,
+      title: callType == 'video' ? 'Panggilan video masuk' : 'Panggilan masuk',
+      body: callerName,
+      notificationDetails: details,
       payload:
           (route ??
                   NotificationRoute(
@@ -742,12 +770,13 @@ class NotificationService {
                     callType: callType,
                   ))
               .encodePayload(),
+      contextLabel: 'notifikasi panggilan masuk',
     );
   }
 
   static Future<void> cancelIncomingCallNotification() async {
     await AlarmService.stopCallRingtone();
-    await _localNotificationsPlugin.cancel(incomingCallNotificationId);
+    await _safeCancelNotification(incomingCallNotificationId);
   }
 
   static Future<void> showLocalSOSNotification({
@@ -782,11 +811,11 @@ class NotificationService {
       iOS: iosDetails,
     );
 
-    await _localNotificationsPlugin.show(
-      999,
-      title,
-      body,
-      details,
+    await _safeShowNotification(
+      id: 999,
+      title: title,
+      body: body,
+      notificationDetails: details,
       payload:
           (route ??
                   NotificationRoute(
@@ -797,6 +826,7 @@ class NotificationService {
                         (data?['victimName'] ?? data?['userName']) as String?,
                   ))
               .encodePayload(),
+      contextLabel: 'notifikasi SOS',
     );
   }
 
@@ -817,11 +847,12 @@ class NotificationService {
       iOS: iosDetails,
     );
 
-    await _localNotificationsPlugin.show(
-      888,
-      maskedVictimTitle,
-      maskedVictimBody,
-      details,
+    await _safeShowNotification(
+      id: 888,
+      title: maskedVictimTitle,
+      body: maskedVictimBody,
+      notificationDetails: details,
+      contextLabel: 'notifikasi masking korban',
     );
   }
 
