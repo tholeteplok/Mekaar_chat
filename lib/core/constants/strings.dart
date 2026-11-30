@@ -182,6 +182,22 @@ abstract final class MekaarCopy {
   static const String customAutoLockTitle = 'Kustom Kunci Otomatis';
   static const String customAutoLockSubtitle =
       'Pilih durasi waktu sebelum aplikasi terkunci otomatis';
+  static const String autoLockDisableDialogTitle =
+      'Nonaktifkan PIN Layar Masuk?';
+  static const String autoLockDisableDialogMessage =
+      'Jika Kunci Otomatis dimatikan, aplikasi tidak akan meminta PIN saat dibuka maupun saat kembali dari latar belakang. Siapa pun yang memegang perangkat dapat langsung membaca percakapan Anda, serta akses PIN Tamu dan PIN Darurat di layar masuk akan dilewati.';
+  static const String autoLockDisableKeepActiveAction = 'Tetap Aktif';
+  static const String autoLockDisableProceedAction = 'Lanjutkan';
+  static const String autoLockDisableDecoyVerifyTitle =
+      'Verifikasi PIN Keamanan';
+  static const String autoLockDisablePrimaryVerifyTitle =
+      'Verifikasi PIN Utama';
+  static const String autoLockDisableDecoyVerifySubtitle =
+      'Masukkan 6 digit PIN Anda untuk mematikan Kunci Otomatis';
+  static const String autoLockDisablePrimaryVerifySubtitle =
+      'Masukkan 6 digit PIN Utama untuk mematikan Kunci Otomatis';
+  static const String autoLockDisabledSnackbar =
+      'Kunci otomatis & PIN layar masuk dinonaktifkan.';
   static const String twoStepVerificationTitle = 'Verifikasi 2 Langkah';
   static const String twoStepDisableDialogTitle =
       'Matikan Verifikasi 2 Langkah';

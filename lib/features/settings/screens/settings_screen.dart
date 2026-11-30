@@ -536,13 +536,12 @@ class SettingsScreen extends ConsumerWidget {
             color: MekaarColors.warnAmber,
             size: 28,
           ),
-          title: 'Nonaktifkan PIN Layar Masuk?',
-          message:
-              'Jika Kunci Otomatis dimatikan, aplikasi tidak akan meminta PIN saat dibuka maupun saat kembali dari latar belakang. Siapa pun yang memegang perangkat dapat langsung membaca percakapan Anda, serta akses PIN Tamu dan PIN Darurat di layar masuk akan dilewati.',
+          title: MekaarCopy.autoLockDisableDialogTitle,
+          message: MekaarCopy.autoLockDisableDialogMessage,
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Tetap Aktif'),
+              child: const Text(MekaarCopy.autoLockDisableKeepActiveAction),
             ),
             ElevatedButton(
               style: ElevatedButton.styleFrom(
@@ -550,7 +549,7 @@ class SettingsScreen extends ConsumerWidget {
                 foregroundColor: Colors.white,
               ),
               onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Lanjutkan'),
+              child: const Text(MekaarCopy.autoLockDisableProceedAction),
             ),
           ],
         );
@@ -560,10 +559,12 @@ class SettingsScreen extends ConsumerWidget {
         final isDecoy = ref.read(authProvider).isDecoyActive;
         final verified = await MekaarPinVerificationSheet.verify(
           context,
-          title: isDecoy ? 'Verifikasi PIN Keamanan' : 'Verifikasi PIN Utama',
+          title: isDecoy
+              ? MekaarCopy.autoLockDisableDecoyVerifyTitle
+              : MekaarCopy.autoLockDisablePrimaryVerifyTitle,
           subtitle: isDecoy
-              ? 'Masukkan 6 digit PIN Anda untuk mematikan Kunci Otomatis'
-              : 'Masukkan 6 digit PIN Utama untuk mematikan Kunci Otomatis',
+              ? MekaarCopy.autoLockDisableDecoyVerifySubtitle
+              : MekaarCopy.autoLockDisablePrimaryVerifySubtitle,
           allowDuress: false,
           allowDecoy: false,
           bindToActiveSession: isDecoy,
@@ -577,7 +578,7 @@ class SettingsScreen extends ConsumerWidget {
       if (context.mounted) {
         MekaarSnackbar.warning(
           context,
-          'Kunci otomatis & PIN layar masuk dinonaktifkan.',
+          MekaarCopy.autoLockDisabledSnackbar,
         );
       }
       return;
