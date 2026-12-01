@@ -10,6 +10,9 @@ import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/mekaar_tab_header.dart';
+import '../../../core/widgets/mekaar_header_search_button.dart';
+import '../../../core/widgets/mekaar_state_view.dart';
+import '../../../core/widgets/mika_illustration.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_custom_duration_picker_sheet.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -34,8 +37,39 @@ import '../../chat/utils/nearby_permission_helper.dart';
 import '../widgets/settings_tiles.dart';
 import '../widgets/account_snippet_card.dart';
 
-class SettingsScreen extends ConsumerWidget {
+class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
+
+  /// Membuka bottom sheet durasi Kunci Otomatis (juga dipanggil dari luar).
+  static Future<void> showAutoLockBottomSheet(
+    BuildContext context,
+    WidgetRef ref,
+  ) =>
+      _SettingsScreenState._showAutoLockBottomSheet(context, ref);
+
+  @override
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  bool _isSearchActive = false;
+  String _searchQuery = '';
+  late final TextEditingController _searchController;
+  late final FocusNode _searchFocusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController();
+    _searchFocusNode = FocusNode();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _searchFocusNode.dispose();
+    super.dispose();
+  }
 
   Widget _buildAccountHeader(BuildContext context, WidgetRef ref) {
     return const AccountSnippetCard();
@@ -57,6 +91,42 @@ class SettingsScreen extends ConsumerWidget {
           title: MekaarCopy.lastSeenTitle,
           valueText: ref.watch(lastSeenPrivacyProvider).label,
           onTap: () => _showLastSeenSheet(context, ref),
+        ),
+        const SettingsDivider(),
+        SettingsNavTile(
+          icon: SolarIconsOutline.userCircle,
+          title: MekaarCopy.avatarPrivacyTitle,
+          valueText: ref.watch(avatarPrivacyProvider).label,
+          onTap: () => _showAudiencePrivacySheet(
+            context,
+            title: MekaarCopy.avatarPrivacyTitle,
+            current: ref.read(avatarPrivacyProvider),
+            onSelected: (sheetRef, value) =>
+                sheetRef.read(avatarPrivacyProvider.notifier).setPrivacy(value),
+          ),
+        ),
+        const SettingsDivider(),
+        SettingsNavTile(
+          icon: SolarIconsOutline.documentText,
+          title: MekaarCopy.bioPrivacyTitle,
+          valueText: ref.watch(bioPrivacyProvider).label,
+          onTap: () => _showAudiencePrivacySheet(
+            context,
+            title: MekaarCopy.bioPrivacyTitle,
+            current: ref.read(bioPrivacyProvider),
+            onSelected: (sheetRef, value) =>
+                sheetRef.read(bioPrivacyProvider.notifier).setPrivacy(value),
+          ),
+        ),
+        const SettingsDivider(),
+        SettingsNavTile(
+          icon: SolarIconsOutline.stopwatch,
+          title: MekaarCopy.defaultDisappearingTitle,
+          subtitle: MekaarCopy.defaultDisappearingSubtitle,
+          valueText: DefaultDisappearingNotifier.labelForHours(
+            ref.watch(defaultDisappearingHoursProvider),
+          ),
+          onTap: () => _showDefaultDisappearingSheet(context, ref),
         ),
         const SettingsDivider(),
         SettingsSwitchTile(
@@ -147,7 +217,7 @@ class SettingsScreen extends ConsumerWidget {
               valueText: currentAutoLock == AutoLockTimeout.custom
                   ? 'Kustom (${MekaarCustomDurationPickerSheet.formatDuration(customDuration)})'
                   : currentAutoLock.label,
-              onTap: () => showAutoLockBottomSheet(context, ref),
+              onTap: () => SettingsScreen.showAutoLockBottomSheet(context, ref),
             );
           },
         ),
@@ -329,6 +399,14 @@ class SettingsScreen extends ConsumerWidget {
           onTap: () =>
               Navigator.pushNamed(context, AppRoutes.chatThemeSettings),
         ),
+        const SettingsDivider(),
+        SettingsNavTile(
+          icon: SolarIconsOutline.ssdRound,
+          title: MekaarCopy.storageAndDataTitle,
+          subtitle: MekaarCopy.storageAndDataSubtitle,
+          onTap: () =>
+              Navigator.pushNamed(context, AppRoutes.storageSettings),
+        ),
       ],
     );
   }
@@ -355,45 +433,78 @@ class SettingsScreen extends ConsumerWidget {
   // BUILD UTAMA
   // ─────────────────────────────────────────────────
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final isDecoy = ref.watch(authProvider).isDecoyActive;
+    final trimmedQuery = _searchQuery.trim();
 
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
         child: Column(
           children: [
-            const MekaarTabHeader(title: MekaarCopy.settingsTitle),
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.only(top: 8, bottom: 20),
-                child: Column(
-                  children: [
-                    // ── Header Profil (tanpa header 'Akun') ──
-                    _buildAccountHeader(context, ref),
-
-                    // ── 1. Privasi (tersembunyi saat decoy/duress) ──
-                    if (!isDecoy) ...[_buildPrivacySection(context, ref)],
-
-                    // ── 2. Keamanan ──
-                    _buildSecuritySection(context, ref),
-
-                    // ── 3. Keselamatan & Guardian (tersembunyi saat decoy/duress) ──
-                    if (!isDecoy) ...[_buildSafetySection(context, ref)],
-
-                    // ── 4. Notifikasi & Suara ──
-                    _buildNotificationSection(context, ref),
-
-                    // ── 5. Tampilan ──
-                    _buildDisplaySection(context, ref),
-
-                    // ── 6. Informasi ──
-                    _buildAboutSection(context),
-
-                    const SizedBox(height: 110),
-                  ],
-                ),
+            MekaarTabHeader(
+              key: const ValueKey('settings_tab_header'),
+              title: MekaarCopy.settingsTitle,
+              isSearchActive: _isSearchActive,
+              isSubHeaderSearch: true,
+              searchController: _searchController,
+              searchFocusNode: _searchFocusNode,
+              searchHint: MekaarCopy.settingsSearchHint,
+              onSearchChanged: (value) =>
+                  setState(() => _searchQuery = value),
+              onSearchClosed: () => setState(() {
+                _isSearchActive = false;
+                _searchQuery = '';
+                _searchController.clear();
+              }),
+              action: MekaarHeaderSearchButton(
+                key: const ValueKey('settings_search_btn'),
+                isSearchActive: _isSearchActive,
+                onPressed: () {
+                  setState(() {
+                    _isSearchActive = !_isSearchActive;
+                    if (!_isSearchActive) {
+                      _searchQuery = '';
+                      _searchController.clear();
+                    } else {
+                      _searchFocusNode.requestFocus();
+                    }
+                  });
+                },
               ),
+            ),
+            Expanded(
+              child: trimmedQuery.isNotEmpty
+                  ? _buildSearchResults(context, ref, trimmedQuery, isDecoy)
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.only(top: 8, bottom: 20),
+                      child: Column(
+                        children: [
+                          // ── Header Profil (tanpa header 'Akun') ──
+                          _buildAccountHeader(context, ref),
+
+                          // ── 1. Privasi (tersembunyi saat decoy/duress) ──
+                          if (!isDecoy) ...[_buildPrivacySection(context, ref)],
+
+                          // ── 2. Keamanan ──
+                          _buildSecuritySection(context, ref),
+
+                          // ── 3. Keselamatan & Guardian (tersembunyi saat decoy/duress) ──
+                          if (!isDecoy) ...[_buildSafetySection(context, ref)],
+
+                          // ── 4. Notifikasi & Suara ──
+                          _buildNotificationSection(context, ref),
+
+                          // ── 5. Tampilan & Penyimpanan ──
+                          _buildDisplaySection(context, ref),
+
+                          // ── 6. Informasi ──
+                          _buildAboutSection(context),
+
+                          const SizedBox(height: 110),
+                        ],
+                      ),
+                    ),
             ),
           ],
         ),
@@ -401,16 +512,307 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
+  Widget _buildSearchResults(
+    BuildContext context,
+    WidgetRef ref,
+    String query,
+    bool isDecoy,
+  ) {
+    final q = query.toLowerCase();
+    final isSosEnabled = ref.watch(sosFeatureEnabledProvider);
+    final entries = <({
+      String title,
+      String? subtitle,
+      String keywords,
+      bool hiddenInDecoy,
+      IconData icon,
+      Color? iconColor,
+      VoidCallback onTap,
+    })>[
+      (
+        title: MekaarCopy.lastSeenTitle,
+        subtitle: ref.watch(lastSeenPrivacyProvider).label,
+        keywords: 'privasi online status terakhir dilihat',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.user,
+        iconColor: null,
+        onTap: () => _showLastSeenSheet(context, ref),
+      ),
+      (
+        title: MekaarCopy.avatarPrivacyTitle,
+        subtitle: ref.watch(avatarPrivacyProvider).label,
+        keywords: 'privasi foto profil avatar gambar',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.userCircle,
+        iconColor: null,
+        onTap: () => _showAudiencePrivacySheet(
+          context,
+          title: MekaarCopy.avatarPrivacyTitle,
+          current: ref.read(avatarPrivacyProvider),
+          onSelected: (sRef, val) =>
+              sRef.read(avatarPrivacyProvider.notifier).setPrivacy(val),
+        ),
+      ),
+      (
+        title: MekaarCopy.bioPrivacyTitle,
+        subtitle: ref.watch(bioPrivacyProvider).label,
+        keywords: 'privasi bio status info profil',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.documentText,
+        iconColor: null,
+        onTap: () => _showAudiencePrivacySheet(
+          context,
+          title: MekaarCopy.bioPrivacyTitle,
+          current: ref.read(bioPrivacyProvider),
+          onSelected: (sRef, val) =>
+              sRef.read(bioPrivacyProvider.notifier).setPrivacy(val),
+        ),
+      ),
+      (
+        title: MekaarCopy.defaultDisappearingTitle,
+        subtitle: MekaarCopy.defaultDisappearingSubtitle,
+        keywords: 'timer pesan menghilang default otomatis hapus',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.stopwatch,
+        iconColor: null,
+        onTap: () => _showDefaultDisappearingSheet(context, ref),
+      ),
+      (
+        title: MekaarCopy.readReceiptsTitle,
+        subtitle: null,
+        keywords: 'centang biru bukti baca privasi',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.checkCircle,
+        iconColor: null,
+        onTap: () => ref
+            .read(readReceiptsProvider.notifier)
+            .setEnabled(!ref.read(readReceiptsProvider)),
+      ),
+      (
+        title: MekaarCopy.chatInvitationsTitle,
+        subtitle: null,
+        keywords: 'undangan permintaan chat kontak privasi',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.userCheck,
+        iconColor: null,
+        onTap: () => _showChatInvitationModeSheet(context, ref),
+      ),
+      (
+        title: MekaarCopy.nearbyFriendsTitle,
+        subtitle: null,
+        keywords: 'teman sekitar radar lokasi privasi',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.radar2,
+        iconColor: MekaarColors.guardianTeal,
+        onTap: () => _showNearbyFriendsPrivacySheet(context, ref),
+      ),
+      (
+        title: MekaarCopy.blockedListTitle,
+        subtitle: null,
+        keywords: 'daftar blokir kontak privasi',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.userBlock,
+        iconColor: MekaarColors.sosCoral,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.blockedList),
+      ),
+      (
+        title: MekaarCopy.relayCallsTitle,
+        subtitle: WebRtcConfig.hasTurnServer
+            ? MekaarCopy.relayCallsSubtitle
+            : MekaarCopy.relayCallsUnavailableSubtitle,
+        keywords: 'panggilan relay turn ip leak privasi',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.shieldNetwork,
+        iconColor: MekaarColors.info,
+        onTap: () {
+          if (WebRtcConfig.hasTurnServer) {
+            ref
+                .read(relayCallsOnlyProvider.notifier)
+                .setEnabled(!ref.read(relayCallsOnlyProvider));
+          }
+        },
+      ),
+      (
+        title: isDecoy
+            ? MekaarCopy.pinManagementDecoyTitle
+            : MekaarCopy.pinManagementTitle,
+        subtitle: isDecoy ? null : MekaarCopy.pinManagementSubtitle,
+        keywords: 'pin keamanan brankas sandi',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.lockKeyhole,
+        iconColor: null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.pinManagement),
+      ),
+      (
+        title: MekaarCopy.autoLockTitle,
+        subtitle: null,
+        keywords: 'kunci otomatis timeout keamanan',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.clockCircle,
+        iconColor: null,
+        onTap: () => SettingsScreen.showAutoLockBottomSheet(context, ref),
+      ),
+      (
+        title: MekaarCopy.twoStepVerificationTitle,
+        subtitle: null,
+        keywords: '2fa dua langkah otp keamanan',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.shieldKeyhole,
+        iconColor: MekaarColors.guardianTeal,
+        onTap: () => _handleTwoFactor(context, ref),
+      ),
+      (
+        title: MekaarCopy.connectedDevicesTitle,
+        subtitle: MekaarCopy.connectedDevicesSubtitle,
+        keywords: 'perangkat tertaut sesi keamanan',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.smartphone,
+        iconColor: null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.connectedDevices),
+      ),
+      (
+        title: MekaarCopy.blockScreenshotsTitle,
+        subtitle: MekaarCopy.blockScreenshotsSubtitle,
+        keywords: 'screenshot tangkapan layar keamanan',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.monitorCamera,
+        iconColor: MekaarColors.guardianTeal,
+        onTap: () => ref
+            .read(screenshotBlockProvider.notifier)
+            .toggle(!ref.read(screenshotBlockProvider)),
+      ),
+      (
+        title: MekaarCopy.sosFeatureTitle,
+        subtitle: MekaarCopy.sosFeatureSubtitle,
+        keywords: 'sos darurat guardian keselamatan',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.shieldWarning,
+        iconColor: MekaarColors.sosCoral,
+        onTap: () => _handleSosToggle(context, ref, !isSosEnabled),
+      ),
+      (
+        title: MekaarCopy.sosLogsTitle,
+        subtitle: MekaarCopy.sosLogsSubtitle,
+        keywords: 'riwayat sos log keselamatan',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.billList,
+        iconColor: MekaarColors.sosRed,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.logs),
+      ),
+      (
+        title: MekaarCopy.sosDrillTitle,
+        subtitle: MekaarCopy.sosDrillSubtitle,
+        keywords: 'latihan drill sos keselamatan',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.playCircle,
+        iconColor: MekaarColors.warnAmber,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.sosDrill),
+      ),
+      (
+        title: MekaarCopy.tripsTitle,
+        subtitle: MekaarCopy.tripsSubtitle,
+        keywords: 'perjalanan check in keselamatan',
+        hiddenInDecoy: true,
+        icon: SolarIconsOutline.mapPoint,
+        iconColor: MekaarColors.guardianTeal,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.tripList),
+      ),
+      (
+        title: MekaarCopy.notificationSoundsTitle,
+        subtitle: MekaarCopy.notificationSoundsSubtitle,
+        keywords: 'nada notifikasi suara dering',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.bell,
+        iconColor: null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.soundPicker),
+      ),
+      (
+        title: MekaarCopy.stealthChatPreviewTitle,
+        subtitle: MekaarCopy.stealthChatPreviewSubtitle,
+        keywords: 'samarkan cuplikan stealth notifikasi',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.eyeClosed,
+        iconColor: MekaarColors.purpleLight,
+        onTap: () => ref
+            .read(stealthChatPreviewProvider.notifier)
+            .setEnabled(!ref.read(stealthChatPreviewProvider)),
+      ),
+      (
+        title: MekaarCopy.themeSettingsTitle,
+        subtitle: null,
+        keywords: 'tema mode gelap terang tampilan',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.palette2,
+        iconColor: null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.themeSettings),
+      ),
+      (
+        title: MekaarCopy.chatThemeTitle,
+        subtitle: MekaarCopy.chatThemeSubtitle,
+        keywords: 'tema ruang obrolan wallpaper font tampilan',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.palette,
+        iconColor: null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.chatThemeSettings),
+      ),
+      (
+        title: MekaarCopy.storageAndDataTitle,
+        subtitle: MekaarCopy.storageAndDataSubtitle,
+        keywords: 'penyimpanan data cache media retensi bersih',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.ssdRound,
+        iconColor: null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.storageSettings),
+      ),
+      (
+        title: MekaarCopy.aboutTitle,
+        subtitle: MekaarCopy.aboutSubtitle,
+        keywords: 'tentang informasi versi lisensi',
+        hiddenInDecoy: false,
+        icon: SolarIconsOutline.infoCircle,
+        iconColor: null,
+        onTap: () => Navigator.pushNamed(context, AppRoutes.about),
+      ),
+    ];
+
+    final matches = entries.where((item) {
+      if (isDecoy && item.hiddenInDecoy) return false;
+      final hay =
+          '${item.title} ${item.subtitle ?? ''} ${item.keywords}'.toLowerCase();
+      return hay.contains(q);
+    }).toList();
+
+    if (matches.isEmpty) {
+      return const Center(
+        child: MekaarStateView(
+          illustration: MikaIllustrationType.emptySearch,
+          title: MekaarCopy.settingsSearchEmptyTitle,
+          message: MekaarCopy.settingsSearchEmptyMessage,
+        ),
+      );
+    }
+
+    return ListView.separated(
+      padding: const EdgeInsets.only(top: 8, bottom: 110),
+      itemCount: matches.length,
+      separatorBuilder: (_, _) => const SettingsDivider(),
+      itemBuilder: (context, index) {
+        final item = matches[index];
+        return SettingsNavTile(
+          icon: item.icon,
+          iconColor: item.iconColor,
+          title: item.title,
+          subtitle: item.subtitle,
+          onTap: item.onTap,
+        );
+      },
+    );
+  }
+
   // ─────────────────────────────────────────────────
   // BOTTOM SHEET: Kunci Otomatis (Auto-Lock Timeout)
   // ─────────────────────────────────────────────────
-  static Future<void> showAutoLockBottomSheet(
-    BuildContext context,
-    WidgetRef ref,
-  ) =>
-      const SettingsScreen()._showAutoLockBottomSheet(context, ref);
-
-  Future<void> _showAutoLockBottomSheet(
+  static Future<void> _showAutoLockBottomSheet(
     BuildContext context,
     WidgetRef ref,
   ) async {
@@ -593,7 +995,7 @@ class SettingsScreen extends ConsumerWidget {
     }
   }
 
-  Future<Duration?> _showCustomAutoLockPicker(
+  static Future<Duration?> _showCustomAutoLockPicker(
     BuildContext context,
     Duration initialDuration,
   ) {
@@ -856,6 +1258,128 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                   ],
                   const SizedBox(height: 16),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showAudiencePrivacySheet(
+    BuildContext context, {
+    required String title,
+    required LastSeenPrivacy current,
+    required Future<void> Function(WidgetRef sheetRef, LastSeenPrivacy value)
+        onSelected,
+  }) {
+    MekaarBottomSheet.show(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return Consumer(
+          builder: (context, sheetRef, _) {
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 12),
+                  Text(
+                    title,
+                    style: MekaarTypography.headingSM,
+                  ),
+                  const SizedBox(height: 8),
+                  ...LastSeenPrivacy.values.map((privacy) {
+                    final selected = privacy == current;
+                    return ListTile(
+                      leading: Icon(
+                        selected
+                            ? SolarIconsBold.checkCircle
+                            : SolarIconsOutline.user,
+                        color: selected
+                            ? MekaarColors.primaryOf(context)
+                            : null,
+                      ),
+                      title: Text(privacy.label),
+                      trailing: selected
+                          ? Icon(
+                              MekaarIcons.check,
+                              color: MekaarColors.primaryOf(context),
+                            )
+                          : null,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        onSelected(sheetRef, privacy);
+                      },
+                    );
+                  }),
+                  const SizedBox(height: 12),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _showDefaultDisappearingSheet(BuildContext context, WidgetRef ref) {
+    MekaarBottomSheet.show(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return Consumer(
+          builder: (context, sheetRef, _) {
+            final current = sheetRef.watch(defaultDisappearingHoursProvider);
+            return SafeArea(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 12),
+                  Text(
+                    MekaarCopy.defaultDisappearingTitle,
+                    style: MekaarTypography.headingSM,
+                  ),
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      MekaarCopy.defaultDisappearingSubtitle,
+                      style: MekaarTypography.bodySM,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ...DefaultDisappearingNotifier.presets.map((hours) {
+                    final selected = hours == current;
+                    return ListTile(
+                      leading: Icon(
+                        selected
+                            ? SolarIconsBold.checkCircle
+                            : SolarIconsOutline.stopwatch,
+                        color: selected
+                            ? MekaarColors.primaryOf(context)
+                            : null,
+                      ),
+                      title: Text(
+                        DefaultDisappearingNotifier.labelForHours(hours),
+                      ),
+                      trailing: selected
+                          ? Icon(
+                              MekaarIcons.check,
+                              color: MekaarColors.primaryOf(context),
+                            )
+                          : null,
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        sheetRef
+                            .read(defaultDisappearingHoursProvider.notifier)
+                            .setHours(hours);
+                      },
+                    );
+                  }),
+                  const SizedBox(height: 12),
                 ],
               ),
             );

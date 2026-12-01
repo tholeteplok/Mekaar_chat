@@ -405,6 +405,40 @@ class AuthRepository {
     return Profile.fromJson(response);
   }
 
+  // Perbarui preferensi privasi foto profil (avatar_privacy)
+  Future<Profile> updateAvatarPrivacy(String privacyValue) async {
+    final userId = _supabaseService.currentUserId;
+    if (userId == null) throw Exception('Not authenticated');
+
+    final response = await _supabaseService.client
+        .from('profiles')
+        .update({
+          'avatar_privacy': privacyValue,
+          'updated_at': DateTime.now().toIso8601String(),
+        })
+        .eq('id', userId)
+        .select()
+        .single();
+    return Profile.fromJson(response);
+  }
+
+  // Perbarui preferensi privasi bio profil (bio_privacy)
+  Future<Profile> updateBioPrivacy(String privacyValue) async {
+    final userId = _supabaseService.currentUserId;
+    if (userId == null) throw Exception('Not authenticated');
+
+    final response = await _supabaseService.client
+        .from('profiles')
+        .update({
+          'bio_privacy': privacyValue,
+          'updated_at': DateTime.now().toIso8601String(),
+        })
+        .eq('id', userId)
+        .select()
+        .single();
+    return Profile.fromJson(response);
+  }
+
   // Update read_receipts_enabled preference
   Future<Profile> updateReadReceipts(bool enabled) async {
     final userId = _supabaseService.currentUserId;

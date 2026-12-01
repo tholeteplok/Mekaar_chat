@@ -43,6 +43,156 @@ final lastSeenPrivacyProvider =
   return LastSeenPrivacyNotifier(repo, ref);
 });
 
+/// Provider untuk mengontrol siapa yang dapat melihat foto profil pengguna.
+class AvatarPrivacyNotifier extends StateNotifier<LastSeenPrivacy> {
+  final AuthRepository _repo;
+  final Ref _ref;
+
+  AvatarPrivacyNotifier(this._repo, this._ref)
+      : super(_ref.read(authProvider).profile?.avatarPrivacy ??
+            LastSeenPrivacy.everyone);
+
+  void syncFromProfile(LastSeenPrivacy privacy) {
+    if (state != privacy) state = privacy;
+  }
+
+  Future<void> setPrivacy(LastSeenPrivacy privacy) async {
+    final previous = state;
+    state = privacy;
+    try {
+      final updated = await _repo.updateAvatarPrivacy(privacy.value);
+      final current = _ref.read(authProvider).profile;
+      if (current != null) {
+        _ref.read(authProvider.notifier).setProfileSilently(
+              current.copyWith(avatarPrivacy: updated.avatarPrivacy),
+            );
+      }
+    } catch (e) {
+      state = previous;
+      rethrow;
+    }
+  }
+}
+
+final avatarPrivacyProvider =
+    StateNotifierProvider<AvatarPrivacyNotifier, LastSeenPrivacy>((ref) {
+  final repo = ref.watch(authRepositoryPrivacyProvider);
+  final notifier = AvatarPrivacyNotifier(repo, ref);
+  ref.listen<LastSeenPrivacy?>(
+    authProvider.select((a) => a.profile?.avatarPrivacy),
+    (_, next) {
+      if (next != null) notifier.syncFromProfile(next);
+    },
+  );
+  return notifier;
+});
+
+/// Provider untuk mengontrol siapa yang dapat melihat bio profil pengguna.
+class BioPrivacyNotifier extends StateNotifier<LastSeenPrivacy> {
+  final AuthRepository _repo;
+  final Ref _ref;
+
+  BioPrivacyNotifier(this._repo, this._ref)
+      : super(_ref.read(authProvider).profile?.bioPrivacy ??
+            LastSeenPrivacy.everyone);
+
+  void syncFromProfile(LastSeenPrivacy privacy) {
+    if (state != privacy) state = privacy;
+  }
+
+  Future<void> setPrivacy(LastSeenPrivacy privacy) async {
+    final previous = state;
+    state = privacy;
+    try {
+      final updated = await _repo.updateBioPrivacy(privacy.value);
+      final current = _ref.read(authProvider).profile;
+      if (current != null) {
+        _ref.read(authProvider.notifier).setProfileSilently(
+              current.copyWith(bioPrivacy: updated.bioPrivacy),
+            );
+      }
+    } catch (e) {
+      state = previous;
+      rethrow;
+    }
+  }
+}
+
+final bioPrivacyProvider =
+    StateNotifierProvider<BioPrivacyNotifier, LastSeenPrivacy>((ref) {
+  final repo = ref.watch(authRepositoryPrivacyProvider);
+  final notifier = BioPrivacyNotifier(repo, ref);
+  ref.listen<LastSeenPrivacy?>(
+    authProvider.select((a) => a.profile?.bioPrivacy),
+    (_, next) {
+      if (next != null) notifier.syncFromProfile(next);
+    },
+  );
+  return notifier;
+});
+
+/// Provider untuk timer default pesan menghilang pada obrolan baru (0, 24, 168, 720 jam).
+class DefaultDisappearingNotifier extends StateNotifier<int> {
+  static const List<int> presets = [0, 24, 168, 720];
+
+  static String labelForHours(int hours) {
+    switch (hours) {
+      case 0:
+        return 'Nonaktif';
+      case 24:
+        return '24 Jam';
+      case 168:
+        return '7 Hari';
+      case 720:
+        return '30 Hari';
+      default:
+        return hours > 0 ? '$hours Jam' : 'Nonaktif';
+    }
+  }
+
+  final AuthRepository _repo;
+  final Ref _ref;
+
+  DefaultDisappearingNotifier(this._repo, this._ref)
+      : super(_ref.read(authProvider).profile?.autoDeleteDefaultHours ?? 0);
+
+  void syncFromProfile(int hours) {
+    if (state != hours) state = hours;
+  }
+
+  Future<void> setHours(int hours) async {
+    final previous = state;
+    state = hours;
+    try {
+      final updated = await _repo.updateAutoDeleteDefault(hours);
+      final current = _ref.read(authProvider).profile;
+      if (current != null) {
+        _ref.read(authProvider.notifier).setProfileSilently(
+              current.copyWith(
+                autoDeleteDefaultHours: updated.autoDeleteDefaultHours,
+              ),
+            );
+      }
+    } catch (e) {
+      state = previous;
+      rethrow;
+    }
+  }
+}
+
+final defaultDisappearingHoursProvider =
+    StateNotifierProvider<DefaultDisappearingNotifier, int>((ref) {
+  final repo = ref.watch(authRepositoryPrivacyProvider);
+  final notifier = DefaultDisappearingNotifier(repo, ref);
+  ref.listen<int?>(
+    authProvider.select((a) => a.profile?.autoDeleteDefaultHours),
+    (_, next) {
+      if (next != null) notifier.syncFromProfile(next);
+    },
+  );
+  return notifier;
+});
+
 /// Provider untuk mengontrol bukti baca (read receipts).
 class ReadReceiptsNotifier extends StateNotifier<bool> {
   final AuthRepository _repo;

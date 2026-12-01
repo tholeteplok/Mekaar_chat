@@ -274,4 +274,29 @@ abstract final class MekaarCopy {
   static const String deleteAccountPinTitle = 'Verifikasi PIN Utama';
   static const String deleteAccountPinSubtitle =
       'Masukkan PIN Utama Anda untuk menghapus akun secara permanen.';
+
+  // Paket 3 Higiene Pengaturan (L6-1, L6-2, L6-3, L6-4)
+  static const String avatarPrivacyTitle = 'Foto Profil';
+  static const String bioPrivacyTitle = 'Bio & Info Profil';
+  static const String defaultDisappearingTitle = 'Timer Pesan Default';
+  static const String defaultDisappearingSubtitle =
+      'Berlaku otomatis untuk obrolan dan grup baru yang Anda mulai';
+  static const String storageAndDataTitle = 'Penyimpanan & Data';
+  static const String storageAndDataSubtitle =
+      'Cache media lokal dan retensi server 7 hari';
+  static const String storageScreenTitle = 'Penyimpanan & Data';
+  static const String storageLocalCacheTitle = 'Cache Media Lokal';
+  static const String storageLocalCacheSubtitle =
+      'Salinan media terdekripsi sementara untuk pratinjau cepat. Membersihkan cache tidak menghapus riwayat pesan maupun Brankas.';
+  static const String storageClearCacheAction = 'Bersihkan Cache Media';
+  static const String storageClearCacheConfirmTitle = 'Bersihkan Cache Media?';
+  static const String storageClearCacheConfirmMessage =
+      'Berkas media sementara di perangkat akan dihapus untuk menghemat ruang. Pesan teks terenkripsi dan isi Brankas tetap aman.';
+  static const String storageServerRetentionTitle = 'Retensi Media Server';
+  static const String storageServerRetentionSubtitle =
+      'Berkas media di server otomatis dibersihkan setelah 7 hari (atau seketika saat pesan ditarik untuk semua) demi keamanan dan efisiensi ruang.';
+  static const String settingsSearchHint = 'Cari pengaturan...';
+  static const String settingsSearchEmptyTitle = 'Pengaturan Tidak Ditemukan';
+  static const String settingsSearchEmptyMessage =
+      'Coba kata kunci lain seperti privasi, kunci, tema, atau penyimpanan.';
 }

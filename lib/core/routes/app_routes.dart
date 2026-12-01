@@ -54,6 +54,7 @@ import 'package:mekaar_chat/features/chat/screens/group_details_screen.dart';
 import 'package:mekaar_chat/features/chat/screens/vault_screen.dart';
 import 'package:mekaar_chat/features/chat/screens/archived_chats_screen.dart';
 import 'package:mekaar_chat/features/chat/screens/message_search_screen.dart';
+import 'package:mekaar_chat/features/settings/screens/storage_settings_screen.dart';
 import '../constants/motion.dart';
 
 /// MekaarPageRoute — Transisi halaman terpusat.
@@ -153,6 +154,7 @@ class AppRoutes {
   static const String archivedChats = '/chat/archived';
   static const String messageSearch = '/chat/search';
   static const String pinManagement = '/settings/pin-management';
+  static const String storageSettings = '/settings/storage';
 
   static Route<dynamic> generateRoute(RouteSettings settings) {
     switch (settings.name) {
@@ -435,6 +437,9 @@ class AppRoutes {
 
       case AppRoutes.myQr:
         return MekaarPageRoute(builder: (_) => const MyQrScreen());
+
+      case AppRoutes.storageSettings:
+        return MekaarPageRoute(builder: (_) => const StorageSettingsScreen());
 
       default:
         return MekaarPageRoute(

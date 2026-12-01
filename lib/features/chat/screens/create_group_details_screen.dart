@@ -10,6 +10,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/mekaar_top_bar.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
+import '../../settings/providers/privacy_provider.dart';
 import '../providers/chat_provider.dart';
 
 class CreateGroupDetailsScreen extends ConsumerStatefulWidget {
@@ -68,10 +69,13 @@ class _CreateGroupDetailsScreenState
 
     try {
       final chatRepo = ref.read(chatRepositoryProvider);
+      final defaultDisappearingHours =
+          ref.read(defaultDisappearingHoursProvider);
       final roomId = await chatRepo.createGroupRoom(
         name: groupName,
         description: _descController.text.trim(),
         participantIds: widget.selectedUserIds,
+        defaultDisappearingHours: defaultDisappearingHours,
       );
 
       String? uploadedAvatarUrl;

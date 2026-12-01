@@ -186,11 +186,32 @@ class ChatRoomsNotifier
     String type, {
     bool screenshotEnabled = true,
   }) async {
+    final existingRooms = state.valueOrNull ?? const <Map<String, dynamic>>[];
     final roomId = await _chatRepository.createRoom(
       otherUserId,
       type,
       screenshotProtectionEnabled: screenshotEnabled,
     );
+    final existedBefore = existingRooms.any(
+      (r) => (r['id'] ?? r['room_id']) == roomId,
+    );
+    if (!existedBefore) {
+      try {
+        final ref = _ref;
+        final defaultHours =
+            ref?.read(authProvider).profile?.autoDeleteDefaultHours ?? 0;
+        if (defaultHours > 0) {
+          final currentMinutes =
+              await _chatRepository.getRoomDisappearingMinutes(roomId);
+          if (currentMinutes <= 0) {
+            await _chatRepository.updateRoomDisappearingDuration(
+              roomId,
+              defaultHours * 60,
+            );
+          }
+        }
+      } catch (_) {}
+    }
     await refreshRooms();
     if (type == 'normal') {
       final ref = _ref;

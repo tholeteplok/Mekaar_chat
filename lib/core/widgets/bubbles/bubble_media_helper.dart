@@ -67,6 +67,12 @@ final Map<String, Future<File?>> _inFlightMediaFutures =
 /// Direktori temporer yang di-cache di memori agar pengecekan disk dapat berjalan sinkron (0ms)
 String? _cachedTempDirPath;
 
+/// Menghapus seluruh entri cache media terdekripsi di RAM.
+void clearDecryptedMediaMemoryCache() {
+  _decryptedFileMemoryCache.clear();
+  _inFlightMediaFutures.clear();
+}
+
 /// Inisialisasi awal direktori temporer (dapat dipanggil saat startup atau pre-warming)
 Future<void> prewarmMediaCacheDir() async {
   try {

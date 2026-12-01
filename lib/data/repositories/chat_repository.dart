@@ -2866,6 +2866,7 @@ class ChatRepository {
     String? avatarUrl,
     String? description,
     required List<String> participantIds,
+    int? defaultDisappearingHours,
   }) async {
     final userId = _supabaseService.currentUserId;
     if (userId == null) throw Exception('Not authenticated');
@@ -2881,6 +2882,14 @@ class ChatRepository {
         },
       );
       if (response is String && response.isNotEmpty) {
+        if (defaultDisappearingHours != null && defaultDisappearingHours > 0) {
+          try {
+            await updateRoomDisappearingDuration(
+              response,
+              defaultDisappearingHours * 60,
+            );
+          } catch (_) {}
+        }
         return response;
       }
     } catch (_) {
@@ -2937,6 +2946,15 @@ class ChatRepository {
         memberUserIds: participantIds,
       ),
     );
+
+    if (defaultDisappearingHours != null && defaultDisappearingHours > 0) {
+      try {
+        await updateRoomDisappearingDuration(
+          roomId,
+          defaultDisappearingHours * 60,
+        );
+      } catch (_) {}
+    }
 
     return roomId;
   }

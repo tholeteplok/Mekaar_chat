@@ -29,6 +29,8 @@ class Profile {
   final DateTime createdAt;
   final DateTime updatedAt;
   final LastSeenPrivacy lastSeenPrivacy;
+  final LastSeenPrivacy avatarPrivacy;
+  final LastSeenPrivacy bioPrivacy;
   final bool readReceiptsEnabled;
   final int autoDeleteDefaultHours;
   final bool twoFaEnabled;
@@ -63,6 +65,8 @@ class Profile {
     required this.createdAt,
     required this.updatedAt,
     this.lastSeenPrivacy = LastSeenPrivacy.everyone,
+    this.avatarPrivacy = LastSeenPrivacy.everyone,
+    this.bioPrivacy = LastSeenPrivacy.everyone,
     this.readReceiptsEnabled = true,
     this.autoDeleteDefaultHours = 0,
     this.twoFaEnabled = false,
@@ -115,6 +119,9 @@ class Profile {
       updatedAt: json['updated_at'] != null ? DateTime.parse(json['updated_at'] as String) : DateTime.now(),
       lastSeenPrivacy:
           LastSeenPrivacy.fromValue(json['last_seen_privacy'] as String?),
+      avatarPrivacy:
+          LastSeenPrivacy.fromValue(json['avatar_privacy'] as String?),
+      bioPrivacy: LastSeenPrivacy.fromValue(json['bio_privacy'] as String?),
       readReceiptsEnabled: json['read_receipts_enabled'] as bool? ?? true,
       autoDeleteDefaultHours: json['auto_delete_default_hours'] as int? ?? 0,
       twoFaEnabled: json['two_fa_enabled'] as bool? ?? false,
@@ -159,6 +166,8 @@ class Profile {
       'created_at': createdAt.toIso8601String(),
       'updated_at': updatedAt.toIso8601String(),
       'last_seen_privacy': lastSeenPrivacy.value,
+      'avatar_privacy': avatarPrivacy.value,
+      'bio_privacy': bioPrivacy.value,
       'read_receipts_enabled': readReceiptsEnabled,
       'auto_delete_default_hours': autoDeleteDefaultHours,
       'two_fa_enabled': twoFaEnabled,
@@ -194,6 +203,8 @@ class Profile {
     DateTime? createdAt,
     DateTime? updatedAt,
     LastSeenPrivacy? lastSeenPrivacy,
+    LastSeenPrivacy? avatarPrivacy,
+    LastSeenPrivacy? bioPrivacy,
     bool? readReceiptsEnabled,
     int? autoDeleteDefaultHours,
     bool? twoFaEnabled,
@@ -227,6 +238,8 @@ class Profile {
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       lastSeenPrivacy: lastSeenPrivacy ?? this.lastSeenPrivacy,
+      avatarPrivacy: avatarPrivacy ?? this.avatarPrivacy,
+      bioPrivacy: bioPrivacy ?? this.bioPrivacy,
       readReceiptsEnabled: readReceiptsEnabled ?? this.readReceiptsEnabled,
       autoDeleteDefaultHours:
           autoDeleteDefaultHours ?? this.autoDeleteDefaultHours,
