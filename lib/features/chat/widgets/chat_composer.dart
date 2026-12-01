@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:solar_icons/solar_icons.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:record/record.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +31,7 @@ import '../../../core/constants/standard_emojis.dart';
 import '../../../data/models/emoji_pack_model.dart';
 import '../providers/emoji_pack_provider.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/utils/chat_text_formatter.dart';
 import '../../../core/utils/error_resolver.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -45,6 +47,9 @@ import 'e2ee_security_chip.dart';
 
 /// Mode aksi cepat tombol kanan pada chat composer (Mic atau Kamera).
 enum QuickActionMode { mic, camera }
+
+/// Fase sesi rekaman suara (`L3-4`): idle -> rekam / jeda -> pratinjau -> kirim/hapus.
+enum _VoiceRecordingPhase { idle, recording, paused, preview }
 
 class ChatComposer extends ConsumerStatefulWidget {
   final String? chatId;
@@ -66,6 +71,12 @@ class ChatComposer extends ConsumerStatefulWidget {
   final Future<void> Function({double? latitude, double? longitude})?
   onSendLocation;
   final Future<void> Function(int durationMinutes)? onShareLiveLocation;
+  final List<GroupMentionCandidate> mentionCandidates;
+  final AudioRecorder? audioRecorder;
+  final AudioPlayer? voicePreviewPlayer;
+  final Future<Directory> Function()? tempDirProvider;
+  final Future<File> Function(File file)? audioCompressor;
+  final Future<bool> Function(String path)? shredFile;
   final bool enabled;
   final bool canSend;
   final bool isOtherTyping;
@@ -89,6 +100,12 @@ class ChatComposer extends ConsumerStatefulWidget {
     this.onSendMedia,
     this.onSendLocation,
     this.onShareLiveLocation,
+    this.mentionCandidates = const [],
+    this.audioRecorder,
+    this.voicePreviewPlayer,
+    this.tempDirProvider,
+    this.audioCompressor,
+    this.shredFile,
     this.enabled = true,
     this.canSend = true,
     this.isOtherTyping = false,
@@ -119,12 +136,31 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
   final Map<String, GlobalKey> _standardEmojiCategoryKeys = {};
 
   AudioRecorder? _audioRecorder;
-  bool _isRecording = false;
+  _VoiceRecordingPhase _voicePhase = _VoiceRecordingPhase.idle;
+  bool get _isVoiceSessionActive => _voicePhase != _VoiceRecordingPhase.idle;
   int _recordDuration = 0;
   Timer? _recordTimer;
   String? _recordingPath;
   double _recordingSwipeOffset = 0;
   static const double _recordingSwipeThreshold = 120;
+
+  AudioPlayer? _internalPreviewPlayer;
+  AudioPlayer? _listenedPreviewPlayer;
+  StreamSubscription<PlayerState>? _previewStateSub;
+  StreamSubscription<Duration>? _previewPosSub;
+  StreamSubscription<Duration>? _previewDurSub;
+  StreamSubscription<void>? _previewCompleteSub;
+  bool _isPreviewPlaying = false;
+  Duration _previewPosition = Duration.zero;
+  Duration _previewTotalDuration = Duration.zero;
+
+  String? _activeMentionQuery;
+
+  AudioRecorder get _effectiveRecorder =>
+      widget.audioRecorder ?? (_audioRecorder ??= AudioRecorder());
+
+  AudioPlayer get _effectivePreviewPlayer =>
+      widget.voicePreviewPlayer ?? (_internalPreviewPlayer ??= AudioPlayer());
 
   bool get _isEditMode => widget.editingMessage != null;
   bool get _hasText => widget.controller.text.trim().isNotEmpty;
@@ -141,6 +177,13 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
   @override
   void didUpdateWidget(covariant ChatComposer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onTextChanged);
+      widget.controller.addListener(_onTextChanged);
+      _activeMentionQuery = widget.mentionCandidates.isEmpty
+          ? null
+          : ChatTextFormatter.extractActiveMentionQuery(widget.controller.value);
+    }
     if (oldWidget.focusNode != widget.focusNode) {
       (oldWidget.focusNode ?? _internalFocusNode)
           ?.removeListener(_onFocusChanged);
@@ -217,8 +260,57 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
     _effectiveFocusNode.removeListener(_onFocusChanged);
     _internalFocusNode?.dispose();
     _recordTimer?.cancel();
+    _cancelPreviewSubscriptions();
     _audioRecorder?.dispose();
+    _internalPreviewPlayer?.dispose();
+    final leftoverPath = _recordingPath;
+    _recordingPath = null;
+    if (leftoverPath != null) {
+      unawaited(_shredPath(leftoverPath));
+    }
     super.dispose();
+  }
+
+  Future<bool> _shredPath(String path) =>
+      (widget.shredFile ?? AegisShredderService.instance.shredFile)(path);
+
+  void _cancelPreviewSubscriptions() {
+    _previewStateSub?.cancel();
+    _previewPosSub?.cancel();
+    _previewDurSub?.cancel();
+    _previewCompleteSub?.cancel();
+    _previewStateSub = null;
+    _previewPosSub = null;
+    _previewDurSub = null;
+    _previewCompleteSub = null;
+    _listenedPreviewPlayer = null;
+  }
+
+  void _ensurePreviewListeners(AudioPlayer player) {
+    if (identical(_listenedPreviewPlayer, player)) return;
+    _cancelPreviewSubscriptions();
+    _listenedPreviewPlayer = player;
+    _previewStateSub = player.onPlayerStateChanged.listen((state) {
+      if (!mounted) return;
+      setState(() => _isPreviewPlaying = state == PlayerState.playing);
+    });
+    _previewPosSub = player.onPositionChanged.listen((pos) {
+      if (!mounted) return;
+      setState(() => _previewPosition = pos);
+    });
+    _previewDurSub = player.onDurationChanged.listen((dur) {
+      if (!mounted) return;
+      if (dur > Duration.zero) {
+        setState(() => _previewTotalDuration = dur);
+      }
+    });
+    _previewCompleteSub = player.onPlayerComplete.listen((_) {
+      if (!mounted) return;
+      setState(() {
+        _isPreviewPlaying = false;
+        _previewPosition = Duration.zero;
+      });
+    });
   }
 
   void _handleSend() {
@@ -242,7 +334,12 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
   }
 
   void _onTextChanged() {
-    if (mounted) setState(() {});
+    final nextMentionQuery = widget.mentionCandidates.isEmpty
+        ? null
+        : ChatTextFormatter.extractActiveMentionQuery(widget.controller.value);
+    if (mounted) {
+      setState(() => _activeMentionQuery = nextMentionQuery);
+    }
   }
 
   String _formatDuration(int seconds) {
@@ -251,15 +348,35 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
     return '$m:$s';
   }
 
+  void _resetVoiceSessionState() {
+    _voicePhase = _VoiceRecordingPhase.idle;
+    _recordDuration = 0;
+    _recordingSwipeOffset = 0;
+    _isPreviewPlaying = false;
+    _previewPosition = Duration.zero;
+    _previewTotalDuration = Duration.zero;
+  }
+
+  void _startRecordTicker() {
+    _recordTimer?.cancel();
+    _recordTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted && _voicePhase == _VoiceRecordingPhase.recording) {
+        setState(() => _recordDuration++);
+      }
+    });
+  }
+
   Future<void> _startRecording() async {
     if (!widget.canSend) {
       HapticService.trigger(MekaarHapticIntent.warning);
       MekaarSnackbar.info(context, 'Menyiapkan enkripsi kamar...');
       return;
     }
+    if (_isVoiceSessionActive) return;
+    closeEmojiPicker();
     try {
-      _audioRecorder ??= AudioRecorder();
-      final hasPermission = await _audioRecorder!.hasPermission();
+      final recorder = _effectiveRecorder;
+      final hasPermission = await recorder.hasPermission();
       if (!hasPermission) {
         if (mounted) {
           MekaarSnackbar.error(
@@ -270,12 +387,12 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         return;
       }
 
-      final tempDir = await getTemporaryDirectory();
+      final tempDir = await (widget.tempDirProvider ?? getTemporaryDirectory)();
       final path =
-          '${tempDir.path}/voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
+          '${tempDir.path}${Platform.pathSeparator}voice_${DateTime.now().millisecondsSinceEpoch}.m4a';
       _recordingPath = path;
 
-      await _audioRecorder!.start(
+      await recorder.start(
         const RecordConfig(
           encoder: AudioEncoder.aacLc,
           bitRate: 128000,
@@ -284,71 +401,167 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         path: path,
       );
 
+      if (!mounted) return;
       setState(() {
-        _isRecording = true;
+        _voicePhase = _VoiceRecordingPhase.recording;
         _recordDuration = 0;
+        _recordingSwipeOffset = 0;
+        _isPreviewPlaying = false;
+        _previewPosition = Duration.zero;
+        _previewTotalDuration = Duration.zero;
       });
-
-      _recordTimer?.cancel();
-      _recordTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-        if (mounted) {
-          setState(() {
-            _recordDuration++;
-          });
-        }
-      });
+      _startRecordTicker();
     } catch (e) {
       debugPrint('Error starting recording: $e');
     }
   }
 
-  Future<void> _stopAndSendRecording() async {
+  Future<void> _pauseRecording() async {
+    if (_voicePhase != _VoiceRecordingPhase.recording) return;
     _recordTimer?.cancel();
-    if (_audioRecorder == null || !_isRecording) return;
-
     try {
-      final path = await _audioRecorder!.stop();
-      setState(() {
-        _isRecording = false;
-        _recordDuration = 0;
-      });
-
-      if (path != null && widget.onSendMedia != null) {
-        final file = File(path);
-        if (await file.exists() && await file.length() > 0) {
-          final compressed = await MediaCompressor.compressAudio(file);
-          await widget.onSendMedia!(compressed, MessageType.voice);
-        }
-      }
+      await _effectiveRecorder.pause();
+      if (!mounted) return;
+      setState(() => _voicePhase = _VoiceRecordingPhase.paused);
     } catch (e) {
-      debugPrint('Error stopping recording: $e');
-      setState(() {
-        _isRecording = false;
-        _recordDuration = 0;
-      });
+      debugPrint('Pause recording unsupported or failed, switching to preview: $e');
+      await _stopForPreview();
     }
   }
 
-  Future<void> _cancelRecording() async {
+  Future<void> _resumeRecording() async {
+    if (_voicePhase != _VoiceRecordingPhase.paused) return;
+    try {
+      await _effectiveRecorder.resume();
+      if (!mounted) return;
+      setState(() => _voicePhase = _VoiceRecordingPhase.recording);
+      _startRecordTicker();
+    } catch (e) {
+      debugPrint('Resume recording failed, switching to preview: $e');
+      await _stopForPreview();
+    }
+  }
+
+  Future<void> _stopForPreview() async {
     _recordTimer?.cancel();
-    if (_audioRecorder == null || !_isRecording) return;
+    if (_voicePhase != _VoiceRecordingPhase.recording &&
+        _voicePhase != _VoiceRecordingPhase.paused) {
+      return;
+    }
 
     try {
-      await _audioRecorder!.stop();
-      setState(() {
-        _isRecording = false;
-        _recordDuration = 0;
-      });
+      final stoppedPath = await _effectiveRecorder.stop();
+      final resolvedPath = (stoppedPath != null && stoppedPath.isNotEmpty)
+          ? stoppedPath
+          : _recordingPath;
+      if (!mounted) return;
+      if (resolvedPath == null || resolvedPath.isEmpty) {
+        setState(() {
+          _recordingPath = null;
+          _resetVoiceSessionState();
+        });
+        return;
+      }
 
-      if (_recordingPath != null) {
-        await AegisShredderService.instance.shredFile(_recordingPath!);
+      setState(() {
+        _recordingPath = resolvedPath;
+        _recordingSwipeOffset = 0;
+        _voicePhase = _VoiceRecordingPhase.preview;
+        _isPreviewPlaying = false;
+        _previewPosition = Duration.zero;
+        _previewTotalDuration = Duration(seconds: _recordDuration);
+      });
+    } catch (e) {
+      debugPrint('Error stopping recording for preview: $e');
+      if (mounted) {
+        setState(_resetVoiceSessionState);
+      }
+    }
+  }
+
+  Future<void> _togglePreviewPlayback() async {
+    if (_voicePhase != _VoiceRecordingPhase.preview || _recordingPath == null) {
+      return;
+    }
+    try {
+      final player = _effectivePreviewPlayer;
+      _ensurePreviewListeners(player);
+      if (_isPreviewPlaying) {
+        await player.pause();
+        if (mounted) setState(() => _isPreviewPlaying = false);
+      } else {
+        await player.play(DeviceFileSource(_recordingPath!));
+        if (mounted) setState(() => _isPreviewPlaying = true);
       }
     } catch (e) {
-      debugPrint('Error cancelling recording: $e');
+      debugPrint('Error toggling voice preview playback: $e');
+    }
+  }
+
+  Future<void> _sendVoicePreview() async {
+    if (_voicePhase != _VoiceRecordingPhase.preview) return;
+    final pathToSend = _recordingPath;
+    try {
+      await _listenedPreviewPlayer?.stop();
+    } catch (_) {}
+
+    if (mounted) {
       setState(() {
-        _isRecording = false;
-        _recordDuration = 0;
+        _recordingPath = null;
+        _resetVoiceSessionState();
       });
+    } else {
+      _recordingPath = null;
+    }
+
+    if (pathToSend == null || widget.onSendMedia == null) return;
+    try {
+      final file = File(pathToSend);
+      if (file.existsSync() && file.lengthSync() > 0) {
+        final compressed =
+            await (widget.audioCompressor ?? MediaCompressor.compressAudio)(
+              file,
+            );
+        await widget.onSendMedia!(compressed, MessageType.voice);
+      }
+    } catch (e) {
+      debugPrint('Error sending voice preview: $e');
+    } finally {
+      try {
+        await _shredPath(pathToSend);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> _discardVoiceRecording() async {
+    _recordTimer?.cancel();
+    final currentPhase = _voicePhase;
+    final pathToShred = _recordingPath;
+
+    if (mounted) {
+      setState(() {
+        _recordingPath = null;
+        _resetVoiceSessionState();
+      });
+    } else {
+      _recordingPath = null;
+    }
+
+    try {
+      if (currentPhase == _VoiceRecordingPhase.recording ||
+          currentPhase == _VoiceRecordingPhase.paused) {
+        await _effectiveRecorder.stop();
+      } else if (currentPhase == _VoiceRecordingPhase.preview) {
+        await _listenedPreviewPlayer?.stop();
+      }
+    } catch (e) {
+      debugPrint('Error stopping recorder/player on discard: $e');
+    }
+
+    if (pathToShred != null) {
+      try {
+        await _shredPath(pathToShred);
+      } catch (_) {}
     }
   }
 
@@ -1265,6 +1478,385 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
     }
   }
 
+  List<GroupMentionCandidate> _filteredMentionCandidates() {
+    final query = _activeMentionQuery;
+    if (query == null ||
+        widget.mentionCandidates.isEmpty ||
+        _isVoiceSessionActive ||
+        _isUploading) {
+      return const [];
+    }
+    final normalized = query.trim().toLowerCase();
+    if (normalized.isEmpty) {
+      return widget.mentionCandidates;
+    }
+    return widget.mentionCandidates.where((candidate) {
+      return candidate.username.toLowerCase().contains(normalized) ||
+          candidate.displayName.toLowerCase().contains(normalized) ||
+          candidate.effectiveHandle.toLowerCase().contains(normalized);
+    }).toList();
+  }
+
+  void _selectMentionCandidate(GroupMentionCandidate candidate) {
+    widget.controller.value = ChatTextFormatter.applyMention(
+      widget.controller.value,
+      candidate.effectiveHandle,
+    );
+    if (mounted) {
+      setState(() => _activeMentionQuery = null);
+    }
+  }
+
+  Widget _buildFormatContextMenu(
+    BuildContext context,
+    EditableTextState editableTextState,
+  ) {
+    final buttonItems = List<ContextMenuButtonItem>.from(
+      editableTextState.contextMenuButtonItems,
+    );
+    final selection = editableTextState.textEditingValue.selection;
+    if (selection.isValid && !selection.isCollapsed) {
+      const formatActions = <({String label, String marker})>[
+        (label: 'Tebal', marker: '*'),
+        (label: 'Miring', marker: '_'),
+        (label: 'Coret', marker: '~'),
+        (label: 'Monospace', marker: '`'),
+      ];
+      for (final action in formatActions) {
+        buttonItems.add(
+          ContextMenuButtonItem(
+            label: action.label,
+            onPressed: () {
+              widget.controller.value = ChatTextFormatter.wrapSelection(
+                widget.controller.value,
+                action.marker,
+              );
+              editableTextState.hideToolbar();
+            },
+          ),
+        );
+      }
+    }
+    return AdaptiveTextSelectionToolbar.buttonItems(
+      anchors: editableTextState.contextMenuAnchors,
+      buttonItems: buttonItems,
+    );
+  }
+
+  Widget _buildMentionAutocompletePanel(
+    BuildContext context,
+    List<GroupMentionCandidate> candidates,
+    Color primaryAccent,
+    BoxBorder? glassBorder,
+    Color? glassBg,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: MekaarGlassBlurContainer(
+        key: const ValueKey('mention_autocomplete_panel'),
+        isFloating: true,
+        borderRadius: BorderRadius.circular(16),
+        border: glassBorder,
+        customColor: glassBg,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 180),
+          child: ListView.separated(
+            shrinkWrap: true,
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            itemCount: candidates.length,
+            separatorBuilder: (_, _) => Divider(
+              height: 1,
+              color: MekaarColors.borderOf(context).withValues(alpha: 0.4),
+            ),
+            itemBuilder: (ctx, index) {
+              final candidate = candidates[index];
+              final initial = candidate.displayName.isNotEmpty
+                  ? candidate.displayName[0].toUpperCase()
+                  : '@';
+              return InkWell(
+                key: ValueKey('mention_candidate_${candidate.id}'),
+                onTap: () => _selectMentionCandidate(candidate),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      CircleAvatar(
+                        radius: 15,
+                        backgroundColor: primaryAccent.withValues(alpha: 0.14),
+                        foregroundImage:
+                            candidate.avatarUrl != null &&
+                                candidate.avatarUrl!.isNotEmpty
+                            ? NetworkImage(candidate.avatarUrl!)
+                            : null,
+                        onForegroundImageError:
+                            candidate.avatarUrl != null &&
+                                candidate.avatarUrl!.isNotEmpty
+                            ? (_, _) {}
+                            : null,
+                        child: Text(
+                          initial,
+                          style: TextStyle(
+                            color: primaryAccent,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          candidate.displayName,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: MekaarColors.textPrimaryOf(ctx),
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '@${candidate.effectiveHandle}',
+                        style: TextStyle(
+                          color: MekaarColors.textMutedOf(ctx),
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVoiceSessionBar(
+    BuildContext context,
+    Color primaryAccent,
+    BoxBorder? glassBorder,
+    Color? glassBg,
+  ) {
+    if (_voicePhase == _VoiceRecordingPhase.preview) {
+      final totalSecs = _previewTotalDuration.inSeconds > 0
+          ? _previewTotalDuration.inSeconds
+          : _recordDuration;
+      final progress = totalSecs > 0
+          ? (_previewPosition.inMilliseconds / (totalSecs * 1000)).clamp(
+              0.0,
+              1.0,
+            )
+          : 0.0;
+
+      return MekaarGlassBlurContainer(
+        key: const ValueKey('voice_preview_bar'),
+        isFloating: true,
+        height: 48,
+        borderRadius: BorderRadius.circular(24),
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        border: glassBorder,
+        customColor: glassBg,
+        child: Row(
+          children: [
+            IconButton(
+              key: const ValueKey('voice_preview_discard_btn'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(
+                width: MekaarSizes.touchTargetMin,
+                height: MekaarSizes.touchTargetMin,
+              ),
+              icon: const Icon(
+                SolarIconsOutline.trashBinMinimalistic,
+                color: MekaarColors.sosRed,
+                size: 20,
+              ),
+              onPressed: _discardVoiceRecording,
+              tooltip: 'Hapus rekaman',
+            ),
+            IconButton(
+              key: const ValueKey('voice_preview_play_btn'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(
+                width: MekaarSizes.touchTargetMin,
+                height: MekaarSizes.touchTargetMin,
+              ),
+              icon: Icon(
+                _isPreviewPlaying ? MekaarIcons.pause : MekaarIcons.play,
+                color: primaryAccent,
+                size: 20,
+              ),
+              onPressed: _togglePreviewPlayback,
+              tooltip: _isPreviewPlaying ? 'Jeda pratinjau' : 'Putar pratinjau',
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 3,
+                      backgroundColor: MekaarColors.borderOf(context),
+                      color: primaryAccent,
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${_formatDuration(_previewPosition.inSeconds)} / ${_formatDuration(totalSecs)}',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: MekaarColors.textSecondaryOf(context),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            PressableScale(
+              key: const ValueKey('voice_preview_send_btn'),
+              onTap: _sendVoicePreview,
+              child: Container(
+                width: MekaarSizes.touchTargetMin,
+                height: MekaarSizes.touchTargetMin,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: primaryAccent,
+                ),
+                child: const Icon(
+                  SolarIconsOutline.plain,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final isPaused = _voicePhase == _VoiceRecordingPhase.paused;
+    final isSwipingToCancel = _recordingSwipeOffset.abs() > 60;
+
+    return MekaarGlassBlurContainer(
+      key: const ValueKey('voice_recording_bar'),
+      isFloating: true,
+      height: 48,
+      borderRadius: BorderRadius.circular(24),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      border: glassBorder,
+      customColor: glassBg,
+      child: GestureDetector(
+        onHorizontalDragUpdate: (details) {
+          setState(() => _recordingSwipeOffset += details.delta.dx);
+        },
+        onHorizontalDragEnd: (_) {
+          if (_recordingSwipeOffset.abs() > _recordingSwipeThreshold) {
+            _discardVoiceRecording();
+          }
+          setState(() => _recordingSwipeOffset = 0);
+        },
+        child: Row(
+          children: [
+            IconButton(
+              key: const ValueKey('voice_discard_btn'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(
+                width: MekaarSizes.touchTargetMin,
+                height: MekaarSizes.touchTargetMin,
+              ),
+              icon: const Icon(
+                SolarIconsOutline.trashBinMinimalistic,
+                color: MekaarColors.sosRed,
+                size: 20,
+              ),
+              onPressed: _discardVoiceRecording,
+              tooltip: 'Batal Rekam',
+            ),
+            Expanded(
+              child: Row(
+                children: [
+                  if (isSwipingToCancel)
+                    const Icon(
+                      SolarIconsOutline.trashBinMinimalistic,
+                      color: MekaarColors.sosRed,
+                      size: 16,
+                    )
+                  else if (isPaused)
+                    const Icon(
+                      MekaarIcons.pause,
+                      color: MekaarColors.warnAmber,
+                      size: 16,
+                    )
+                  else
+                    const _BlinkingDot(),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      isSwipingToCancel
+                          ? 'Geser untuk batal'
+                          : (isPaused
+                                ? 'Dijeda ${_formatDuration(_recordDuration)}'
+                                : 'Merekam... ${_formatDuration(_recordDuration)}'),
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: isSwipingToCancel
+                            ? MekaarColors.sosRed
+                            : MekaarColors.textSecondaryOf(context),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              key: ValueKey(isPaused ? 'voice_resume_btn' : 'voice_pause_btn'),
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints.tightFor(
+                width: MekaarSizes.touchTargetMin,
+                height: MekaarSizes.touchTargetMin,
+              ),
+              icon: Icon(
+                isPaused ? MekaarIcons.play : MekaarIcons.pause,
+                color: primaryAccent,
+                size: 20,
+              ),
+              onPressed: isPaused ? _resumeRecording : _pauseRecording,
+              tooltip: isPaused ? 'Lanjut rekam' : 'Jeda rekam',
+            ),
+            const SizedBox(width: 2),
+            PressableScale(
+              key: const ValueKey('voice_stop_preview_btn'),
+              onTap: _stopForPreview,
+              child: Container(
+                width: MekaarSizes.touchTargetMin,
+                height: MekaarSizes.touchTargetMin,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: primaryAccent,
+                ),
+                child: const Icon(
+                  SolarIconsOutline.checkCircle,
+                  color: Colors.white,
+                  size: 20,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final primaryAccent =
@@ -1279,6 +1871,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         ref.watch(chatThemeProvider).valueOrNull ?? const ChatThemePreference();
     final activeFontFamily = chatPref.effectiveFontFamily;
     final effectiveFontSize = 16.0 * chatPref.textScale;
+    final mentionMatches = _filteredMentionCandidates();
 
     return Padding(
       padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8, top: 4),
@@ -1420,90 +2013,22 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
               ),
             ),
 
+          if (mentionMatches.isNotEmpty)
+            _buildMentionAutocompletePanel(
+              context,
+              mentionMatches,
+              primaryAccent,
+              glassBorder,
+              glassBg,
+            ),
+
           // Main composer row (3 Floating Glass Containers)
-          _isRecording
-              ? MekaarGlassBlurContainer(
-                  isFloating: true,
-                  height: 48,
-                  borderRadius: BorderRadius.circular(24),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  border: glassBorder,
-                  customColor: glassBg,
-                  child: GestureDetector(
-                    onHorizontalDragUpdate: (details) {
-                      setState(() => _recordingSwipeOffset += details.delta.dx);
-                    },
-                    onHorizontalDragEnd: (details) {
-                      if (_recordingSwipeOffset.abs() >
-                          _recordingSwipeThreshold) {
-                        _cancelRecording();
-                      }
-                      setState(() => _recordingSwipeOffset = 0);
-                    },
-                    child: Row(
-                      children: [
-                        IconButton(
-                          padding: EdgeInsets.zero,
-                          constraints: const BoxConstraints.tightFor(
-                            width: MekaarSizes.touchTargetMin,
-                            height: MekaarSizes.touchTargetMin,
-                          ),
-                          icon: const Icon(
-                            SolarIconsOutline.trashBinMinimalistic,
-                            color: MekaarColors.sosRed,
-                            size: 20,
-                          ),
-                          onPressed: _cancelRecording,
-                          tooltip: 'Batal Rekam',
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Row(
-                            children: [
-                              if (_recordingSwipeOffset.abs() > 60)
-                                const Icon(
-                                  SolarIconsOutline.trashBinMinimalistic,
-                                  color: MekaarColors.sosRed,
-                                  size: 16,
-                                )
-                              else ...[
-                                const _BlinkingDot(),
-                                const SizedBox(width: 8),
-                              ],
-                              Text(
-                                _recordingSwipeOffset.abs() > 60
-                                    ? 'Geser untuk batal'
-                                    : 'Merekam... ${_formatDuration(_recordDuration)}',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  color: _recordingSwipeOffset.abs() > 60
-                                      ? MekaarColors.sosRed
-                                      : MekaarColors.textSecondaryOf(context),
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        PressableScale(
-                          onTap: _stopAndSendRecording,
-                          child: Container(
-                            width: MekaarSizes.touchTargetMin,
-                            height: MekaarSizes.touchTargetMin,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: primaryAccent,
-                            ),
-                            child: const Icon(
-                              SolarIconsOutline.plain,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+          _isVoiceSessionActive
+              ? _buildVoiceSessionBar(
+                  context,
+                  primaryAccent,
+                  glassBorder,
+                  glassBg,
                 )
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -1617,6 +2142,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                                 onSubmitted: (_) =>
                                     widget.enabled ? _handleSend() : null,
                                 onTap: closeEmojiPicker,
+                                contextMenuBuilder: _buildFormatContextMenu,
                               ),
                             ),
                             if (!_isEditMode)
@@ -1647,7 +2173,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                     Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        if (!_hasText && !_isEditMode && !_isRecording)
+                        if (!_hasText && !_isEditMode && !_isVoiceSessionActive)
                           Semantics(
                             button: true,
                             label: _quickActionMode == QuickActionMode.mic

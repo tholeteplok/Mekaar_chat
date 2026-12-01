@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../constants/colors.dart';
 import '../constants/typography.dart';
 import '../services/haptic_service.dart';
+import '../utils/chat_text_formatter.dart';
 import '../utils/link_risk.dart';
 import '../utils/mekaar_text_encoding.dart';
 import 'mekaar_snackbar.dart';
@@ -359,6 +360,7 @@ class MekaarLinkText extends StatefulWidget {
   final Color? linkColor;
   final bool isMe;
   final String? highlightQuery;
+  final bool enableRichFormatting;
 
   const MekaarLinkText({
     super.key,
@@ -367,6 +369,7 @@ class MekaarLinkText extends StatefulWidget {
     this.linkColor,
     this.isMe = false,
     this.highlightQuery,
+    this.enableRichFormatting = true,
   });
 
   @override
@@ -447,6 +450,69 @@ class _MekaarLinkTextState extends State<MekaarLinkText> {
     return spans;
   }
 
+  TextStyle _styleForSegmentKind(
+    BuildContext context,
+    ChatTextSpanKind kind,
+    TextStyle baseStyle,
+  ) {
+    switch (kind) {
+      case ChatTextSpanKind.bold:
+        return baseStyle.copyWith(fontWeight: FontWeight.w700);
+      case ChatTextSpanKind.italic:
+        return baseStyle.copyWith(fontStyle: FontStyle.italic);
+      case ChatTextSpanKind.strikethrough:
+        return baseStyle.copyWith(decoration: TextDecoration.lineThrough);
+      case ChatTextSpanKind.monospace:
+        final pillTint = widget.isMe
+            ? Colors.white
+            : MekaarColors.textPrimaryOf(context);
+        return baseStyle.copyWith(
+          fontFamily: 'monospace',
+          fontSize: (baseStyle.fontSize ?? 16) * 0.92,
+          backgroundColor: pillTint.withValues(alpha: 0.14),
+        );
+      case ChatTextSpanKind.mention:
+        final mentionColor = widget.isMe ? Colors.white : MekaarColors.cyan;
+        return baseStyle.copyWith(
+          fontWeight: FontWeight.w700,
+          color: mentionColor,
+          backgroundColor: mentionColor.withValues(alpha: 0.16),
+        );
+      case ChatTextSpanKind.plain:
+        return baseStyle;
+    }
+  }
+
+  List<InlineSpan> _buildFormattedSpans({
+    required BuildContext context,
+    required String text,
+    required TextStyle baseStyle,
+    required String? highlightQuery,
+  }) {
+    if (!widget.enableRichFormatting ||
+        !ChatTextFormatter.hasFormattingOrMention(text)) {
+      return _buildHighlightedSpans(
+        text: text,
+        style: baseStyle,
+        highlightQuery: highlightQuery,
+      );
+    }
+
+    final segments = ChatTextFormatter.parse(text);
+    final spans = <InlineSpan>[];
+    for (final segment in segments) {
+      final styled = _styleForSegmentKind(context, segment.kind, baseStyle);
+      spans.addAll(
+        _buildHighlightedSpans(
+          text: segment.text,
+          style: styled,
+          highlightQuery: highlightQuery,
+        ),
+      );
+    }
+    return spans;
+  }
+
   @override
   Widget build(BuildContext context) {
     for (final recognizer in _recognizers) {
@@ -457,21 +523,28 @@ class _MekaarLinkTextState extends State<MekaarLinkText> {
     final textDirection = MekaarTextEncoding.detectTextDirection(widget.text);
     final matches = _urlRegex.allMatches(widget.text).toList();
     if (matches.isEmpty) {
-      if (widget.highlightQuery != null &&
-          widget.highlightQuery!.trim().isNotEmpty) {
-        final spans = _buildHighlightedSpans(
-          text: widget.text,
-          style: widget.baseStyle,
-          highlightQuery: widget.highlightQuery,
-        );
-        return Text.rich(
-          TextSpan(children: spans),
+      final hasQuery =
+          widget.highlightQuery != null &&
+          widget.highlightQuery!.trim().isNotEmpty;
+      final hasFormat =
+          widget.enableRichFormatting &&
+          ChatTextFormatter.hasFormattingOrMention(widget.text);
+      if (!hasQuery && !hasFormat) {
+        return Text(
+          widget.text,
           style: widget.baseStyle,
           textDirection: textDirection,
         );
       }
-      return Text(
-        widget.text,
+
+      final spans = _buildFormattedSpans(
+        context: context,
+        text: widget.text,
+        baseStyle: widget.baseStyle,
+        highlightQuery: widget.highlightQuery,
+      );
+      return Text.rich(
+        TextSpan(children: spans),
         style: widget.baseStyle,
         textDirection: textDirection,
       );
@@ -494,9 +567,10 @@ class _MekaarLinkTextState extends State<MekaarLinkText> {
       if (match.start > lastMatchEnd) {
         final nonLinkText = widget.text.substring(lastMatchEnd, match.start);
         spans.addAll(
-          _buildHighlightedSpans(
+          _buildFormattedSpans(
+            context: context,
             text: nonLinkText,
-            style: widget.baseStyle,
+            baseStyle: widget.baseStyle,
             highlightQuery: widget.highlightQuery,
           ),
         );
@@ -524,9 +598,10 @@ class _MekaarLinkTextState extends State<MekaarLinkText> {
     if (lastMatchEnd < widget.text.length) {
       final remainingText = widget.text.substring(lastMatchEnd);
       spans.addAll(
-        _buildHighlightedSpans(
+        _buildFormattedSpans(
+          context: context,
           text: remainingText,
-          style: widget.baseStyle,
+          baseStyle: widget.baseStyle,
           highlightQuery: widget.highlightQuery,
         ),
       );

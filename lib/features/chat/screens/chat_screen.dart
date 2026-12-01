@@ -13,6 +13,7 @@ import '../../../core/constants/motion.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
 import '../../../core/services/guest_session_guard.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/utils/chat_text_formatter.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mekaar_banner.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
@@ -242,6 +243,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   bool get _effectiveIsGroup => _isGroup;
   Map<String, String> _participantNames = {};
   Map<String, String?> _participantAvatars = {};
+  List<GroupMentionCandidate> _mentionCandidates = const [];
   bool _isGroupAnnouncementOnly = false;
   bool _canSendInGroupAnnouncement = true;
 
@@ -433,6 +435,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         final participants = (details['participants'] as List?) ?? [];
         final names = <String, String>{};
         final avatars = <String, String?>{};
+        final mentionCandidates = <GroupMentionCandidate>[];
         final currentUserId = ref.read(authProvider).user?.id ??
             Supabase.instance.client.auth.currentUser?.id;
         String myRole = 'member';
@@ -452,6 +455,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       'Anggota';
             names[pid] = name;
             avatars[pid] = profile['avatar_url'] as String?;
+            if (pid != currentUserId) {
+              mentionCandidates.add(
+                GroupMentionCandidate(
+                  id: pid,
+                  username: (profile['username'] as String? ?? '').trim(),
+                  displayName: name,
+                  avatarUrl: profile['avatar_url'] as String?,
+                ),
+              );
+            }
           }
         }
         final canSend = (myRole == 'owner' || myRole == 'admin') || !isAnnouncement;
@@ -462,6 +475,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         setState(() {
           _participantNames = names;
           _participantAvatars = avatars;
+          _mentionCandidates = mentionCandidates;
           _isGroupAnnouncementOnly = isAnnouncement;
           _canSendInGroupAnnouncement = canSend;
           if (gName != null && gName.isNotEmpty) {
@@ -1851,6 +1865,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 isGroup: _effectiveIsGroup,
                 isAnnouncementOnly: _isGroupAnnouncementOnly,
                 canSendInAnnouncement: _canSendInGroupAnnouncement,
+                mentionCandidates:
+                    _effectiveIsGroup ? _mentionCandidates : const [],
                 composerKey: _composerKey,
                 textController: _textController,
                 composerFocusNode: _composerFocusNode,

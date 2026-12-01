@@ -5,6 +5,7 @@ import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/utils/chat_text_formatter.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../../../data/models/message_model.dart';
 import '../../settings/providers/chat_theme_provider.dart';
@@ -39,6 +40,7 @@ class ChatBottomArea extends ConsumerWidget {
   final Future<void> Function(int durationMinutes)? onShareLiveLocation;
   final bool isAnnouncementOnly;
   final bool canSendInAnnouncement;
+  final List<GroupMentionCandidate> mentionCandidates;
   final ValueChanged<bool>? onEmojiPanelVisibilityChanged;
   final VoidCallback onRestoreE2ee;
 
@@ -48,6 +50,7 @@ class ChatBottomArea extends ConsumerWidget {
     required this.isGroup,
     this.isAnnouncementOnly = false,
     this.canSendInAnnouncement = true,
+    this.mentionCandidates = const [],
     required this.composerKey,
     required this.textController,
     required this.composerFocusNode,
@@ -133,6 +136,7 @@ class ChatBottomArea extends ConsumerWidget {
       replyMessage: replyMessage,
       replySenderName: replySenderName,
       editingMessage: editingMessage,
+      mentionCandidates: mentionCandidates,
       enabled: true,
       canSend: isComposerEnabled,
       roomThemeSpec: roomThemeSpec,
