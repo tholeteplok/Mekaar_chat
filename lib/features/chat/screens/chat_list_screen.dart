@@ -30,6 +30,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/chat_provider.dart';
+import '../providers/pinned_rooms_provider.dart';
 import '../providers/private_vault_provider.dart';
 import '../providers/vault_provider.dart';
 import '../../../data/services/database_key_service.dart';
@@ -75,6 +76,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
   Set<String>? _lastBlockedIds;
   Set<String>? _lastCloakedRoomIds;
   Set<String>? _lastCloakedContactUserIds;
+  List<String>? _lastPinnedRoomIds;
 
   int _computeRoomsSignature(List<Map<String, dynamic>> rooms) {
     if (rooms.isEmpty) return 0;
@@ -371,6 +373,63 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
     }
   }
 
+  Future<void> _handleTogglePinRoom(Map<String, dynamic> room) async {
+    final roomId = _roomIdOf(room);
+    if (roomId.isEmpty) return;
+    final result = await ref.read(pinnedRoomsProvider.notifier).togglePin(roomId);
+    if (!mounted) return;
+    switch (result) {
+      case PinToggleResult.pinned:
+        MekaarSnackbar.success(context, 'Obrolan disematkan ke paling atas');
+      case PinToggleResult.unpinned:
+        MekaarSnackbar.info(context, 'Sematan obrolan dilepas');
+      case PinToggleResult.limitReached:
+        MekaarSnackbar.info(
+          context,
+          'Maksimal ${PinnedRoomsNotifier.maxPinnedRooms} obrolan yang dapat disematkan',
+        );
+    }
+  }
+
+  Future<void> _handleBulkPin(
+    List<Map<String, dynamic>> selectedRooms, {
+    required bool pin,
+  }) async {
+    if (selectedRooms.isEmpty) return;
+    final notifier = ref.read(pinnedRoomsProvider.notifier);
+    if (!pin) {
+      await notifier.unpinMany(selectedRooms.map(_roomIdOf));
+      if (!mounted) return;
+      _exitSelectionMode();
+      MekaarSnackbar.info(context, 'Sematan obrolan terpilih dilepas.');
+      return;
+    }
+
+    int pinnedCount = 0;
+    bool hitLimit = false;
+    for (final room in selectedRooms) {
+      final roomId = _roomIdOf(room);
+      if (roomId.isEmpty || notifier.isPinned(roomId)) continue;
+      final res = await notifier.togglePin(roomId);
+      if (res == PinToggleResult.pinned) {
+        pinnedCount++;
+      } else if (res == PinToggleResult.limitReached) {
+        hitLimit = true;
+        break;
+      }
+    }
+    if (!mounted) return;
+    _exitSelectionMode();
+    if (hitLimit) {
+      MekaarSnackbar.info(
+        context,
+        'Maksimal ${PinnedRoomsNotifier.maxPinnedRooms} obrolan yang dapat disematkan',
+      );
+    } else if (pinnedCount > 0) {
+      MekaarSnackbar.success(context, '$pinnedCount obrolan disematkan.');
+    }
+  }
+
   Future<void> _handleBulkArchive(
     List<Map<String, dynamic>> selectedRooms,
   ) async {
@@ -380,6 +439,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
         .toList();
     if (ids.isEmpty) return;
 
+    unawaited(ref.read(pinnedRoomsProvider.notifier).unpinMany(ids));
     final repo = ref.read(chatRepositoryProvider);
     for (final roomId in ids) {
       await repo.archiveRoom(roomId);
@@ -449,6 +509,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
             for (final room in selectedRooms) {
               final rId = _roomIdOf(room);
               if (rId.isEmpty) continue;
+              unawaited(ref.read(pinnedRoomsProvider.notifier).unpin(rId));
               await actions.deleteChat(rId);
               if (prefs != null) {
                 try {
@@ -565,6 +626,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
     final isMuted = (room['isMuted'] ?? room['is_muted']) as bool? ?? false;
     final unreadCount =
         (room['unreadCount'] ?? room['unread_count']) as int? ?? 0;
+    final isPinned = ref.read(pinnedRoomsProvider).contains(roomId);
 
     MekaarBottomSheet.show(
       context: context,
@@ -641,7 +703,22 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
               },
             ),
 
-          // 2. Bisukan / Bunyikan Notifikasi
+          // 2. Sematkan / Lepas Sematan
+          ListTile(
+            leading: Icon(
+              MekaarIcons.pin,
+              color: isPinned
+                  ? MekaarColors.textMutedOf(context)
+                  : AppColors.blue,
+            ),
+            title: Text(isPinned ? 'Lepas Sematan' : 'Sematkan Obrolan'),
+            onTap: () {
+              Navigator.pop(sheetCtx);
+              _handleTogglePinRoom(room);
+            },
+          ),
+
+          // 3. Bisukan / Bunyikan Notifikasi
           ListTile(
             leading: Icon(
               isMuted ? SolarIconsOutline.bell : SolarIconsOutline.bellOff,
@@ -769,6 +846,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
 
   Future<void> _handleArchiveRoom(Map<String, dynamic> room) async {
     final roomId = (room['id'] ?? room['room_id'] ?? '') as String;
+    unawaited(ref.read(pinnedRoomsProvider.notifier).unpin(roomId));
     final repo = ref.read(chatRepositoryProvider);
     await repo.archiveRoom(roomId);
     if (!mounted) return;
@@ -821,6 +899,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
               return;
             }
 
+            unawaited(ref.read(pinnedRoomsProvider.notifier).unpin(roomId));
             await ref.read(chatActionsProvider).deleteChat(roomId);
             try {
               final prefs = await SharedPreferences.getInstance();
@@ -874,11 +953,15 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
       data: _computeVisibleRooms,
       orElse: () => const <Map<String, dynamic>>[],
     );
+    final pinnedRoomIds = ref.watch(pinnedRoomsProvider);
     final selectedRooms = _isSelectionMode
         ? visibleRooms
             .where((r) => _selectedRoomIds.contains(_roomIdOf(r)))
             .toList()
         : const <Map<String, dynamic>>[];
+    final allSelectedPinned = _isSelectionMode &&
+        selectedRooms.isNotEmpty &&
+        selectedRooms.every((r) => pinnedRoomIds.contains(_roomIdOf(r)));
     final allVisibleSelected = _isSelectionMode &&
         visibleRooms.isNotEmpty &&
         visibleRooms.every((r) => _selectedRoomIds.contains(_roomIdOf(r)));
@@ -913,6 +996,20 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
                     onToggleSelectAll: () =>
                         _toggleSelectAllRooms(visibleRooms),
                     actions: [
+                      MekaarSelectionAction(
+                        key: const ValueKey('chat_bulk_pin_btn'),
+                        icon: MekaarIcons.pin,
+                        label: allSelectedPinned ? 'Lepas Sematan' : 'Sematkan',
+                        tooltip: allSelectedPinned
+                            ? 'Lepas Sematan'
+                            : 'Sematkan Obrolan',
+                        onPressed: selectedRooms.isEmpty
+                            ? null
+                            : () => _handleBulkPin(
+                                  selectedRooms,
+                                  pin: !allSelectedPinned,
+                                ),
+                      ),
                       MekaarSelectionAction(
                         key: const ValueKey('chat_bulk_delete_btn'),
                         icon: SolarIconsOutline.trashBinTrash,
@@ -1281,8 +1378,9 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
 
     final cloakedRoomIds = ref.watch(cloakedRoomIdsProvider);
     final cloakedContactUserIds = ref.watch(cloakedContactUserIdsProvider);
+    final pinnedRoomIds = ref.watch(pinnedRoomsProvider);
 
-    // Memoized filter rooms by query, blocked IDs, and hidden vault state
+    // Memoized filter rooms by query, blocked IDs, hidden vault, and pin state
     final roomsSignature = _computeRoomsSignature(rooms);
     final bool isCacheValid =
         _cachedFiltered != null &&
@@ -1290,7 +1388,8 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
         _lastSearchQuery == _searchQuery &&
         setEquals(_lastBlockedIds, blockedIds) &&
         setEquals(_lastCloakedRoomIds, cloakedRoomIds) &&
-        setEquals(_lastCloakedContactUserIds, cloakedContactUserIds);
+        setEquals(_lastCloakedContactUserIds, cloakedContactUserIds) &&
+        listEquals(_lastPinnedRoomIds, pinnedRoomIds);
 
     if (isCacheValid) {
       return _cachedFiltered!;
@@ -1377,16 +1476,41 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
       return !isArchived;
     }).toList();
 
+    // Urutkan obrolan tersemat di bagian paling atas sesuai urutan pinnedRoomIds
+    final List<Map<String, dynamic>> ordered = [];
+    if (pinnedRoomIds.isNotEmpty && filtered.isNotEmpty) {
+      final pinnedSet = pinnedRoomIds.toSet();
+      final Map<String, Map<String, dynamic>> pinnedMap = {};
+      final List<Map<String, dynamic>> unpinned = [];
+      for (final room in filtered) {
+        final id = _roomIdOf(room);
+        if (pinnedSet.contains(id)) {
+          pinnedMap[id] = room;
+        } else {
+          unpinned.add(room);
+        }
+      }
+      for (final pinId in pinnedRoomIds) {
+        final r = pinnedMap[pinId];
+        if (r != null) ordered.add(r);
+      }
+      ordered.addAll(unpinned);
+    } else {
+      ordered.addAll(filtered);
+    }
+
     _lastRoomsSignature = roomsSignature;
-    _cachedFiltered = filtered;
+    _cachedFiltered = ordered;
     _lastSearchQuery = _searchQuery;
     _lastBlockedIds = Set<String>.from(blockedIds);
     _lastCloakedRoomIds = Set<String>.from(cloakedRoomIds);
     _lastCloakedContactUserIds = Set<String>.from(cloakedContactUserIds);
-    return filtered;
+    _lastPinnedRoomIds = List<String>.from(pinnedRoomIds);
+    return ordered;
   }
 
   Widget _buildChatList(List<Map<String, dynamic>> filtered) {
+    final pinnedRoomIds = ref.watch(pinnedRoomsProvider);
     final hiddenRoomIds = ref.watch(hiddenRoomIdsProvider);
     final hiddenContactUserIds = ref.watch(hiddenContactUserIdsProvider);
     final contactsList =
@@ -1500,6 +1624,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
               isHidden: isHidden,
               isSelectionMode: _isSelectionMode,
               isSelected: _selectedRoomIds.contains(roomId),
+              isPinned: pinnedRoomIds.contains(roomId),
               onTap: () {
                 if (_isSelectionMode) {
                   _toggleRoomSelection(roomId);

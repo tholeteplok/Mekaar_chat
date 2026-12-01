@@ -58,7 +58,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     _autoLockController?.markPinScreenActive(true);
     _isSetupMode = widget.isSetup;
     _statusMessage = _isSetupMode
-        ? 'Buat PIN 6 digit untuk mengamankan aplikasi. Lupa PIN = reset identitas & riwayat.'
+        ? 'Buat PIN 6 digit untuk mengamankan aplikasi. Satu akun untuk satu perangkat — ganti perangkat atau lupa PIN akan mereset riwayat lama demi keamanan.'
         : 'Masukkan PIN 6 digit Anda untuk masuk.';
 
     // Self-healing: verifikasi kelayakan setup PIN agar pengguna yang sudah

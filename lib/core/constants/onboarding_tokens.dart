@@ -86,7 +86,7 @@ class MekaarOnboardingTokens {
     MekaarOnboardingSlideData(
       title: 'Privasi Penuh di Tanganmu',
       desc:
-          'Semua pesan diamankan dengan enkripsi end-to-end tanpa pelacakan data. Anda memegang kendali sepenuhnya.',
+          'Enkripsi end-to-end tanpa pelacakan data. Satu akun untuk satu perangkat — jika berganti perangkat, riwayat obrolan tidak ikut pindah demi keamanan.',
       lottieAsset: lottieSuccess,
       fallbackIllustration: MikaIllustrationType.onboardingSuccess,
       themeColor: AppColors.green,

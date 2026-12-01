@@ -17,6 +17,7 @@ import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/custom_card.dart';
+import '../../../core/widgets/mekaar_badge.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/models/location_payload.dart';
@@ -34,6 +35,7 @@ class LocationMapScreen extends ConsumerStatefulWidget {
   final bool isLive;
   final bool isMe;
   final String? senderName;
+  final DateTime? lastUpdatedAtUtc;
 
   const LocationMapScreen({
     super.key,
@@ -45,6 +47,7 @@ class LocationMapScreen extends ConsumerStatefulWidget {
     this.isLive = false,
     this.isMe = false,
     this.senderName,
+    this.lastUpdatedAtUtc,
   });
 
   @override
@@ -69,7 +72,7 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
     _lastCenteredLat = widget.latitude;
     _lastCenteredLon = widget.longitude;
     _resolveAddress(widget.latitude, widget.longitude);
-    if (widget.isLive) {
+    if (widget.isLive || widget.lastUpdatedAtUtc != null) {
       _tickTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (mounted) setState(() {});
       });
@@ -151,12 +154,26 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
     final remaining = livePayload?.remainingAt(nowUtc) ?? Duration.zero;
     final centerPoint = LatLng(currentLat, currentLon);
 
+    final effectiveUpdatedAtUtc =
+        livePayload?.lastUpdatedAtUtc ?? widget.lastUpdatedAtUtc;
+    final showFreshness =
+        isActiveLive || (!isLive && effectiveUpdatedAtUtc != null);
+    final isStale =
+        showFreshness &&
+        LocationPayload.isTimestampStale(effectiveUpdatedAtUtc, nowUtc);
+    final freshnessLabel = LocationPayload.formatLastUpdated(
+      effectiveUpdatedAtUtc,
+      nowUtc,
+    );
+
     final subtitle = isLive
         ? (isActiveLive
-              ? '${LocationPayload.formatLastUpdated(livePayload?.lastUpdatedAtUtc, nowUtc)}'
+              ? '${isStale ? 'Lokasi mungkin tidak akurat • ' : ''}$freshnessLabel'
                     '${livePayload?.expiresAtUtc != null ? ' • Hingga ${_clockFormat.format(livePayload!.expiresAtUtc!.toLocal())}' : ''}'
               : 'Berbagi lokasi live berakhir')
-        : 'Lokasi terbagikan';
+        : (effectiveUpdatedAtUtc != null
+              ? '${isStale ? 'Lokasi mungkin tidak akurat • ' : ''}$freshnessLabel'
+              : 'Lokasi terbagikan');
 
     final title = widget.locationName ??
         (isLive
@@ -165,9 +182,11 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                   : 'Lokasi Live')
             : 'Lokasi Terbagikan');
 
-    final markerColor = isActiveLive
-        ? MekaarColors.guardianTeal
-        : (isLive ? MekaarColors.textMutedOf(context) : MekaarColors.sosRed);
+    final markerColor = isStale
+        ? MekaarColors.textMutedOf(context)
+        : (isActiveLive
+              ? MekaarColors.guardianTeal
+              : (isLive ? MekaarColors.textMutedOf(context) : MekaarColors.sosRed));
 
     return MekaarScaffold(
       appBar: CustomAppBar(
@@ -206,16 +225,19 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                       markers: [
                         Marker(
                           point: centerPoint,
-                          width: 64,
-                          height: 64,
+                          width: showFreshness ? 220 : 64,
+                          height: showFreshness ? 116 : 64,
                           child: Stack(
                             alignment: Alignment.center,
+                            clipBehavior: Clip.none,
                             children: [
                               Container(
                                 width: 46,
                                 height: 46,
                                 decoration: BoxDecoration(
-                                  color: markerColor.withValues(alpha: 0.22),
+                                  color: markerColor.withValues(
+                                    alpha: isStale ? 0.14 : 0.22,
+                                  ),
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -239,6 +261,24 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                                   size: 16,
                                 ),
                               ),
+                              if (showFreshness)
+                                Positioned(
+                                  top: 84,
+                                  child: MekaarBadge(
+                                    label: isStale
+                                        ? 'Lokasi mungkin tidak akurat'
+                                        : freshnessLabel,
+                                    color: isStale
+                                        ? MekaarColors.warnAmber
+                                        : markerColor,
+                                    backgroundColor: MekaarColors.surfaceOf(
+                                      context,
+                                    ).withValues(alpha: 0.94),
+                                    icon: isStale
+                                        ? SolarIconsOutline.dangerTriangle
+                                        : SolarIconsOutline.clockSquare,
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -347,6 +387,20 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                       color: MekaarColors.textSecondaryOf(context),
                     ),
                   ),
+                  if (showFreshness) ...[
+                    const SizedBox(height: MekaarSpacing.sm),
+                    MekaarBadge(
+                      label: isStale
+                          ? 'Lokasi mungkin tidak akurat • $freshnessLabel'
+                          : freshnessLabel,
+                      color: isStale
+                          ? MekaarColors.warnAmber
+                          : MekaarColors.safeTextOf(context),
+                      icon: isStale
+                          ? SolarIconsOutline.dangerTriangle
+                          : SolarIconsOutline.clockSquare,
+                    ),
+                  ],
                   const SizedBox(height: MekaarSpacing.lg),
                   Row(
                     children: [

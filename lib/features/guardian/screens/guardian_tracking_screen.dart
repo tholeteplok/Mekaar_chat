@@ -13,6 +13,7 @@ import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mekaar_badge.dart';
 import '../../../data/services/aegis_safety_signature_service.dart';
 import '../../../core/widgets/mika_illustration.dart';
+import '../../../data/models/location_payload.dart';
 import '../../../data/services/alarm_service.dart';
 import '../../../data/services/location_service.dart';
 import '../../sos/providers/sos_provider.dart';
@@ -407,6 +408,7 @@ class _GuardianTrackingScreenState
                         'latitude': ping['latitude'] as double,
                         'longitude': ping['longitude'] as double,
                         'locationName': 'Lokasi $userName',
+                        'lastUpdatedAtUtc': ping['timestamp'],
                       },
                     ),
                   ),
@@ -471,6 +473,10 @@ class _GuardianTrackingScreenState
     final lon = (ping['longitude'] as num).toDouble();
     final timestamp = ping['timestamp'] as String;
     final accuracy = (ping['accuracy'] as num?)?.toDouble();
+    final pingUtc = DateTime.tryParse(timestamp)?.toUtc();
+    final nowUtc = DateTime.now().toUtc();
+    final relLabel = LocationPayload.formatLastUpdated(pingUtc, nowUtc);
+    final isStale = LocationPayload.isTimestampStale(pingUtc, nowUtc);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -499,15 +505,29 @@ class _GuardianTrackingScreenState
             Icon(
               SolarIconsOutline.clockSquare,
               size: 16,
-              color: MekaarColors.textMutedOf(context),
+              color: isStale
+                  ? MekaarColors.warning
+                  : MekaarColors.textMutedOf(context),
             ),
             const SizedBox(width: 8),
-            Text(
-              'Diperbarui ${_formatTimestamp(timestamp)}',
-              style: MekaarTypography.bodySM,
+            Expanded(
+              child: Text(
+                '$relLabel (${_formatTimestamp(timestamp)})',
+                style: MekaarTypography.bodySM.copyWith(
+                  color: isStale ? MekaarColors.warning : null,
+                ),
+              ),
             ),
           ],
         ),
+        if (isStale) ...[
+          const SizedBox(height: 6),
+          const MekaarBadge(
+            label: 'Lokasi mungkin tidak akurat',
+            color: MekaarColors.warning,
+            icon: SolarIconsOutline.dangerTriangle,
+          ),
+        ],
         if (accuracy != null) ...[
           SizedBox(height: 6),
           Row(

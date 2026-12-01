@@ -51,6 +51,7 @@ class ChatListTile extends StatelessWidget {
   final bool isHidden;
   final bool isSelectionMode;
   final bool isSelected;
+  final bool isPinned;
 
   const ChatListTile({
     super.key,
@@ -64,6 +65,7 @@ class ChatListTile extends StatelessWidget {
     this.isHidden = false,
     this.isSelectionMode = false,
     this.isSelected = false,
+    this.isPinned = false,
   });
 
   @override
@@ -319,9 +321,20 @@ class ChatListTile extends StatelessWidget {
                             },
                           ),
                         ),
-                        if (unreadCount > 0) ...[
+                        if (isPinned) ...[
                           const SizedBox(width: MekaarSpacing.sm),
-                          _UnreadBadge(count: unreadCount),
+                          Icon(
+                            MekaarIcons.pin,
+                            key: ValueKey('chat_tile_pin_$roomId'),
+                            size: 14,
+                            color: MekaarColors.textMutedOf(context),
+                          ),
+                        ],
+                        if (unreadCount > 0) ...[
+                          SizedBox(
+                            width: isPinned ? MekaarSpacing.xs : MekaarSpacing.sm,
+                          ),
+                          _UnreadBadge(count: unreadCount, isMuted: isMuted),
                         ],
                       ],
                     ),
@@ -340,16 +353,20 @@ class ChatListTile extends StatelessWidget {
 
 class _UnreadBadge extends StatelessWidget {
   final int count;
+  final bool isMuted;
 
-  const _UnreadBadge({required this.count});
+  const _UnreadBadge({required this.count, this.isMuted = false});
 
   @override
   Widget build(BuildContext context) {
+    final badgeColor = isMuted
+        ? MekaarColors.textMutedOf(context)
+        : MekaarColors.accentOf(context);
     return Container(
       constraints: const BoxConstraints(minWidth: 20),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
-        color: MekaarColors.accentOf(context),
+        color: badgeColor,
         borderRadius: BorderRadius.circular(MekaarRadius.pill),
       ),
       child: Text(

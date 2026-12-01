@@ -153,6 +153,28 @@ class LocationPayload {
     return '$mins';
   }
 
+  /// Ambang default usia pembaruan sebelum koordinat dianggap basi (5 menit).
+  static const Duration defaultStaleThreshold = Duration(minutes: 5);
+
+  /// True bila [updatedAtUtc] sudah melampaui [threshold] terhadap [nowUtc].
+  static bool isTimestampStale(
+    DateTime? updatedAtUtc,
+    DateTime nowUtc, {
+    Duration threshold = defaultStaleThreshold,
+  }) {
+    if (updatedAtUtc == null) return false;
+    return nowUtc.toUtc().difference(updatedAtUtc.toUtc()) >= threshold;
+  }
+
+  /// True bila pesan Live Location memiliki pembaruan terakhir yang melewati ambang basi.
+  bool isStaleAt(
+    DateTime nowUtc, {
+    Duration threshold = defaultStaleThreshold,
+  }) {
+    if (!isLive) return false;
+    return isTimestampStale(lastUpdatedAtUtc, nowUtc, threshold: threshold);
+  }
+
   /// Label pembaruan manusiawi ("Diperbarui baru saja", "Diperbarui 2 mnt lalu").
   static String formatLastUpdated(DateTime? updatedAtUtc, DateTime nowUtc) {
     if (updatedAtUtc == null) return 'Diperbarui baru saja';

@@ -362,6 +362,13 @@ class AppRoutes {
             ? rawLon.toDouble()
             : double.tryParse(rawLon?.toString() ?? '') ?? 0.0;
         final locationName = (args['locationName'] ?? args['title']) as String?;
+        DateTime? lastUpdatedAtUtc;
+        final rawUpdated = args['lastUpdatedAtUtc'];
+        if (rawUpdated is DateTime) {
+          lastUpdatedAtUtc = rawUpdated.toUtc();
+        } else if (rawUpdated is String && rawUpdated.isNotEmpty) {
+          lastUpdatedAtUtc = DateTime.tryParse(rawUpdated)?.toUtc();
+        }
         return MekaarPageRoute(
           builder: (_) => LocationMapScreen(
             latitude: lat,
@@ -372,6 +379,7 @@ class AppRoutes {
             isLive: args['isLive'] == true,
             isMe: args['isMe'] == true,
             senderName: args['senderName'] as String?,
+            lastUpdatedAtUtc: lastUpdatedAtUtc,
           ),
         );
 
