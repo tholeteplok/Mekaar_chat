@@ -988,26 +988,26 @@ packages:
     dependency: "direct main"
     description:
       name: location
-      sha256: "37ffdadcd4b1498b769824f45ebb4de8ed46663a4a67ac27b33a590ee486579f"
+      sha256: e333df300072f1f8dd59facedbd649443454df5625e0de1bef565fc15f30a41b
       url: "https://pub.dev"
     source: hosted
-    version: "6.0.2"
+    version: "10.2.0"
   location_platform_interface:
     dependency: transitive
     description:
       name: location_platform_interface
-      sha256: "2ecde6bb0f88032b0bbbde37e18975b4468711dd92619c2235cc0c0ee93b4b8e"
+      sha256: a47b6d790eeb7308147293aedec0efb3b62d9f1b10899679be04f91cff664821
       url: "https://pub.dev"
     source: hosted
-    version: "4.0.0"
+    version: "7.1.0"
   location_web:
     dependency: transitive
     description:
       name: location_web
-      sha256: "15ad7b4c8a9f55abee513373755e093a40c04d7e24fc1b4f89676fe99523d034"
+      sha256: da3812c65ca683c6180790838f551de10122a4887ffbd569360c9cb2d85859b7
       url: "https://pub.dev"
     source: hosted
-    version: "5.0.1"
+    version: "7.0.1"
   logger:
     dependency: "direct main"
     description:

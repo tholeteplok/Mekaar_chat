@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:location/location.dart' as loc;
 import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -18,6 +17,7 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../../../data/services/e2ee_service.dart';
+import '../../../data/services/location_service.dart';
 import '../../../data/services/media_upload_service.dart';
 import '../../settings/providers/chat_theme_provider.dart';
 import '../providers/chat_provider.dart';
@@ -355,24 +355,11 @@ class ChatMediaHandler {
     required DateTime? scheduledWipeTargetAt,
     required VoidCallback onScrollToBottom,
   }) async {
-    final location = loc.Location();
     try {
-      bool serviceEnabled = await location.serviceEnabled();
-      if (!serviceEnabled) {
-        serviceEnabled = await location.requestService();
-        if (!serviceEnabled) return;
-      }
-
-      loc.PermissionStatus permissionGranted = await location.hasPermission();
-      if (permissionGranted == loc.PermissionStatus.denied) {
-        permissionGranted = await location.requestPermission();
-        if (permissionGranted != loc.PermissionStatus.granted) return;
-      }
-
-      final locationData = await location.getLocation();
+      final locationData = await LocationService.getCurrentLocation();
+      if (locationData == null) return;
       final lat = locationData.latitude;
       final lng = locationData.longitude;
-      if (lat == null || lng == null) return;
 
       final sentMsg = await ref
           .read(chatActionsProvider)

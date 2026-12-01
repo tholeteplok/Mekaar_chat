@@ -89,10 +89,8 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
     setState(() => _isLoadingGps = true);
     try {
       final locData = await LocationService.getCurrentLocation();
-      if (locData != null &&
-          locData.latitude != null &&
-          locData.longitude != null) {
-        final currentGps = LatLng(locData.latitude!, locData.longitude!);
+      if (locData != null) {
+        final currentGps = LatLng(locData.latitude, locData.longitude);
         setState(() {
           _selectedLocation = currentGps;
         });

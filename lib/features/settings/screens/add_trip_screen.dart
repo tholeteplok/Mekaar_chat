@@ -88,10 +88,8 @@ class _AddTripScreenState extends ConsumerState<AddTripScreen> {
     setState(() => _isLoadingGps = true);
     try {
       final locData = await LocationService.getCurrentLocation();
-      if (locData != null &&
-          locData.latitude != null &&
-          locData.longitude != null) {
-        final realGps = LatLng(locData.latitude!, locData.longitude!);
+      if (locData != null) {
+        final realGps = LatLng(locData.latitude, locData.longitude);
         setState(() {
           _destinationLocation = realGps;
         });

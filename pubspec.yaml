@@ -56,7 +56,7 @@ dependencies:
   http: ^1.6.0 # Geocoding Nominatim (pencarian lokasi di peta)
 
   # Location & Permissions
-  location: ^6.0.2
+  location: ^10.2.0
   permission_handler: ^13.0.2
   flutter_local_notifications: ^23.0.4
   firebase_core: ^5.2.0

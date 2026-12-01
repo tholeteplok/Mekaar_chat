@@ -77,11 +77,11 @@ class TripPermissionNotifier extends StateNotifier<TripPermission?> {
   Future<void> _doPing(String sessionId) async {
     try {
       final locData = await LocationService.getCurrentLocation();
-      if (locData != null && locData.latitude != null && locData.longitude != null) {
+      if (locData != null) {
         await _repository.updatePingLocation(
           sessionId,
-          locData.latitude!,
-          locData.longitude!,
+          locData.latitude,
+          locData.longitude,
         );
         _log.d('TripPermissionNotifier: ping lokasi terkirim '
             '(${locData.latitude}, ${locData.longitude})');

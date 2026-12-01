@@ -616,18 +616,16 @@ class SOSNotifier extends StateNotifier<SOSState> {
       final currentSession = state.activeSession;
       if (state.status == SOSStatus.active &&
           currentSession?.id == sessionId &&
-          locData != null &&
-          locData.latitude != null &&
-          locData.longitude != null) {
+          locData != null) {
         final nowUtc = DateTime.now().toUtc();
         _lastLocationPingAtUtc = nowUtc;
-        _lastPingLat = locData.latitude!;
-        _lastPingLng = locData.longitude!;
+        _lastPingLat = locData.latitude;
+        _lastPingLng = locData.longitude;
         _sendLocationPing(
           sessionId: sessionId,
           userId: currentSession!.userId,
-          latitude: locData.latitude!,
-          longitude: locData.longitude!,
+          latitude: locData.latitude,
+          longitude: locData.longitude,
           accuracy: locData.accuracy,
         ).catchError((e) {
           debugPrint('Location first ping non-fatal error: $e');
@@ -649,11 +647,9 @@ class SOSNotifier extends StateNotifier<SOSState> {
         final currentSession = state.activeSession;
         if (state.status == SOSStatus.active &&
             currentSession?.id == sessionId &&
-            locData.latitude != null &&
-            locData.longitude != null &&
             !_isLocationPingInFlight) {
-          final lat = locData.latitude!;
-          final lng = locData.longitude!;
+          final lat = locData.latitude;
+          final lng = locData.longitude;
           final nowUtc = DateTime.now().toUtc();
           if (!shouldSendSosLocationPing(
             lastSentAtUtc: _lastLocationPingAtUtc,

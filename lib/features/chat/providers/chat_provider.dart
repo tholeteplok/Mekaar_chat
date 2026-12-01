@@ -743,7 +743,7 @@ class ChatActionsNotifier {
     await stopLiveLocationShare();
 
     final loc = await LocationService.getCurrentLocation();
-    if (loc == null || loc.latitude == null || loc.longitude == null) {
+    if (loc == null) {
       throw Exception('Lokasi tidak tersedia');
     }
 
@@ -759,7 +759,7 @@ class ChatActionsNotifier {
     final isGroup = await _chatRepository.isGroupRoom(roomId);
     final message = await _chatRepository.sendMessage(
       roomId,
-      formatContent(loc.latitude!, loc.longitude!),
+      formatContent(loc.latitude, loc.longitude),
       type: MessageType.location,
       isGroup: isGroup,
     );
@@ -778,17 +778,13 @@ class ChatActionsNotifier {
           now.difference(lastLocUpdate!).inSeconds < 10) {
         return;
       }
-      final lat = data.latitude;
-      final lng = data.longitude;
-      if (lat != null && lng != null) {
-        try {
-          await _chatRepository.updateMessageContent(
-            message.id,
-            formatContent(lat, lng),
-          );
-          lastLocUpdate = now;
-        } catch (_) {}
-      }
+      try {
+        await _chatRepository.updateMessageContent(
+          message.id,
+          formatContent(data.latitude, data.longitude),
+        );
+        lastLocUpdate = now;
+      } catch (_) {}
     });
 
     // Hentikan share saat waktu habis.

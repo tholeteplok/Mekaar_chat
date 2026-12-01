@@ -58,9 +58,13 @@ class LocationService {
         return false;
       }
 
-      // Fallback to location package's request
+      // Pengguna menolak pada prompt kali ini: hindari memicu dialog izin ganda dari paket `location`.
+      if (status.isDenied) return false;
+
+      // Fallback untuk status platform non-standar (mis. restricted/limited)
       final permissionStatus = await _location.requestPermission();
-      return permissionStatus == loc.PermissionStatus.granted;
+      return permissionStatus == loc.PermissionStatus.granted ||
+          permissionStatus == loc.PermissionStatus.grantedLimited;
     } catch (_) {
       return false;
     }
