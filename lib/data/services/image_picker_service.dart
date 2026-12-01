@@ -16,7 +16,7 @@ class ImagePickerService {
       // 1. Minta izin galeri sebelum pick (required oleh image_cropper)
       if (source == ImageSource.gallery) {
         final status = await Permission.photos.request();
-        if (!status.isGranted) {
+        if (!status.isGranted && !status.isLimited) {
           if (context != null && context.mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(content: Text('Izin akses galeri diperlukan untuk memilih foto.')),
