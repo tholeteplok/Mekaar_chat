@@ -16,10 +16,12 @@ import '../services/group_key_distribution_service.dart';
 import '../services/group_sender_key_store.dart';
 import '../services/local_message_database.dart';
 import '../services/aegis_shredder_service.dart';
+import '../services/media_upload_service.dart';
 import 'reconnect_policy.dart';
 
 class ChatRepository {
   final SupabaseService _supabaseService;
+  final Future<void> Function(String url)? _deleteMediaByUrlOverride;
 
   @visibleForTesting
   static bool isMessagePersistenceEqual(Message a, Message b) {
@@ -108,7 +110,10 @@ class ChatRepository {
   Map<String, Future<void> Function({bool forceResubscribe})>
       get activeRoomSyncCallbacks => _activeRoomSyncCallbacks;
 
-  ChatRepository(this._supabaseService);
+  ChatRepository(
+    this._supabaseService, {
+    Future<void> Function(String url)? deleteMediaByUrl,
+  }) : _deleteMediaByUrlOverride = deleteMediaByUrl;
 
   /// ID pengguna saat ini dari Supabase Auth
   String? get currentUserId => _supabaseService.currentUserId;
@@ -1899,34 +1904,84 @@ class ChatRepository {
     }
   }
 
-  // Advanced delete: deletes silently if unread in general chat, otherwise leaves tombstone
-  Future<void> deleteMessageForEveryone(
-    String messageId, {
-    String? roomId,
-  }) async {
+  bool _isDeleteGuardRejection(Object error) {
+    final msg = error.toString();
+    return msg.contains('LEGAL_HOLD_BLOCKED') ||
+        msg.contains('Not authorized') ||
+        msg.contains('Only sender can delete') ||
+        msg.contains('Not authenticated');
+  }
+
+  void _evictDeletedMessageLocally(String messageId, String? roomId) {
     if (roomId != null) {
       evictMessageLocally(roomId, messageId);
     } else {
       _decryptedContentCache.remove(messageId);
       unawaited(LocalMessageDatabase.instance.deleteMessage(messageId));
     }
+  }
+
+  Future<void> _deleteStorageMediaByUrl(String publicUrl) async {
+    final trimmed = publicUrl.trim();
+    if (trimmed.isEmpty) return;
     try {
-      // Try the new advanced RPC first
+      final override = _deleteMediaByUrlOverride;
+      if (override != null) {
+        await override(trimmed);
+        return;
+      }
+      await MediaUploadService(_supabaseService.client)
+          .deleteMediaByUrl(trimmed);
+    } catch (_) {
+      // Fail-safe: kolom media_url sudah di-NULL-kan oleh RPC sehingga
+      // pembersih orphan di storage tetap akan menyapu berkas bila jaringan gagal.
+    }
+  }
+
+  // Penghapusan lanjutan: silent delete jika belum dibaca di chat umum, atau tombstone.
+  // Pada room non-Guardian, mengembalikan media_url aman-hapus agar berkas Storage
+  // langsung dihapus tanpa menunggu retensi TTL 7 hari.
+  Future<void> deleteMessageForEveryone(
+    String messageId, {
+    String? roomId,
+  }) async {
+    try {
+      final purgeableMediaUrl = await _supabaseService.client.rpc(
+        'delete_message_for_everyone_with_media',
+        params: {'msg_uuid': messageId},
+      );
+      _evictDeletedMessageLocally(messageId, roomId);
+      if (purgeableMediaUrl is String && purgeableMediaUrl.trim().isNotEmpty) {
+        await _deleteStorageMediaByUrl(purgeableMediaUrl);
+      }
+      return;
+    } catch (e) {
+      if (_isDeleteGuardRejection(e)) rethrow;
+    }
+
+    try {
+      // Fallback jika migrasi 124 belum dijalankan, coba RPC delete_message_for_everyone
       await _supabaseService.client.rpc(
         'delete_message_for_everyone',
         params: {'msg_uuid': messageId},
       );
+      _evictDeletedMessageLocally(messageId, roomId);
       return;
-    } catch (_) {}
+    } catch (e) {
+      if (_isDeleteGuardRejection(e)) rethrow;
+    }
 
-    // Fallback if migration 31 hasn't run yet, try older soft_delete_message
+    // Fallback jika migrasi 31 belum dijalankan, coba soft_delete_message lama
     try {
       await _supabaseService.client.rpc(
         'soft_delete_message',
         params: {'message_uuid': messageId},
       );
+      _evictDeletedMessageLocally(messageId, roomId);
       return;
-    } catch (_) {}
+    } catch (e) {
+      if (_isDeleteGuardRejection(e)) rethrow;
+    }
 
     // Legacy fallback
     await _supabaseService.client
@@ -1937,6 +1992,7 @@ class ChatRepository {
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         })
         .eq('id', messageId);
+    _evictDeletedMessageLocally(messageId, roomId);
   }
 
   // Local delete: hides message for the current user only (like WhatsApp)

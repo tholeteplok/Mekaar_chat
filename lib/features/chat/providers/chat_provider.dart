@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:location/location.dart' as loc;
@@ -727,11 +728,30 @@ class ChatActionsNotifier {
     String messageId, {
     String? roomId,
   }) async {
-    await _chatRepository.deleteMessageForEveryone(messageId, roomId: roomId);
+    final isLiveBubble = _activeLiveSession?.messageId == messageId;
+    if (isLiveBubble) {
+      _deletingLiveMessageIds.add(messageId);
+    }
+    try {
+      await _chatRepository.deleteMessageForEveryone(messageId, roomId: roomId);
+      if (isLiveBubble || _activeLiveSession?.messageId == messageId) {
+        await stopLiveLocationShare(markEnded: false);
+      }
+    } finally {
+      _deletingLiveMessageIds.remove(messageId);
+    }
     _ref.read(chatRoomsProvider.notifier).refreshRooms();
   }
 
   Future<void> hideMessageForMe(String messageId, {String? roomId}) async {
+    if (_activeLiveSession?.messageId == messageId) {
+      _deletingLiveMessageIds.add(messageId);
+      try {
+        await stopLiveLocationShare(markEnded: true);
+      } finally {
+        _deletingLiveMessageIds.remove(messageId);
+      }
+    }
     await _chatRepository.hideMessageForMe(messageId, roomId: roomId);
     if (roomId != null) {
       _ref.invalidate(chatMessagesProvider(roomId));
@@ -776,6 +796,19 @@ class ChatActionsNotifier {
   StreamSubscription<loc.LocationData>? _liveLocationSub;
   Timer? _liveLocationTimer;
   LiveLocationSessionState? _activeLiveSession;
+  final Set<String> _deletingLiveMessageIds = {};
+
+  @visibleForTesting
+  void setActiveLiveSessionForTesting(LiveLocationSessionState? session) {
+    _activeLiveSession = session;
+    try {
+      _ref.read(activeLiveLocationProvider.notifier).state = session;
+    } catch (_) {}
+  }
+
+  @visibleForTesting
+  LiveLocationSessionState? get activeLiveSessionForTesting =>
+      _activeLiveSession;
 
   /// Bagikan lokasi live (sukarela, bukan SOS) selama [durationMinutes].
   /// Memperbarui satu pesan lokasi tiap interval sampai waktu habis.
@@ -820,6 +853,9 @@ class ChatActionsNotifier {
     // overload database dan menghemat baterai.
     DateTime? lastLocUpdate;
     _liveLocationSub = LocationService.getLocationStream().listen((data) async {
+      if (_deletingLiveMessageIds.contains(message.id)) {
+        return;
+      }
       final nowUtc = DateTime.now().toUtc();
       if (nowUtc.isAfter(endUtc)) {
         await stopLiveLocationShare();
@@ -957,6 +993,9 @@ class ChatActionsNotifier {
   }
 
   Future<void> clearChatHistory(String roomId) async {
+    if (_activeLiveSession?.roomId == roomId) {
+      await stopLiveLocationShare(markEnded: true);
+    }
     await _chatRepository.clearChatHistory(roomId);
     _ref.invalidate(chatCallsProvider(roomId));
     _ref.invalidate(chatMessagesProvider(roomId));
@@ -964,6 +1003,9 @@ class ChatActionsNotifier {
   }
 
   Future<void> deleteChat(String roomId) async {
+    if (_activeLiveSession?.roomId == roomId) {
+      await stopLiveLocationShare(markEnded: true);
+    }
     await _chatRepository.deleteChat(roomId);
     _ref.invalidate(chatCallsProvider(roomId));
     _ref.invalidate(chatMessagesProvider(roomId));
