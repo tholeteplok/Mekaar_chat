@@ -61,7 +61,14 @@ class FakeChatActionsNotifier extends Fake implements ChatActionsNotifier {
   Future<void> markRoomRead(String roomId) async {}
 
   @override
-  Future<void> stopLiveLocationShare() async {}
+  Future<void> stopLiveLocationShare({bool markEnded = true}) async {}
+
+  @override
+  Future<void> endLiveLocationMessage({
+    required String messageId,
+    required double latitude,
+    required double longitude,
+  }) async {}
 
   @override
   bool canEdit(Message message, {required bool isGuardianRoom}) => true;

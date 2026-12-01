@@ -14,10 +14,12 @@ import '../../../core/theme/chat_preset_resolver.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
+import '../../../core/widgets/mekaar_live_location_banner.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_camera_off_icon.dart';
 import '../../../core/widgets/screen_protection_widgets.dart';
 import '../../../data/models/contact_model.dart';
+import '../../../data/models/location_payload.dart';
 import '../../../data/repositories/contact_repository.dart';
 import '../../../data/repositories/forwarding_protection_repository.dart';
 import '../providers/chat_provider.dart';
@@ -779,6 +781,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     _controller.removeListener(_onControllerChanged);
     _controller.dispose();
     if (_burnOnExit) {
+      _container.read(chatActionsProvider).stopLiveLocationShare();
       _triggerBurnOnExit();
       _container.read(chatDraftsProvider.notifier).deleteDraft(widget.chatId);
     } else {
@@ -792,8 +795,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             flushNow: true,
           );
     }
-    // Hentikan live location sharing jika masih aktif saat meninggalkan room
-    _container.read(chatActionsProvider).stopLiveLocationShare();
     // Bersihkan penanda room aktif agar notif pesan kembali aktif
     // saat user meninggalkan percakapan ini.
     if (_container.read(activeRoomIdProvider) == widget.chatId) {
@@ -1091,15 +1092,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     },
   );
 
-  Future<void> _handleSendLocation() => ChatMediaHandler.sendLocation(
-    context,
-    ref: ref,
-    chatId: widget.chatId,
-    isGroup: _effectiveIsGroup,
-    autoDeleteHours: _autoDeleteHours,
-    scheduledWipeTargetAt: _scheduledWipeTargetAt,
-    onScrollToBottom: _scrollToBottom,
-  );
+  Future<void> _handleSendLocation({double? latitude, double? longitude}) =>
+      ChatMediaHandler.sendLocation(
+        context,
+        ref: ref,
+        chatId: widget.chatId,
+        isGroup: _effectiveIsGroup,
+        autoDeleteHours: _autoDeleteHours,
+        scheduledWipeTargetAt: _scheduledWipeTargetAt,
+        onScrollToBottom: _scrollToBottom,
+        latitude: latitude,
+        longitude: longitude,
+      );
 
   Future<void> _handleShareLiveLocation(int durationMinutes) =>
       ChatMediaHandler.shareLiveLocation(
@@ -1676,8 +1680,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       }
     });
 
-    final topAreaHeight =
+    final activeLiveSession = ref.watch(activeLiveLocationProvider);
+    final baseTopAreaHeight =
         MediaQuery.paddingOf(context).top + kToolbarHeight + 6.0;
+    final hasOwnedLiveBanner =
+        activeLiveSession != null && activeLiveSession.roomId == widget.chatId;
+    final topAreaHeight =
+        baseTopAreaHeight + (hasOwnedLiveBanner ? 52.0 : 0.0);
 
     return PopScope(
       canPop: !_isEmojiPickerOpen && !_isSelectionMode,
@@ -1882,7 +1891,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       ? 0
                       : _activeHitIndex.clamp(0, searchHits.length - 1);
 
-                  return ChatAppBar(
+                  final appBar = ChatAppBar(
                     chatId: widget.chatId,
                     chatName: _effectiveChatName,
                     avatarInitial: _effectiveAvatarInitial,
@@ -2104,6 +2113,100 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         _confirmDeleteChat();
                       }
                     },
+                  );
+
+                  final activeLive = ref.watch(activeLiveLocationProvider);
+                  Message? activeLiveMsg;
+                  LocationPayload? activeLivePayload;
+                  for (final msg in rawMessages.reversed) {
+                    if (msg.type != MessageType.location) continue;
+                    final parsed = LocationPayload.tryParse(
+                      msg.content,
+                      messageCreatedAt: msg.createdAt,
+                    );
+                    if (parsed != null &&
+                        parsed.isLive &&
+                        !parsed.isExpiredAt(nowUtc)) {
+                      activeLiveMsg = msg;
+                      activeLivePayload = parsed;
+                      break;
+                    }
+                  }
+
+                  Widget? liveBanner;
+                  if (activeLive != null &&
+                      activeLive.roomId == widget.chatId &&
+                      activeLive.expiresAtUtc.isAfter(nowUtc)) {
+                    liveBanner = MekaarLiveLocationBanner(
+                      sharerLabel: 'Anda',
+                      expiresAtUtc: activeLive.expiresAtUtc,
+                      canStop: true,
+                      onTap: () {
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.map,
+                          arguments: {
+                            'latitude': activeLive.latitude,
+                            'longitude': activeLive.longitude,
+                            'locationName': 'Lokasi Live',
+                            'roomId': widget.chatId,
+                            'messageId': activeLive.messageId,
+                            'isLive': true,
+                            'isMe': true,
+                          },
+                        );
+                      },
+                      onStop: () => ref
+                          .read(chatActionsProvider)
+                          .stopLiveLocationShare(),
+                    );
+                  } else if (activeLiveMsg != null &&
+                      activeLivePayload != null &&
+                      activeLivePayload.expiresAtUtc != null) {
+                    final msg = activeLiveMsg;
+                    final payload = activeLivePayload;
+                    final isMine = msg.senderId == currentUserId;
+                    final senderLabel = isMine
+                        ? 'Anda'
+                        : _getSenderDisplayName(msg);
+                    liveBanner = MekaarLiveLocationBanner(
+                      sharerLabel: senderLabel,
+                      expiresAtUtc: payload.expiresAtUtc!,
+                      canStop: isMine,
+                      onTap: () {
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.map,
+                          arguments: {
+                            'latitude': payload.latitude,
+                            'longitude': payload.longitude,
+                            'locationName': 'Lokasi Live',
+                            'roomId': widget.chatId,
+                            'messageId': msg.id,
+                            'isLive': true,
+                            'isMe': isMine,
+                            'senderName': senderLabel,
+                          },
+                        );
+                      },
+                      onStop: isMine
+                          ? () => ref
+                                .read(chatActionsProvider)
+                                .endLiveLocationMessage(
+                                  messageId: msg.id,
+                                  latitude: payload.latitude,
+                                  longitude: payload.longitude,
+                                )
+                          : null,
+                    );
+                  }
+
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      appBar,
+                      ?liveBanner,
+                    ],
                   );
                 },
               ),

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../data/models/chat_theme_model.dart';
+import '../../data/models/location_payload.dart';
 import '../../data/models/message_model.dart';
 import '../../features/settings/providers/chat_theme_provider.dart';
 import '../constants/colors.dart';
@@ -18,6 +19,7 @@ import 'bubbles/bubble_media_helper.dart';
 import 'bubbles/custom_emoji_glyph.dart';
 import 'bubbles/file_bubble_card.dart';
 import 'bubbles/image_bubble.dart';
+import 'bubbles/location_bubble_card.dart';
 import 'bubbles/video_bubble.dart';
 import 'bubbles/message_context_menu.dart';
 import 'bubbles/reactions_strip.dart';
@@ -35,6 +37,7 @@ export 'bubbles/custom_emoji_glyph.dart';
 export 'bubbles/file_bubble_card.dart';
 export 'bubbles/full_screen_image_viewer.dart';
 export 'bubbles/image_bubble.dart';
+export 'bubbles/location_bubble_card.dart';
 export 'bubbles/media_album_bubble.dart';
 export 'bubbles/video_bubble.dart';
 export 'bubbles/message_context_menu.dart';
@@ -90,6 +93,7 @@ class ChatBubble extends ConsumerWidget {
   final void Function(String messageId)? onReplyTap;
   final String? highlightQuery;
   final bool animateEntrance;
+  final VoidCallback? onStopLiveLocation;
 
   const ChatBubble({
     super.key,
@@ -121,6 +125,7 @@ class ChatBubble extends ConsumerWidget {
     this.onReplyTap,
     this.highlightQuery,
     this.animateEntrance = false,
+    this.onStopLiveLocation,
   });
 
   ReadReceiptStatus _getReceiptStatus() {
@@ -139,45 +144,30 @@ class ChatBubble extends ConsumerWidget {
 
   void _handleLocationTap(BuildContext context) {
     if (message.type == MessageType.location) {
-      final parsed = _parseLocationContent(message.content);
+      final parsed = LocationPayload.tryParse(
+        message.content,
+        messageCreatedAt: message.createdAt,
+      );
       if (parsed != null) {
-        final isLive = message.content.startsWith('LIVE:');
         HapticService.trigger(MekaarHapticIntent.selection);
         Navigator.pushNamed(
           context,
           AppRoutes.map,
           arguments: {
-            'latitude': parsed.$1,
-            'longitude': parsed.$2,
-            'locationName': isLive
-                ? 'Lokasi Live (Real-time)'
+            'latitude': parsed.latitude,
+            'longitude': parsed.longitude,
+            'locationName': parsed.isLive
+                ? 'Lokasi Live'
                 : 'Lokasi Terbagikan',
+            'roomId': message.roomId,
+            'messageId': message.id,
+            'isLive': parsed.isLive,
+            'isMe': isMe,
+            'senderName': senderName,
           },
         );
       }
     }
-  }
-
-  // Parse sisa detik dari konten live "LIVE:lat,lon:secs".
-  int? _parseLiveRemaining(String content) {
-    final parts = content.split(':');
-    if (parts.length >= 3) return int.tryParse(parts[2]);
-    return null;
-  }
-
-  // Parse konten lokasi (statis "lat,lon" atau live "LIVE:lat,lon:secs").
-  (double, double)? _parseLocationContent(String content) {
-    String coords = content;
-    if (coords.startsWith('LIVE:')) {
-      final parts = coords.substring(5).split(':');
-      if (parts.isNotEmpty) coords = parts.first;
-    }
-    final split = coords.split(',');
-    if (split.length < 2) return null;
-    final lat = double.tryParse(split[0].trim());
-    final lon = double.tryParse(split[1].trim());
-    if (lat != null && lon != null) return (lat, lon);
-    return null;
   }
 
   void _showContextMenu(BuildContext context) {
@@ -951,102 +941,25 @@ class ChatBubble extends ConsumerWidget {
         );
 
       case MessageType.location:
-        final isLive = message.content.startsWith('LIVE:');
-        final liveRemaining = isLive
-            ? _parseLiveRemaining(message.content)
-            : null;
-        return InkWell(
+        final locationPayload = LocationPayload.tryParse(
+          message.content,
+          messageCreatedAt: message.createdAt,
+        );
+        if (locationPayload == null) {
+          return Text(
+            '📍 Lokasi Terbagikan',
+            style: TextStyle(color: textColor, fontSize: 13),
+          );
+        }
+        return LocationBubbleCard(
+          payload: locationPayload,
+          isMe: isMe,
+          textColor: textColor,
+          fontFamily: fontFamily,
+          senderName: senderName,
+          senderAvatarUrl: senderAvatarUrl,
           onTap: () => _handleLocationTap(context),
-          borderRadius: BorderRadius.circular(10),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: isLive
-                        ? MekaarColors.guardianTeal.withValues(alpha: 0.15)
-                        : MekaarColors.sosRed.withValues(alpha: 0.15),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    MekaarIcons.locationPin,
-                    color: isLive
-                        ? MekaarColors.guardianTeal
-                        : MekaarColors.sosRed,
-                    size: 22,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (isLive)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
-                          ),
-                          margin: const EdgeInsets.only(bottom: 2),
-                          decoration: BoxDecoration(
-                            color: MekaarColors.guardianTeal.withValues(
-                              alpha: 0.15,
-                            ),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: const Text(
-                            'LOKASI LIVE',
-                            style: TextStyle(
-                              color: MekaarColors.guardianTeal,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 9,
-                            ),
-                          ),
-                        ),
-                      Text(
-                        isLive ? 'Berbagi Lokasi Live' : 'Peta Terbagikan',
-                        style: TextStyle(
-                          color: textColor,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Row(
-                        children: [
-                          Icon(
-                            MekaarIcons.mapOutlined,
-                            size: 12,
-                            color: isMe
-                                ? textColor.withValues(alpha: 0.8)
-                                : MekaarColors.textMutedOf(context),
-                          ),
-                          const SizedBox(width: 4),
-                          Text(
-                            isLive
-                                ? (liveRemaining != null
-                                      ? 'Kedaluwarsa ${liveRemaining}s • Ketuk untuk buka'
-                                      : 'Ketuk untuk buka peta')
-                                : 'Ketuk untuk buka peta',
-                            style: TextStyle(
-                              color: isMe
-                                  ? textColor.withValues(alpha: 0.8)
-                                  : MekaarColors.textMutedOf(context),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          onStopLive: message.isSending ? null : onStopLiveLocation,
         );
 
       case MessageType.video:

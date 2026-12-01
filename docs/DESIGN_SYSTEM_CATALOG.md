@@ -71,6 +71,8 @@ Dilarang keras menggunakan widget bawaan Flutter jika padanan sentralnya sudah t
 | **Field Pencarian** | `TextField` mentah dengan ikon search | `MekaarSearchField(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_search_field.dart';` |
 | **Input Inline Tanpa Border** | `InputDecoration(border: InputBorder.none)` mentah | `MekaarTheme.borderlessInputDecoration(...)` | `import 'package:mekaar_chat/core/constants/themes.dart';` |
 | **Album Kolase Foto Jamak** | Deretan bubble gambar terpisah ad-hoc | `MediaAlbumBubble(...)` | `import 'package:mekaar_chat/core/widgets/bubbles/media_album_bubble.dart';` |
+| **Kartu Preview Lokasi & Live** | Kotak teks koordinat/pin ad-hoc | `LocationBubbleCard(...)` | `import 'package:mekaar_chat/core/widgets/bubbles/location_bubble_card.dart';` |
+| **Banner Pinned Lokasi Live** | Banner status live ad-hoc di bawah header | `MekaarLiveLocationBanner(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_live_location_banner.dart';` |
 | **Tombol Pencarian Header** | `IconButton` pencarian acak | `MekaarHeaderSearchButton(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_header_search_button.dart';` |
 | **Segmented Switcher / Tab Pill** | TabBar biasa | `MekaarSlidingSegmentBar(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_sliding_segment_bar.dart';` |
 | **Loading Skeleton** | `CircularProgressIndicator` acak | `MekaarSkeleton(...)` | `import 'package:mekaar_chat/core/widgets/skeletons.dart';` |

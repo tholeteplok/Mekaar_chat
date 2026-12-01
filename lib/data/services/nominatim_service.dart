@@ -29,7 +29,9 @@ class GeocodingResult {
 ///   bila traffic besar, migrasi ke self-hosted/berbayar.
 class NominatimService {
   static const String _baseUrl = 'https://nominatim.openstreetmap.org/search';
+  static const String _reverseUrl = 'https://nominatim.openstreetmap.org/reverse';
   static const String _userAgent = 'com.mekaar.app';
+  static final Map<String, String> _reverseCache = <String, String>{};
 
   final http.Client _client;
 
@@ -77,6 +79,81 @@ class NominatimService {
       // Gagal jaringan / timeout / rate-limit: kembalikan kosong,
       // UI cukup menampilkan "tidak ada hasil".
       return [];
+    }
+  }
+
+  /// Cari nama jalan / area singkat dari koordinat GPS via Nominatim reverse geocoding.
+  /// Menggunakan cache in-memory agar hemat permintaan sesuai usage policy OSM.
+  Future<String?> reverseGeocode(double latitude, double longitude) async {
+    final cacheKey =
+        '${latitude.toStringAsFixed(4)},${longitude.toStringAsFixed(4)}';
+    final cached = _reverseCache[cacheKey];
+    if (cached != null) return cached;
+
+    final uri = Uri.parse(_reverseUrl).replace(queryParameters: {
+      'lat': latitude.toStringAsFixed(6),
+      'lon': longitude.toStringAsFixed(6),
+      'format': 'jsonv2',
+      'zoom': '17',
+      'addressdetails': '1',
+      'accept-language': 'id',
+    });
+
+    try {
+      final response = await _client
+          .get(uri, headers: {'User-Agent': _userAgent})
+          .timeout(const Duration(seconds: 6));
+      if (response.statusCode != 200) return null;
+
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic>) return null;
+
+      final address = decoded['address'];
+      final parts = <String>[];
+      if (address is Map<String, dynamic>) {
+        final street =
+            (address['road'] ??
+                    address['pedestrian'] ??
+                    address['residential'] ??
+                    address['amenity'] ??
+                    address['building'])
+                as String?;
+        final houseNumber = address['house_number'] as String?;
+        final area =
+            (address['suburb'] ??
+                    address['village'] ??
+                    address['neighbourhood'] ??
+                    address['city_district'] ??
+                    address['town'] ??
+                    address['city'])
+                as String?;
+
+        if (street != null && street.trim().isNotEmpty) {
+          parts.add(
+            houseNumber != null && houseNumber.trim().isNotEmpty
+                ? '${street.trim()} No. ${houseNumber.trim()}'
+                : street.trim(),
+          );
+        }
+        if (area != null && area.trim().isNotEmpty && !parts.contains(area.trim())) {
+          parts.add(area.trim());
+        }
+      }
+
+      final displayName = (decoded['display_name'] as String? ?? '').trim();
+      final resolved = parts.isNotEmpty
+          ? parts.join(', ')
+          : (displayName.isNotEmpty ? displayName : null);
+
+      if (resolved != null) {
+        if (_reverseCache.length >= 64) {
+          _reverseCache.remove(_reverseCache.keys.first);
+        }
+        _reverseCache[cacheKey] = resolved;
+      }
+      return resolved;
+    } catch (_) {
+      return null;
     }
   }
 

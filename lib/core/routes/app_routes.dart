@@ -367,6 +367,11 @@ class AppRoutes {
             latitude: lat,
             longitude: lon,
             locationName: locationName,
+            roomId: args['roomId'] as String?,
+            messageId: args['messageId'] as String?,
+            isLive: args['isLive'] == true,
+            isMe: args['isMe'] == true,
+            senderName: args['senderName'] as String?,
           ),
         );
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:location/location.dart' as loc;
 import '../../../data/models/call_model.dart';
+import '../../../data/models/location_payload.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/repositories/call_repository.dart';
 import '../../../data/repositories/chat_repository.dart';
@@ -31,6 +32,45 @@ final chatRepositoryProvider = Provider<ChatRepository>((ref) {
   ref.onDispose(repo.clearSessionCaches);
   return repo;
 });
+
+// ─────────────────────────────────────────
+// Active Live Location State
+// ─────────────────────────────────────────
+class LiveLocationSessionState {
+  final String roomId;
+  final String messageId;
+  final DateTime expiresAtUtc;
+  final DateTime lastUpdatedAtUtc;
+  final double latitude;
+  final double longitude;
+
+  const LiveLocationSessionState({
+    required this.roomId,
+    required this.messageId,
+    required this.expiresAtUtc,
+    required this.lastUpdatedAtUtc,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  LiveLocationSessionState copyWith({
+    DateTime? lastUpdatedAtUtc,
+    double? latitude,
+    double? longitude,
+  }) =>
+      LiveLocationSessionState(
+        roomId: roomId,
+        messageId: messageId,
+        expiresAtUtc: expiresAtUtc,
+        lastUpdatedAtUtc: lastUpdatedAtUtc ?? this.lastUpdatedAtUtc,
+        latitude: latitude ?? this.latitude,
+        longitude: longitude ?? this.longitude,
+      );
+}
+
+final activeLiveLocationProvider = StateProvider<LiveLocationSessionState?>(
+  (ref) => null,
+);
 
 // ─────────────────────────────────────────
 // Active Room State
@@ -735,6 +775,7 @@ class ChatActionsNotifier {
 
   StreamSubscription<loc.LocationData>? _liveLocationSub;
   Timer? _liveLocationTimer;
+  LiveLocationSessionState? _activeLiveSession;
 
   /// Bagikan lokasi live (sukarela, bukan SOS) selama [durationMinutes].
   /// Memperbarui satu pesan lokasi tiap interval sampai waktu habis.
@@ -742,48 +783,73 @@ class ChatActionsNotifier {
     // Cancel existing active live location sharing if any
     await stopLiveLocationShare();
 
-    final loc = await LocationService.getCurrentLocation();
-    if (loc == null) {
+    final locData = await LocationService.getCurrentLocation();
+    if (locData == null) {
       throw Exception('Lokasi tidak tersedia');
     }
 
-    final start = DateTime.now();
-    final end = start.add(Duration(minutes: durationMinutes));
-
-    String formatContent(double lat, double lng) {
-      final remaining = end.difference(DateTime.now());
-      final secs = remaining.inSeconds.clamp(0, 9999);
-      return 'LIVE:$lat,$lng:$secs';
-    }
+    final startUtc = DateTime.now().toUtc();
+    final endUtc = startUtc.add(Duration(minutes: durationMinutes));
 
     final isGroup = await _chatRepository.isGroupRoom(roomId);
     final message = await _chatRepository.sendMessage(
       roomId,
-      formatContent(loc.latitude, loc.longitude),
+      LocationPayload.formatLive(
+        lat: locData.latitude,
+        lng: locData.longitude,
+        expiresAtUtc: endUtc,
+        updatedAtUtc: startUtc,
+      ),
       type: MessageType.location,
       isGroup: isGroup,
     );
+
+    _activeLiveSession = LiveLocationSessionState(
+      roomId: roomId,
+      messageId: message.id,
+      expiresAtUtc: endUtc,
+      lastUpdatedAtUtc: startUtc,
+      latitude: locData.latitude,
+      longitude: locData.longitude,
+    );
+    try {
+      _ref.read(activeLiveLocationProvider.notifier).state = _activeLiveSession;
+    } catch (_) {}
 
     // Throttle: update paling sering setiap 10 detik untuk menghindari
     // overload database dan menghemat baterai.
     DateTime? lastLocUpdate;
     _liveLocationSub = LocationService.getLocationStream().listen((data) async {
-      if (DateTime.now().isAfter(end)) {
+      final nowUtc = DateTime.now().toUtc();
+      if (nowUtc.isAfter(endUtc)) {
         await stopLiveLocationShare();
         return;
       }
       // Throttle check
-      final now = DateTime.now();
       if (lastLocUpdate != null &&
-          now.difference(lastLocUpdate!).inSeconds < 10) {
+          nowUtc.difference(lastLocUpdate!).inSeconds < 10) {
         return;
       }
       try {
         await _chatRepository.updateMessageContent(
           message.id,
-          formatContent(data.latitude, data.longitude),
+          LocationPayload.formatLive(
+            lat: data.latitude,
+            lng: data.longitude,
+            expiresAtUtc: endUtc,
+            updatedAtUtc: nowUtc,
+          ),
         );
-        lastLocUpdate = now;
+        lastLocUpdate = nowUtc;
+        _activeLiveSession = _activeLiveSession?.copyWith(
+          lastUpdatedAtUtc: nowUtc,
+          latitude: data.latitude,
+          longitude: data.longitude,
+        );
+        try {
+          _ref.read(activeLiveLocationProvider.notifier).state =
+              _activeLiveSession;
+        } catch (_) {}
       } catch (_) {}
     });
 
@@ -795,12 +861,57 @@ class ChatActionsNotifier {
     return message.id;
   }
 
-  /// Membatalkan langganan lokasi live secara eksplisit
-  Future<void> stopLiveLocationShare() async {
+  /// Membatalkan langganan lokasi live secara eksplisit dan menandai pesan berakhir.
+  Future<void> stopLiveLocationShare({bool markEnded = true}) async {
+    final prevSession = _activeLiveSession;
+    _activeLiveSession = null;
+    try {
+      _ref.read(activeLiveLocationProvider.notifier).state = null;
+    } catch (_) {}
+
     await _liveLocationSub?.cancel();
     _liveLocationSub = null;
     _liveLocationTimer?.cancel();
     _liveLocationTimer = null;
+
+    if (markEnded && prevSession != null) {
+      final nowUtc = DateTime.now().toUtc();
+      try {
+        await _chatRepository.updateMessageContent(
+          prevSession.messageId,
+          LocationPayload.formatLive(
+            lat: prevSession.latitude,
+            lng: prevSession.longitude,
+            expiresAtUtc: nowUtc,
+            updatedAtUtc: nowUtc,
+          ),
+        );
+      } catch (_) {}
+    }
+  }
+
+  /// Menghentikan sesi lokasi live untuk [messageId] tertentu (termasuk pesan dari sesi lama).
+  Future<void> endLiveLocationMessage({
+    required String messageId,
+    required double latitude,
+    required double longitude,
+  }) async {
+    if (_activeLiveSession?.messageId == messageId) {
+      await stopLiveLocationShare(markEnded: true);
+      return;
+    }
+    final nowUtc = DateTime.now().toUtc();
+    try {
+      await _chatRepository.updateMessageContent(
+        messageId,
+        LocationPayload.formatLive(
+          lat: latitude,
+          lng: longitude,
+          expiresAtUtc: nowUtc,
+          updatedAtUtc: nowUtc,
+        ),
+      );
+    } catch (_) {}
   }
 
   Future<void> markRoomRead(String roomId) async {
@@ -864,7 +975,7 @@ final chatActionsProvider = Provider<ChatActionsNotifier>((ref) {
   final repo = ref.watch(chatRepositoryProvider);
   final notifier = ChatActionsNotifier(repo, ref);
   ref.onDispose(() {
-    notifier.stopLiveLocationShare();
+    notifier.stopLiveLocationShare(markEnded: false);
   });
   return notifier;
 });

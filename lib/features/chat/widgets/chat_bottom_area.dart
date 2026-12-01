@@ -34,7 +34,8 @@ class ChatBottomArea extends ConsumerWidget {
     bool? isViewOnce,
     String? albumId,
   }) onSendMedia;
-  final Future<void> Function()? onSendLocation;
+  final Future<void> Function({double? latitude, double? longitude})?
+  onSendLocation;
   final Future<void> Function(int durationMinutes)? onShareLiveLocation;
   final bool isAnnouncementOnly;
   final bool canSendInAnnouncement;
@@ -120,6 +121,7 @@ class ChatBottomArea extends ConsumerWidget {
 
     return ChatComposer(
       key: composerKey,
+      chatId: chatId,
       isOtherTyping: isOtherTyping,
       e2eeStatus: isGroup ? null : e2eeStatus,
       onRetryE2ee: () => ref

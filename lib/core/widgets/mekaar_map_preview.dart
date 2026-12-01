@@ -31,6 +31,7 @@ class MekaarMapPreview extends StatelessWidget {
   final bool interactive;
   final VoidCallback? onTap;
   final void Function(TapPosition tapPosition, LatLng latLng)? onMapTap;
+  final ValueChanged<LatLng>? onCenterChanged;
   final BorderRadiusGeometry? borderRadius;
 
   const MekaarMapPreview({
@@ -43,6 +44,7 @@ class MekaarMapPreview extends StatelessWidget {
     this.interactive = false,
     this.onTap,
     this.onMapTap,
+    this.onCenterChanged,
     this.borderRadius,
   });
 
@@ -60,6 +62,12 @@ class MekaarMapPreview extends StatelessWidget {
             ? const InteractionOptions(flags: InteractiveFlag.all)
             : const InteractionOptions(flags: InteractiveFlag.none),
         onTap: interactive ? onMapTap : (_, _) => onTap?.call(),
+        onPositionChanged: (camera, hasGesture) {
+          final center = camera.center;
+          if (interactive && hasGesture && onCenterChanged != null && center != null) {
+            onCenterChanged!(center);
+          }
+        },
       ),
       children: [
         TileLayer(

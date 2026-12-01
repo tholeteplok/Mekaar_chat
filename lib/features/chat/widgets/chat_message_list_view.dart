@@ -14,6 +14,7 @@ import '../../../core/widgets/chat_bubble.dart';
 import '../../../core/widgets/chat_date_separator.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../data/models/call_model.dart';
+import '../../../data/models/location_payload.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../../../data/repositories/forwarding_protection_repository.dart';
@@ -879,6 +880,26 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
           : (forwardMsg) => widget.onForwardMessage(forwardMsg),
       onReact: (reactMsg, emoji) => widget.onReactToMessage(reactMsg, emoji),
       onSaveToVault: (saveMsg) => widget.onSaveToVault(saveMsg),
+      onStopLiveLocation:
+          (isMe &&
+              msg.type == MessageType.location &&
+              msg.content.startsWith('LIVE:'))
+          ? () {
+              final parsed = LocationPayload.tryParse(
+                msg.content,
+                messageCreatedAt: msg.createdAt,
+              );
+              if (parsed == null) {
+                actions.stopLiveLocationShare();
+              } else {
+                actions.endLiveLocationMessage(
+                  messageId: msg.id,
+                  latitude: parsed.latitude,
+                  longitude: parsed.longitude,
+                );
+              }
+            }
+          : null,
     );
 
     final showFloatingReactions =

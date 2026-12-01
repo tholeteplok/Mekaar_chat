@@ -37,7 +37,6 @@ void main() {
       'lib/features/guardian/screens/guardian_list_screen.dart',
       'lib/features/guardian/screens/guardian_tracking_screen.dart',
       'lib/features/guardian/screens/sos_viewer_screen.dart',
-      'lib/features/map/screens/location_map_screen.dart',
       'lib/features/settings/screens/decoy_pin_screen.dart',
       'lib/features/settings/screens/security_logs_screen.dart',
       'lib/features/settings/screens/settings_screen.dart',

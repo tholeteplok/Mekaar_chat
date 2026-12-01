@@ -37,6 +37,7 @@ import '../../settings/providers/chat_theme_provider.dart';
 import '../../../data/models/chat_theme_model.dart';
 import 'image_send_preview_sheet.dart';
 import 'document_send_preview_sheet.dart';
+import 'chat_location_picker_sheet.dart';
 import '../screens/unified_camera_screen.dart';
 import 'typing_indicator.dart';
 import '../providers/e2ee_room_status_provider.dart';
@@ -46,6 +47,7 @@ import 'e2ee_security_chip.dart';
 enum QuickActionMode { mic, camera }
 
 class ChatComposer extends ConsumerStatefulWidget {
+  final String? chatId;
   final TextEditingController controller;
   final Message? replyMessage;
   final String? replySenderName;
@@ -61,7 +63,8 @@ class ChatComposer extends ConsumerStatefulWidget {
     String? albumId,
   })?
   onSendMedia;
-  final Future<void> Function()? onSendLocation;
+  final Future<void> Function({double? latitude, double? longitude})?
+  onSendLocation;
   final Future<void> Function(int durationMinutes)? onShareLiveLocation;
   final bool enabled;
   final bool canSend;
@@ -75,6 +78,7 @@ class ChatComposer extends ConsumerStatefulWidget {
 
   const ChatComposer({
     super.key,
+    this.chatId,
     required this.controller,
     required this.replyMessage,
     this.replySenderName,
@@ -731,25 +735,22 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
             ctx,
             step: 3,
             icon: SolarIconsOutline.mapPoint,
-            label: 'Bagikan Lokasi',
+            label: 'Lokasi',
             color: AppColors.blue,
             onTap: () {
               Navigator.pop(ctx);
-              widget.onSendLocation?.call();
+              if (widget.chatId != null && widget.chatId!.isNotEmpty) {
+                ChatLocationPickerSheet.show(
+                  context: context,
+                  chatId: widget.chatId!,
+                  onSendLocation: widget.onSendLocation,
+                  onShareLiveLocation: widget.onShareLiveLocation,
+                );
+              } else {
+                widget.onSendLocation?.call();
+              }
             },
           ),
-          if (widget.onShareLiveLocation != null)
-            _attachItem(
-              ctx,
-              step: 4,
-              icon: SolarIconsOutline.gps,
-              label: 'Lokasi Live',
-              color: MekaarColors.guardianTeal,
-              onTap: () {
-                Navigator.pop(ctx);
-                _showLiveDurationSheet(ctx);
-              },
-            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
             child: Text(
@@ -800,49 +801,6 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
           ),
           onTap: onTap,
         ),
-      ),
-    );
-  }
-
-  void _showLiveDurationSheet(BuildContext ctx) {
-    final durations = [5, 15, 30];
-    MekaarBottomSheet.show(
-      context: ctx,
-      showDragHandle: true,
-      builder: (sheetCtx) => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              'Bagikan Lokasi Live Selama',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ),
-          ...durations.map(
-            (m) => ListTile(
-              leading: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: MekaarColors.guardianTeal.withValues(alpha: 0.12),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  SolarIconsOutline.gps,
-                  color: MekaarColors.guardianTeal,
-                  size: 20,
-                ),
-              ),
-              title: Text('$m menit'),
-              onTap: () async {
-                Navigator.pop(sheetCtx);
-                await widget.onShareLiveLocation?.call(m);
-              },
-            ),
-          ),
-        ],
       ),
     );
   }

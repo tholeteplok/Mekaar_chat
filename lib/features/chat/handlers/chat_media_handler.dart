@@ -16,6 +16,7 @@ import '../../../core/widgets/bubbles/bubble_media_helper.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/models/chat_theme_model.dart';
+import '../../../data/models/location_payload.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/media_upload_service.dart';
@@ -345,7 +346,8 @@ class ChatMediaHandler {
     }
   }
 
-  /// Membaca koordinat GPS pengguna dan mengirimkan pesan lokasi ke ruang obrolan.
+  /// Membaca koordinat GPS pengguna (atau menggunakan koordinat terpilih)
+  /// dan mengirimkan pesan lokasi ke ruang obrolan.
   static Future<void> sendLocation(
     BuildContext context, {
     required WidgetRef ref,
@@ -354,18 +356,28 @@ class ChatMediaHandler {
     required int autoDeleteHours,
     required DateTime? scheduledWipeTargetAt,
     required VoidCallback onScrollToBottom,
+    double? latitude,
+    double? longitude,
   }) async {
     try {
-      final locationData = await LocationService.getCurrentLocation();
-      if (locationData == null) return;
-      final lat = locationData.latitude;
-      final lng = locationData.longitude;
+      final double lat;
+      final double lng;
+      if (latitude != null && longitude != null) {
+        lat = latitude;
+        lng = longitude;
+      } else {
+        final locationData = await LocationService.getCurrentLocation();
+        if (locationData == null) return;
+        lat = locationData.latitude;
+        lng = locationData.longitude;
+      }
 
+      final payloadContent = LocationPayload.formatStatic(lat, lng);
       final sentMsg = await ref
           .read(chatActionsProvider)
           .sendMessage(
             chatId,
-            '$lat, $lng',
+            payloadContent,
             type: MessageType.location,
             autoDeleteHours: autoDeleteHours,
             scheduledWipeTargetAt: scheduledWipeTargetAt,
@@ -378,7 +390,7 @@ class ChatMediaHandler {
             roomId: chatId,
             previewText: MessagePreviewResolver.formatChatListPreview(
               type: MessageType.location,
-              content: '$lat, $lng',
+              content: payloadContent,
               isUnreadFromOther: false,
             ),
             timestamp: sentMsg.createdAt,
