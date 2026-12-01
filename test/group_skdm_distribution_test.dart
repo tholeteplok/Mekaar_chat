@@ -40,6 +40,7 @@ class FakeDirectChatRepository implements ChatRepository {
     String? replyToId,
     DateTime? autoDeleteAt,
     bool isGroup = false,
+    bool isForwarded = false,
   }) async {
     final list = deliveredDirectMessages.putIfAbsent(roomId, () => []);
     list.add({

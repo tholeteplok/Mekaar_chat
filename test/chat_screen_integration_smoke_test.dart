@@ -158,6 +158,7 @@ class FakeChatRepository extends Fake implements ChatRepository {
     String? replyToId,
     DateTime? autoDeleteAt,
     bool isGroup = false,
+    bool isForwarded = false,
   }) async {
     return Message(
       id: 'sent_msg_smoke',

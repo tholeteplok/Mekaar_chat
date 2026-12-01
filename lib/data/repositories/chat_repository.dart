@@ -41,7 +41,8 @@ class ChatRepository {
         a.editedAt?.toUtc() != b.editedAt?.toUtc() ||
         a.createdAt.toUtc() != b.createdAt.toUtc() ||
         a.updatedAt.toUtc() != b.updatedAt.toUtc() ||
-        a.isEncrypted != b.isEncrypted) {
+        a.isEncrypted != b.isEncrypted ||
+        a.isForwarded != b.isForwarded) {
       return false;
     }
     if (a.reactions.length != b.reactions.length) return false;
@@ -1750,6 +1751,7 @@ class ChatRepository {
     String? replyToId,
     DateTime? autoDeleteAt,
     bool isGroup = false,
+    bool isForwarded = false,
   }) async {
     final userId = _supabaseService.currentUserId;
     if (userId == null) throw Exception('Not authenticated');
@@ -1765,6 +1767,7 @@ class ChatRepository {
         mediaUrl: mediaUrl,
         type: type,
         isViewOnce: isViewOnce,
+        isForwarded: isForwarded,
         createdAt: now,
         updatedAt: now,
       );
@@ -1861,6 +1864,7 @@ class ChatRepository {
       'reply_to_id': replyToId,
       'auto_delete_at': autoDeleteAt?.toUtc().toIso8601String(),
       'is_encrypted': isEncrypted,
+      'is_forwarded': isForwarded,
     };
 
     final response = await _supabaseService.client

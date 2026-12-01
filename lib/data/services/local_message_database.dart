@@ -33,7 +33,7 @@ class LocalMessageDatabase {
   static const String _groupSenderKeysTableName = 'group_sender_keys';
   static const String _groupSenderStatesTableName = 'group_sender_states';
   static const String _groupSkippedKeysTableName = 'group_skipped_keys';
-  static const int _dbVersion = 7;
+  static const int _dbVersion = 8;
   static const int _sqlInChunkSize = 500;
   bool _ftsAvailable = true;
 
@@ -150,6 +150,13 @@ class LocalMessageDatabase {
                 ''');
               } catch (_) {}
             }
+          }
+          if (oldVersion < 8) {
+            try {
+              await db.execute(
+                'ALTER TABLE $_tableName ADD COLUMN is_forwarded INTEGER NOT NULL DEFAULT 0',
+              );
+            } catch (_) {}
           }
         },
       );
@@ -457,7 +464,8 @@ class LocalMessageDatabase {
         reactions TEXT NOT NULL DEFAULT '{}',
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
-        is_encrypted INTEGER NOT NULL DEFAULT 0
+        is_encrypted INTEGER NOT NULL DEFAULT 0,
+        is_forwarded INTEGER NOT NULL DEFAULT 0
       )
     ''');
 
@@ -1815,6 +1823,7 @@ class LocalMessageDatabase {
       'created_at': m.createdAt.toUtc().toIso8601String(),
       'updated_at': m.updatedAt.toUtc().toIso8601String(),
       'is_encrypted': m.isEncrypted ? 1 : 0,
+      'is_forwarded': m.isForwarded ? 1 : 0,
     };
   }
 
@@ -1876,6 +1885,7 @@ class LocalMessageDatabase {
               .toUtc()
           : DateTime.now().toUtc(),
       isEncrypted: (row['is_encrypted'] as int? ?? 0) == 1,
+      isForwarded: (row['is_forwarded'] as int? ?? 0) == 1,
       isSending: false,
     );
   }

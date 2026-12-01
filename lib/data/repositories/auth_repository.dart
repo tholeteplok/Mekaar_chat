@@ -544,6 +544,51 @@ class AuthRepository {
     }
   }
 
+  /// Menghapus akun pengguna secara permanen dari server melalui RPC `delete_my_account`,
+  /// lalu membersihkan seluruh PIN, kunci E2EE, cache lokal, dan sesi perangkat.
+  /// Melempar exception secara fail-closed (mis. `LEGAL_HOLD_BLOCKED`) tanpa menyentuh sesi lokal.
+  Future<void> deleteAccount() async {
+    await _supabaseService.client.rpc('delete_my_account');
+
+    try {
+      await _secureStorage
+          .delete(key: 'pin_hash')
+          .timeout(const Duration(seconds: 1));
+      await _secureStorage
+          .delete(key: 'duress_pin_hash')
+          .timeout(const Duration(seconds: 1));
+      await _secureStorage
+          .delete(key: 'decoy_pin_hash')
+          .timeout(const Duration(seconds: 1));
+    } catch (_) {}
+
+    try {
+      final userId = _supabaseService.currentUserId;
+      final prefs = await SharedPreferences.getInstance();
+      if (userId != null) {
+        await prefs.remove('$_kProfileCachePrefix$userId');
+        await prefs.remove('$_kHasPinSetPrefix$userId');
+        for (final key in prefs.getKeys().toList()) {
+          if (key.startsWith('e2ee_key_trust_${userId}_') ||
+              key.startsWith('pinned_rooms_${userId}_')) {
+            await prefs.remove(key);
+          }
+        }
+      }
+      await prefs.remove(_kHasPinSetKey);
+      E2eeService.instance.clearSession();
+      GroupE2eeService.instance.clearSession();
+      GroupKeyDistributionService.instance.clearSession();
+      await LocalMessageDatabase.instance.clearAll();
+    } catch (_) {}
+
+    try {
+      if (SupabaseService.isInitialized) {
+        await _supabaseService.client.auth.signOut();
+      }
+    } catch (_) {}
+  }
+
   static const _kProfileCachePrefix = 'cached_profile_';
   static const _kHasPinSetPrefix = 'has_pin_set_';
   static const _kHasPinSetKey = 'has_pin_set';

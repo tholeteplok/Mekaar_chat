@@ -264,7 +264,8 @@ class ChatBubble extends ConsumerWidget {
         !hasReply &&
         !hasHeader &&
         !hasSenderName &&
-        !message.isViewOnce;
+        !message.isViewOnce &&
+        !message.isForwarded;
 
     final isFrameless = isOnlyEmoji || isSticker || isPureFramelessImage;
 
@@ -413,6 +414,7 @@ class ChatBubble extends ConsumerWidget {
                     !isDeleted &&
                     message.replyToId == null &&
                     spec.headerWidget == null &&
+                    !message.isForwarded &&
                     (isMe ||
                         senderName == null ||
                         senderName!.isEmpty);
@@ -448,6 +450,8 @@ class ChatBubble extends ConsumerWidget {
                   children: [
                     if (spec.headerWidget != null && !isDeleted)
                       spec.headerWidget!,
+                    if (message.isForwarded && !isDeleted)
+                      _buildForwardedTag(metaColor, fontFamily),
                     if (!isMe &&
                         senderName != null &&
                         senderName!.isNotEmpty &&
@@ -562,6 +566,8 @@ class ChatBubble extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (hasHeader) spec.headerWidget!,
+                    if (message.isForwarded && !isDeleted)
+                      _buildForwardedTag(metaColor, fontFamily),
                     if (hasSenderName) ...[
                       GestureDetector(
                         onTap: onSenderTap != null
@@ -704,6 +710,33 @@ class ChatBubble extends ConsumerWidget {
     }
 
     return AnimatedPresetBubbleEntrance(spec: entranceSpec, child: bubbleBody);
+  }
+
+  Widget _buildForwardedTag(Color metaColor, String? fontFamily) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            MekaarIcons.forward,
+            size: 13,
+            color: metaColor,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            'Diteruskan',
+            style: resolveBubbleTextStyle(
+              fontSize: 11,
+              fontStyle: FontStyle.italic,
+              fontWeight: FontWeight.w500,
+              color: metaColor,
+              fontFamily: fontFamily,
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildContentWidget(

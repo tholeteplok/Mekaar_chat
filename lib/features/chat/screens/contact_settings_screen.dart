@@ -6,6 +6,7 @@ import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
+import '../../../core/widgets/mekaar_badge.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../settings/widgets/settings_tiles.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -26,6 +27,7 @@ import '../../chat/widgets/chat_room_privacy_sheet.dart';
 import '../../chat/widgets/send_chat_invite_dialog.dart';
 import '../../settings/providers/block_provider.dart';
 import '../../../data/services/e2ee_service.dart';
+import '../../../data/services/e2ee_key_trust_service.dart';
 import '../../../data/repositories/report_repository.dart';
 import '../../../data/repositories/contact_repository.dart';
 
@@ -56,6 +58,7 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
   bool _isBlocked = false;
   String _e2eeFingerprint = '';
   bool _showE2eeFingerprint = false;
+  PeerKeyEvaluation? _keyTrustEvaluation;
   String? _avatarUrl;
   String? _username;
   String? _bio;
@@ -111,6 +114,19 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
     final fingerprint = peerPub != null
         ? E2eeService.getPublicKeyFingerprint(peerPub)
         : '';
+    final ownerUserId = ref.read(authProvider).user?.id ?? '';
+    PeerKeyEvaluation? keyTrustEvaluation;
+    if (fingerprint.isNotEmpty &&
+        ownerUserId.isNotEmpty &&
+        widget.otherUserId.isNotEmpty &&
+        !GuestSessionGuard.isRestrictedSession(ref)) {
+      keyTrustEvaluation = await E2eeKeyTrustService.instance
+          .evaluatePeerFingerprint(
+            ownerUserId: ownerUserId,
+            peerUserId: widget.otherUserId,
+            currentFingerprint: fingerprint,
+          );
+    }
     final lastSeen = await repo.getLastSeen(widget.otherUserId);
 
     String? peerAvatarUrl;
@@ -139,6 +155,7 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
       _isMuted = prefs?.isMuted ?? false;
       _isBlocked = blocked;
       _e2eeFingerprint = fingerprint;
+      _keyTrustEvaluation = keyTrustEvaluation;
       _avatarUrl = peerAvatarUrl;
       _username = peerUsername;
       _bio = peerBio;
@@ -784,13 +801,19 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                       const SettingsDivider(),
                       SettingsNavTile(
                         icon: SolarIconsOutline.shieldCheck,
-                        iconColor: MekaarColors.guardianTeal,
+                        iconColor: _keyTrustEvaluation?.hasKeyChanged == true
+                            ? MekaarColors.warnAmber
+                            : MekaarColors.guardianTeal,
                         title: 'Sidik Jari Keamanan E2EE',
                         subtitle: _e2eeFingerprint.isEmpty
                             ? 'Belum mengaktifkan E2EE'
                             : (_showE2eeFingerprint
-                                ? _e2eeFingerprint
-                                : 'Ketuk ikon mata untuk melihat'),
+                                  ? _e2eeFingerprint
+                                  : (_keyTrustEvaluation?.isVerified == true
+                                        ? 'Terverifikasi • Ketuk ikon mata untuk melihat'
+                                        : (_keyTrustEvaluation?.hasKeyChanged == true
+                                              ? 'Kunci berubah! Ketuk untuk verifikasi ulang'
+                                              : 'Belum diverifikasi • Ketuk ikon mata untuk melihat'))),
                         trailing: _e2eeFingerprint.isNotEmpty
                             ? IconButton(
                                 icon: Icon(
@@ -810,95 +833,226 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                         onTap: () {
                           showDialog(
                             context: context,
-                            builder: (ctx) => MekaarDialog(
-                              icon: const Icon(
-                                SolarIconsBold.shieldCheck,
-                                color: MekaarColors.guardianTeal,
-                                size: 26,
-                              ),
-                              title: 'Mekaar Aegis Shield (E2EE)',
-                              customContent: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Pesan dan panggilan dalam obrolan ini dilindungi oleh enkripsi ujung-ke-ujung (E2EE) protokol Aegis menggunakan pasangan kunci asimetris X25519 & ChaCha20-Poly1305.',
-                                    style: TextStyle(
-                                      color: MekaarColors.textPrimaryOf(
-                                        context,
-                                      ),
-                                      fontSize: 13,
-                                      height: 1.4,
-                                    ),
+                            builder: (ctx) => StatefulBuilder(
+                              builder: (dialogCtx, setDialogState) {
+                                final eval = _keyTrustEvaluation;
+                                final isVerified = eval?.isVerified == true;
+                                final hasChanged = eval?.hasKeyChanged == true;
+                                final ownerId =
+                                    ref.read(authProvider).user?.id ?? '';
+
+                                return MekaarDialog(
+                                  icon: Icon(
+                                    SolarIconsBold.shieldCheck,
+                                    color: hasChanged
+                                        ? MekaarColors.warnAmber
+                                        : MekaarColors.guardianTeal,
+                                    size: 26,
                                   ),
-                                  const SizedBox(height: 14),
-                                  if (_e2eeFingerprint.isNotEmpty) ...[
-                                    Text(
-                                      'Sidik Jari Kunci Keamanan:',
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 12.5,
-                                        color: MekaarColors.textPrimaryOf(
-                                          context,
+                                  title: 'Mekaar Aegis Shield (E2EE)',
+                                  customContent: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      if (_e2eeFingerprint.isNotEmpty) ...[
+                                        MekaarBadge(
+                                          label: isVerified
+                                              ? 'Terverifikasi'
+                                              : (hasChanged
+                                                    ? 'Kunci Keamanan Berubah'
+                                                    : 'Belum Diverifikasi'),
+                                          color: isVerified
+                                              ? MekaarColors.safeTextOf(
+                                                  dialogCtx,
+                                                )
+                                              : (hasChanged
+                                                    ? MekaarColors.warnAmber
+                                                    : MekaarColors.textMutedOf(
+                                                        dialogCtx,
+                                                      )),
+                                          icon: isVerified
+                                              ? SolarIconsBold.verifiedCheck
+                                              : (hasChanged
+                                                    ? SolarIconsOutline
+                                                          .dangerTriangle
+                                                    : SolarIconsOutline
+                                                          .shieldCheck),
                                         ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(
-                                        color: MekaarColors.surface2Of(
-                                          context,
-                                        ),
-                                        borderRadius: BorderRadius.circular(
-                                          MekaarRadius.sm,
-                                        ),
-                                      ),
-                                      child: SelectableText(
-                                        _e2eeFingerprint,
-                                        style: MekaarTypography.monoMD.copyWith(
-                                          fontSize: 12,
+                                        const SizedBox(height: 10),
+                                      ],
+                                      Text(
+                                        'Pesan dan panggilan dalam obrolan ini dilindungi oleh enkripsi ujung-ke-ujung (E2EE) protokol Aegis menggunakan pasangan kunci asimetris X25519 & ChaCha20-Poly1305.',
+                                        style: TextStyle(
                                           color: MekaarColors.textPrimaryOf(
-                                            context,
+                                            dialogCtx,
                                           ),
-                                          letterSpacing: 1.0,
+                                          fontSize: 13,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                      if (hasChanged) ...[
+                                        const SizedBox(height: 10),
+                                        Text(
+                                          'Kunci keamanan lawan bicara berubah sejak terakhir dilihat (mis. ganti perangkat atau reset kunci). Cocokkan sidik jari secara langsung sebelum menandai terverifikasi ulang.',
+                                          style: TextStyle(
+                                            color: MekaarColors.warnAmber,
+                                            fontSize: 12,
+                                            height: 1.35,
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(height: 14),
+                                      if (_e2eeFingerprint.isNotEmpty) ...[
+                                        Text(
+                                          'Sidik Jari Kunci Keamanan:',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12.5,
+                                            color: MekaarColors.textPrimaryOf(
+                                              dialogCtx,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: MekaarColors.surface2Of(
+                                              dialogCtx,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              MekaarRadius.sm,
+                                            ),
+                                          ),
+                                          child: SelectableText(
+                                            _e2eeFingerprint,
+                                            style: MekaarTypography.monoMD
+                                                .copyWith(
+                                                  fontSize: 12,
+                                                  color:
+                                                      MekaarColors.textPrimaryOf(
+                                                        dialogCtx,
+                                                      ),
+                                                  letterSpacing: 1.0,
+                                                ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                      ],
+                                      Text(
+                                        'Komitmen Privasi Mutlak:',
+                                        style: TextStyle(
+                                          color: MekaarColors.safeTextOf(
+                                            dialogCtx,
+                                          ),
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        'Hanya Anda dan lawan bicara yang memegang kunci untuk membaca pesan ini. Server MEKAAR tidak memiliki akses ke konten percakapan Anda.',
+                                        style: TextStyle(
+                                          color: MekaarColors.textMutedOf(
+                                            dialogCtx,
+                                          ),
+                                          fontSize: 12,
+                                          height: 1.35,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  actions: [
+                                    TextButton(
+                                      onPressed: () => Navigator.pop(ctx),
+                                      child: const Text(
+                                        'Tutup',
+                                        style: TextStyle(
+                                          color: MekaarColors.guardianTeal,
+                                          fontWeight: FontWeight.bold,
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(height: 10),
+                                    if (_e2eeFingerprint.isNotEmpty &&
+                                        ownerId.isNotEmpty &&
+                                        widget.otherUserId.isNotEmpty)
+                                      if (isVerified)
+                                        TextButton(
+                                          onPressed: () async {
+                                            final next = await E2eeKeyTrustService
+                                                .instance
+                                                .revokeVerification(
+                                                  ownerUserId: ownerId,
+                                                  peerUserId:
+                                                      widget.otherUserId,
+                                                  currentFingerprint:
+                                                      _e2eeFingerprint,
+                                                );
+                                            if (mounted) {
+                                              setState(
+                                                () =>
+                                                    _keyTrustEvaluation = next,
+                                              );
+                                            }
+                                            setDialogState(() {});
+                                            if (dialogCtx.mounted) {
+                                              MekaarSnackbar.info(
+                                                dialogCtx,
+                                                'Status terverifikasi dicabut.',
+                                              );
+                                            }
+                                          },
+                                          child: Text(
+                                            'Cabut Verifikasi',
+                                            style: TextStyle(
+                                              color: MekaarColors.textMutedOf(
+                                                dialogCtx,
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      else
+                                        FilledButton(
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor:
+                                                MekaarColors.guardianTeal,
+                                            foregroundColor: Colors.white,
+                                          ),
+                                          onPressed: () async {
+                                            final next = await E2eeKeyTrustService
+                                                .instance
+                                                .markVerified(
+                                                  ownerUserId: ownerId,
+                                                  peerUserId:
+                                                      widget.otherUserId,
+                                                  currentFingerprint:
+                                                      _e2eeFingerprint,
+                                                );
+                                            if (mounted) {
+                                              setState(
+                                                () =>
+                                                    _keyTrustEvaluation = next,
+                                              );
+                                            }
+                                            setDialogState(() {});
+                                            if (dialogCtx.mounted) {
+                                              MekaarSnackbar.success(
+                                                dialogCtx,
+                                                'Sidik jari ditandai terverifikasi.',
+                                              );
+                                            }
+                                          },
+                                          child: Text(
+                                            hasChanged
+                                                ? 'Verifikasi Ulang'
+                                                : 'Tandai Terverifikasi',
+                                          ),
+                                        ),
                                   ],
-                                  Text(
-                                    'Komitmen Privasi Mutlak:',
-                                    style: TextStyle(
-                                      color: MekaarColors.safeTextOf(context),
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Hanya Anda dan lawan bicara yang memegang kunci untuk membaca pesan ini. Server MEKAAR tidak memiliki akses ke konten percakapan Anda.',
-                                    style: TextStyle(
-                                      color: MekaarColors.textMutedOf(context),
-                                      fontSize: 12,
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              actions: [
-                                TextButton(
-                                  onPressed: () => Navigator.pop(ctx),
-                                  child: const Text(
-                                    'Tutup',
-                                    style: TextStyle(
-                                      color: MekaarColors.guardianTeal,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                              ],
+                                );
+                              },
                             ),
                           );
                         },

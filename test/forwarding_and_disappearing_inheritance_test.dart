@@ -66,6 +66,7 @@ class FakeChatRepository extends Fake implements ChatRepository {
     String? replyToId,
     DateTime? autoDeleteAt,
     bool isGroup = false,
+    bool isForwarded = false,
   }) async {
     sendMessageCallCount++;
     lastSentRoomId = roomId;

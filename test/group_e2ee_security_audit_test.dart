@@ -29,6 +29,7 @@ class _FakeDirectRepo implements ChatRepository {
     String? replyToId,
     DateTime? autoDeleteAt,
     bool isGroup = false,
+    bool isForwarded = false,
   }) async {
     sentMessages.add({
       'roomId': roomId,

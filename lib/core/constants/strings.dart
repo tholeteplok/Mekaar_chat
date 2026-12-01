@@ -263,4 +263,15 @@ abstract final class MekaarCopy {
       'Anda harus masuk kembali dengan kata sandi.';
   static const String logoutConfirmAction = 'Keluar';
   static const String myQrTooltip = 'Kode QR Saya';
+
+  // Hapus Akun Permanen (L6-5)
+  static const String deleteAccountTitle = 'Hapus Akun Permanen';
+  static const String deleteAccountSubtitle =
+      'Hapus akun di server, kunci enkripsi, dan seluruh riwayat lokal';
+  static const String deleteAccountConfirmTitle = 'Hapus Akun Permanen?';
+  static const String deleteAccountConfirmMessage =
+      'Tindakan ini tidak dapat dibatalkan. Akun Anda di server, profil, daftar perangkat, kunci enkripsi, dan seluruh riwayat obrolan lokal akan dihapus secara permanen.';
+  static const String deleteAccountPinTitle = 'Verifikasi PIN Utama';
+  static const String deleteAccountPinSubtitle =
+      'Masukkan PIN Utama Anda untuk menghapus akun secara permanen.';
 }

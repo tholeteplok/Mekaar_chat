@@ -11,8 +11,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/motion.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/services/guest_session_guard.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/utils/error_resolver.dart';
+import '../../../core/widgets/mekaar_banner.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_live_location_banner.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -22,6 +24,8 @@ import '../../../data/models/contact_model.dart';
 import '../../../data/models/location_payload.dart';
 import '../../../data/repositories/contact_repository.dart';
 import '../../../data/repositories/forwarding_protection_repository.dart';
+import '../../../data/services/e2ee_key_trust_service.dart';
+import '../../../data/services/e2ee_service.dart';
 import '../providers/chat_provider.dart';
 import '../providers/chat_draft_provider.dart';
 import '../../../data/services/local_message_database.dart';
@@ -112,6 +116,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   static final Map<String, Set<String>> _hiddenCallsMemoryCache = {};
   late Set<String> _hiddenCallIds;
   String? _reactionAnchorMessageId;
+  PeerKeyEvaluation? _peerKeyTrust;
 
   int get _autoDeleteHours => _controller.autoDeleteHours;
   int get _autoDeleteMinutes => _controller.autoDeleteMinutes;
@@ -678,8 +683,60 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         _otherLastSeenNotifier.value = await repo.getLastSeen(
           targetUserId,
         );
+        unawaited(_checkPeerKeyTrust());
       }
       repo.updateLastSeen();
+    }
+  }
+
+  Future<void> _checkPeerKeyTrust() async {
+    if (!mounted ||
+        _effectiveIsGroup ||
+        LocalMessageDatabase.instance.isDecoy ||
+        GuestSessionGuard.isRestrictedSession(ref)) {
+      return;
+    }
+    final peerId = _effectiveOtherUserId ?? widget.otherUserId;
+    final ownerId = ref.read(authProvider).user?.id ?? '';
+    if (peerId == null || peerId.isEmpty || ownerId.isEmpty) return;
+
+    try {
+      final peerPub = await E2eeService.instance.getPeerPublicKey(peerId);
+      if (!mounted || peerPub == null || peerPub.isEmpty) return;
+      final fp = E2eeService.getPublicKeyFingerprint(peerPub);
+      if (fp.isEmpty) return;
+      final eval = await E2eeKeyTrustService.instance.evaluatePeerFingerprint(
+        ownerUserId: ownerId,
+        peerUserId: peerId,
+        currentFingerprint: fp,
+      );
+      if (mounted) {
+        setState(() => _peerKeyTrust = eval);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _dismissKeyChangedBanner() async {
+    final eval = _peerKeyTrust;
+    final peerId = _effectiveOtherUserId ?? widget.otherUserId;
+    final ownerId = ref.read(authProvider).user?.id ?? '';
+    if (eval == null || peerId == null || ownerId.isEmpty) return;
+
+    await E2eeKeyTrustService.instance.acknowledgeKeyChange(
+      ownerUserId: ownerId,
+      peerUserId: peerId,
+      currentFingerprint: eval.currentFingerprint,
+    );
+    if (mounted) {
+      setState(() {
+        _peerKeyTrust = PeerKeyEvaluation(
+          status: eval.status,
+          currentFingerprint: eval.currentFingerprint,
+          previousFingerprint: eval.previousFingerprint,
+          verifiedAtUtc: eval.verifiedAtUtc,
+          shouldShowBanner: false,
+        );
+      });
     }
   }
 
@@ -1685,8 +1742,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         MediaQuery.paddingOf(context).top + kToolbarHeight + 6.0;
     final hasOwnedLiveBanner =
         activeLiveSession != null && activeLiveSession.roomId == widget.chatId;
+    final showKeyChangedBanner = _peerKeyTrust?.shouldShowBanner == true;
     final topAreaHeight =
-        baseTopAreaHeight + (hasOwnedLiveBanner ? 52.0 : 0.0);
+        baseTopAreaHeight +
+        (hasOwnedLiveBanner ? 52.0 : 0.0) +
+        (showKeyChangedBanner ? 64.0 : 0.0);
 
     return PopScope(
       canPop: !_isEmojiPickerOpen && !_isSelectionMode,
@@ -2201,11 +2261,73 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     );
                   }
 
+                  Widget? keyChangedBanner;
+                  if (_peerKeyTrust?.shouldShowBanner == true) {
+                    final eval = _peerKeyTrust!;
+                    final isDanger =
+                        eval.status == PeerKeyTrustStatus.changedFromVerified;
+                    final bannerColor =
+                        isDanger ? MekaarColors.sosCoral : MekaarColors.warnAmber;
+                    keyChangedBanner = GestureDetector(
+                      key: const ValueKey('e2ee_key_changed_banner'),
+                      onTap: () {
+                        final peerId = _effectiveOtherUserId ?? '';
+                        if (peerId.isEmpty) return;
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.contactSettings,
+                          arguments: {
+                            'roomId': widget.chatId,
+                            'chatName': _effectiveChatName,
+                            'chatAvatar': _effectiveAvatarInitial,
+                            'otherUserId': peerId,
+                            'isGuardian': widget.isGuardian,
+                          },
+                        ).then((_) {
+                          if (mounted) _checkPeerKeyTrust();
+                        });
+                      },
+                      child: MekaarBanner(
+                        color: bannerColor,
+                        icon: isDanger
+                            ? SolarIconsBold.shieldWarning
+                            : SolarIconsOutline.shieldWarning,
+                        margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        content: Text(
+                          isDanger
+                              ? 'Kunci keamanan terverifikasi $_effectiveChatName telah berubah. Ketuk untuk memverifikasi ulang.'
+                              : 'Kunci keamanan $_effectiveChatName berubah. Ketuk untuk memeriksa sidik jari.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: MekaarColors.textPrimaryOf(context),
+                          ),
+                        ),
+                        action: IconButton(
+                          icon: Icon(
+                            SolarIconsOutline.closeCircle,
+                            size: 18,
+                            color: MekaarColors.textMutedOf(context),
+                          ),
+                          tooltip: 'Tutup peringatan',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: _dismissKeyChangedBanner,
+                        ),
+                      ),
+                    );
+                  }
+
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       appBar,
                       ?liveBanner,
+                      ?keyChangedBanner,
                     ],
                   );
                 },

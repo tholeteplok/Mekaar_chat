@@ -5,10 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
+import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/routes/app_routes.dart';
+import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/bubbles/full_screen_image_viewer.dart';
+import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
+import '../../../core/widgets/mekaar_pin_verification_sheet.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
@@ -268,9 +273,60 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         }
         final nav = Navigator.of(context);
         await ref.read(authProvider.notifier).logout();
-        nav.pushNamedAndRemoveUntil('/login', (route) => false);
+        nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
       },
     );
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    if (GuestSessionGuard.isRestrictedSession(ref)) {
+      await GuestSessionGuard.triggerSafeSilentClose(ref);
+      return;
+    }
+
+    final confirmed = await MekaarDialog.showConfirmation<bool>(
+      context: context,
+      title: MekaarCopy.deleteAccountConfirmTitle,
+      message: MekaarCopy.deleteAccountConfirmMessage,
+      isDestructive: true,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: MekaarColors.sosRed,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Lanjutkan'),
+        ),
+      ],
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final pinVerified = await MekaarPinVerificationSheet.verify(
+      context,
+      title: MekaarCopy.deleteAccountPinTitle,
+      subtitle: MekaarCopy.deleteAccountPinSubtitle,
+    );
+
+    if (!pinVerified || !mounted) return;
+
+    try {
+      final nav = Navigator.of(context);
+      await ref.read(authProvider.notifier).deleteAccount();
+      nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+    } catch (e) {
+      if (mounted) {
+        MekaarSnackbar.error(
+          context,
+          'Gagal menghapus akun: ${ErrorResolver.resolve(e)}',
+        );
+      }
+    }
   }
 
   @override
@@ -525,6 +581,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                         ),
                       ],
                     ),
+
+                    if (!authState.isGuestActive) ...[
+                      const SizedBox(height: MekaarSpacing.xxl),
+                      CustomCard(
+                        padding: EdgeInsets.zero,
+                        child: SettingsNavTile(
+                          key: const ValueKey('profile_delete_account_tile'),
+                          icon: SolarIconsOutline.trashBinTrash,
+                          isDestructive: true,
+                          title: MekaarCopy.deleteAccountTitle,
+                          subtitle: MekaarCopy.deleteAccountSubtitle,
+                          onTap: _confirmDeleteAccount,
+                        ),
+                      ),
+                    ],
 
                     const SizedBox(height: 40),
                   ],

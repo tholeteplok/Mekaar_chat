@@ -24,6 +24,7 @@ class Message {
   final DateTime updatedAt;
   final bool isEncrypted;
   final bool isSending;
+  final bool isForwarded;
 
   Message({
     required this.id,
@@ -40,6 +41,7 @@ class Message {
     this.isSilentDeleted = false,
     this.isEncrypted = false,
     this.isSending = false,
+    this.isForwarded = false,
     this.autoDeleteAt,
     this.editedAt,
     this.reactions = const {},
@@ -98,6 +100,7 @@ class Message {
       createdAt: DateTime.parse(json['created_at'] as String).toUtc(),
       updatedAt: DateTime.parse(json['updated_at'] as String).toUtc(),
       isEncrypted: json['is_encrypted'] as bool? ?? false,
+      isForwarded: json['is_forwarded'] as bool? ?? false,
     );
   }
 
@@ -121,6 +124,7 @@ class Message {
       'created_at': createdAt.toUtc().toIso8601String(),
       'updated_at': updatedAt.toUtc().toIso8601String(),
       'is_encrypted': isEncrypted,
+      'is_forwarded': isForwarded,
     };
   }
 
@@ -145,6 +149,7 @@ class Message {
     DateTime? updatedAt,
     bool? isEncrypted,
     bool? isSending,
+    bool? isForwarded,
   }) {
     return Message(
       id: id ?? this.id,
@@ -167,6 +172,7 @@ class Message {
       updatedAt: updatedAt ?? this.updatedAt,
       isEncrypted: isEncrypted ?? this.isEncrypted,
       isSending: isSending ?? this.isSending,
+      isForwarded: isForwarded ?? this.isForwarded,
     );
   }
 

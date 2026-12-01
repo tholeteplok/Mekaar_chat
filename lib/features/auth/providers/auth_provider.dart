@@ -533,6 +533,15 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = AuthState(isLoading: false);
   }
 
+  /// Menghapus akun secara permanen di server dan membersihkan seluruh status memori lokal.
+  Future<void> deleteAccount() async {
+    await _authRepository.deleteAccount();
+    unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
+    unawaited(DatabaseKeyService.instance.clearPinlessMasterVaultUnlock());
+    unawaited(DatabaseKeyService.instance.lockVault());
+    state = AuthState(isLoading: false);
+  }
+
   @override
   void dispose() {
     _authSubscription?.cancel();

@@ -677,6 +677,7 @@ class ChatActionsNotifier {
     int? autoDeleteMinutes,
     DateTime? scheduledWipeTargetAt,
     bool isGroup = false,
+    bool isForwarded = false,
   }) async {
     DateTime? autoDeleteAt;
     final nowUtc = DateTime.now().toUtc();
@@ -698,6 +699,7 @@ class ChatActionsNotifier {
       replyToId: replyToId,
       autoDeleteAt: autoDeleteAt,
       isGroup: isGroup,
+      isForwarded: isForwarded,
     );
 
     _chatRepository.updateLastSeen();
@@ -790,6 +792,7 @@ class ChatActionsNotifier {
           ? targetDisappearingMinutes
           : null,
       isGroup: targetIsGroup,
+      isForwarded: true,
     );
   }
 
