@@ -52,6 +52,14 @@ class ChatFileActionHandler {
       return;
     }
 
+    if (!isMessageEligibleForVault(message)) {
+      MekaarSnackbar.info(
+        context,
+        'Jenis berkas ini tidak dapat disimpan ke Brankas Berkas.',
+      );
+      return;
+    }
+
     MekaarSnackbar.info(context, 'Menyimpan berkas ke Brankas...');
 
     try {
@@ -77,11 +85,17 @@ class ChatFileActionHandler {
       final senderName = isGroup
           ? (participantNames[message.senderId] ?? effectiveChatName)
           : effectiveChatName;
+      final vaultMeta = resolveVaultMetadataForMessage(
+        message,
+        senderName: senderName,
+      );
 
       await ref.read(vaultRepositoryProvider).saveMediaToVault(
             sourceFile: file,
             originalMessageId: message.id,
-            customFileName: null,
+            customFileName: vaultMeta.fileName,
+            fileType: vaultMeta.fileType,
+            mimeType: vaultMeta.mimeType,
             senderName: senderName,
             senderId: message.senderId,
             roomId: roomId,
@@ -173,21 +187,32 @@ class ChatFileActionHandler {
   }) async {
     if (savableMessages.isEmpty) return;
 
+    final eligibleMessages =
+        savableMessages.where(isMessageEligibleForVault).toList();
+    if (eligibleMessages.isEmpty) {
+      MekaarSnackbar.info(
+        context,
+        'Tidak ada berkas yang dapat disimpan ke Brankas Berkas.',
+      );
+      onCompleted();
+      return;
+    }
+
     final verified = await _ensureVaultSpaceUnlocked(context, ref);
     if (!verified || !context.mounted) return;
 
     if (!context.mounted) return;
     MekaarSnackbar.info(
       context,
-      savableMessages.length == 1
+      eligibleMessages.length == 1
           ? 'Menyimpan berkas ke Brankas...'
-          : 'Menyimpan ${savableMessages.length} berkas ke Brankas...',
+          : 'Menyimpan ${eligibleMessages.length} berkas ke Brankas...',
     );
 
     int savedCount = 0;
     final vaultRepo = ref.read(vaultRepositoryProvider);
 
-    for (final msg in savableMessages) {
+    for (final msg in eligibleMessages) {
       final mediaUrl = msg.mediaUrl;
       if (mediaUrl == null || mediaUrl.isEmpty) continue;
 
@@ -205,11 +230,17 @@ class ChatFileActionHandler {
           final senderName = isGroup
               ? (participantNames[msg.senderId] ?? effectiveChatName)
               : effectiveChatName;
+          final vaultMeta = resolveVaultMetadataForMessage(
+            msg,
+            senderName: senderName,
+          );
 
           await vaultRepo.saveMediaToVault(
             sourceFile: file,
             originalMessageId: msg.id,
-            customFileName: null,
+            customFileName: vaultMeta.fileName,
+            fileType: vaultMeta.fileType,
+            mimeType: vaultMeta.mimeType,
             senderName: senderName,
             senderId: msg.senderId,
             roomId: roomId,

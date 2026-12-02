@@ -93,8 +93,9 @@ class MediaAlbumBubble extends ConsumerWidget {
           imageProvider: FileImage(file),
           heroTag: allowHero ? 'chat-media-${msg.id}' : null,
           caption: payload.caption,
-          onSaveToVault:
-              onSaveToVault != null ? () => onSaveToVault!(msg) : null,
+          onSaveToVault: onSaveToVault != null && isMessageEligibleForVault(msg)
+              ? () => onSaveToVault!(msg)
+              : null,
         ),
       );
     }

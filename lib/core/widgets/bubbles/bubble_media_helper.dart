@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../data/models/message_model.dart';
+import '../../../data/models/vault_item.dart';
 import '../../../data/services/e2ee_service.dart';
+import '../../constants/media_attachment_limits.dart';
 import '../../constants/typography.dart';
 
 /// Helper terpusat untuk me-resolve TextStyle pada bubble chat yang menjamin
@@ -176,6 +178,179 @@ bool isStickerOrGifMessage(Message msg) {
     return true;
   }
   return false;
+}
+
+/// Predikat tunggal kelayakan penyimpanan pesan ke Brankas Berkas.
+///
+/// Menolak pesan terhapus, media sekali-lihat (`isViewOnce`), stiker/GIF
+/// keyboard, tipe non-media, serta berkas dokumen di luar daftar ekstensi umum.
+bool isMessageEligibleForVault(Message message) {
+  if (message.isDeleted || message.isSilentDeleted || message.isViewOnce) {
+    return false;
+  }
+  final url = message.mediaUrl;
+  if (url == null || url.trim().isEmpty) {
+    return false;
+  }
+
+  switch (message.type) {
+    case MessageType.image:
+      final payload = parseMediaPayload(message);
+      if (payload.kind == 'sticker' || payload.kind == 'gif') {
+        return false;
+      }
+      final lowerUrl = url.toLowerCase();
+      final lowerContent = message.content.toLowerCase();
+      if (lowerUrl.contains('gboard_') || lowerContent.contains('gboard_')) {
+        return false;
+      }
+      return true;
+    case MessageType.video:
+    case MessageType.voice:
+      return true;
+    case MessageType.file:
+      return MediaAttachmentLimits.isAllowedVaultDocumentExtension(
+        message.fileMeta?.fileName,
+      );
+    case MessageType.text:
+    case MessageType.location:
+    case MessageType.system:
+      return false;
+  }
+}
+
+const List<String> _vaultShortMonths = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+String _formatVaultTimestamp(DateTime dt) {
+  final local = dt.toLocal();
+  final day = local.day.toString().padLeft(2, '0');
+  final month = _vaultShortMonths[local.month - 1];
+  final year = local.year;
+  final hour = local.hour.toString().padLeft(2, '0');
+  final minute = local.minute.toString().padLeft(2, '0');
+  return '$day $month $year, $hour.$minute';
+}
+
+String _extractCanonicalUrlExtension(
+  String? url,
+  Set<String> allowedExtensions,
+  String fallback,
+) {
+  if (url == null || url.trim().isEmpty) return fallback;
+  final uri = Uri.tryParse(url.trim());
+  final lastSegment = (uri != null && uri.pathSegments.isNotEmpty)
+      ? uri.pathSegments.last
+      : url.trim().split('/').last;
+  final ext = MediaAttachmentLimits.extractFileExtension(lastSegment);
+  if (allowedExtensions.contains(ext)) {
+    return ext;
+  }
+  return fallback;
+}
+
+/// Menurunkan nama tampilan, [VaultFileType], dan MIME type kanonis dari pesan
+/// sumber agar item Brankas tidak pernah bernama `decrypted_*.bin`.
+({VaultFileType fileType, String mimeType, String fileName})
+resolveVaultMetadataForMessage(
+  Message message, {
+  required String senderName,
+  DateTime? savedAt,
+}) {
+  final formattedDate = _formatVaultTimestamp(savedAt ?? DateTime.now());
+  final effectiveSender =
+      senderName.trim().isNotEmpty ? senderName.trim() : 'Pengguna';
+
+  switch (message.type) {
+    case MessageType.file:
+      final meta = message.fileMeta;
+      final rawName = meta?.fileName.trim();
+      final fileName = (rawName != null && rawName.isNotEmpty)
+          ? rawName
+          : 'Dokumen dari $effectiveSender — $formattedDate.pdf';
+      final rawMime = meta?.mimeType?.trim();
+      final mimeType = (rawMime != null && rawMime.isNotEmpty)
+          ? rawMime
+          : VaultFileType.inferMimeType(
+              fileName,
+              fallbackType: VaultFileType.document,
+            );
+      return (
+        fileType: VaultFileType.document,
+        mimeType: mimeType,
+        fileName: fileName,
+      );
+
+    case MessageType.image:
+      final ext = _extractCanonicalUrlExtension(
+        message.mediaUrl,
+        const {'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic'},
+        'jpg',
+      );
+      final fileName = 'Foto dari $effectiveSender — $formattedDate.$ext';
+      return (
+        fileType: VaultFileType.image,
+        mimeType: VaultFileType.inferMimeType(
+          fileName,
+          fallbackType: VaultFileType.image,
+        ),
+        fileName: fileName,
+      );
+
+    case MessageType.video:
+      final ext = _extractCanonicalUrlExtension(
+        message.mediaUrl,
+        const {'mp4', 'mov', 'mkv', 'webm', '3gp'},
+        'mp4',
+      );
+      final fileName = 'Video dari $effectiveSender — $formattedDate.$ext';
+      return (
+        fileType: VaultFileType.video,
+        mimeType: VaultFileType.inferMimeType(
+          fileName,
+          fallbackType: VaultFileType.video,
+        ),
+        fileName: fileName,
+      );
+
+    case MessageType.voice:
+      final ext = _extractCanonicalUrlExtension(
+        message.mediaUrl,
+        const {'m4a', 'mp3', 'aac', 'wav', 'ogg', 'opus'},
+        'm4a',
+      );
+      final fileName =
+          'Rekaman Suara dari $effectiveSender — $formattedDate.$ext';
+      return (
+        fileType: VaultFileType.audio,
+        mimeType: VaultFileType.inferMimeType(
+          fileName,
+          fallbackType: VaultFileType.audio,
+        ),
+        fileName: fileName,
+      );
+
+    case MessageType.text:
+    case MessageType.location:
+    case MessageType.system:
+      return (
+        fileType: VaultFileType.other,
+        mimeType: 'application/octet-stream',
+        fileName: 'Berkas dari $effectiveSender — $formattedDate.bin',
+      );
+  }
 }
 
 /// Mendapatkan file media dari RAM memory cache atau disk cache lokal secara sinkron (0ms).

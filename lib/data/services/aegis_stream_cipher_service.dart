@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:logger/logger.dart';
+import 'package:path_provider/path_provider.dart';
 import '../../src/rust/api/stream_cipher.dart' as rust_stream;
 import 'aegis_memory_guard_service.dart';
 import 'aegis_shredder_service.dart';
@@ -86,18 +87,38 @@ class AegisStreamCipherService {
     required String encryptedPath,
     required BigInt keySlotId,
     String? fileExtension,
+    String? preferredFileName,
   }) async {
     final encFile = File(encryptedPath);
     if (!await encFile.exists()) {
       throw FileSystemException('Berkas terenkripsi tidak ditemukan', encryptedPath);
     }
 
-    final ext = fileExtension ?? 'tmp';
-    final tempDir = Directory.systemTemp;
+    Directory tempDir;
+    try {
+      tempDir = await getTemporaryDirectory();
+    } catch (_) {
+      tempDir = Directory.systemTemp;
+    }
     final randomSuffix = Random().nextInt(1000000);
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final tempFilePath =
-        '${tempDir.path}/mekaar_vault_dec_${nowMs}_$randomSuffix.$ext';
+
+    final String tempFilePath;
+    final trimmedPreferred = preferredFileName?.trim();
+    if (trimmedPreferred != null && trimmedPreferred.isNotEmpty) {
+      final safePreferred = trimmedPreferred.replaceAll(
+        RegExp(r'[\\/:*?"<>|]'),
+        '_',
+      );
+      tempFilePath =
+          '${tempDir.path}/mekaar_vault_dec_${nowMs}_${randomSuffix}_$safePreferred';
+    } else {
+      final ext = (fileExtension != null && fileExtension.isNotEmpty)
+          ? fileExtension
+          : 'tmp';
+      tempFilePath =
+          '${tempDir.path}/mekaar_vault_dec_${nowMs}_$randomSuffix.$ext';
+    }
 
     await decryptFileStream(
       srcPath: encryptedPath,

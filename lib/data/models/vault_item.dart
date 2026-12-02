@@ -42,11 +42,19 @@ enum VaultFileType {
         mime.contains('excel') ||
         mime.contains('sheet') ||
         mime.contains('presentation') ||
-        mime.contains('text/plain')) {
+        mime.contains('text/plain') ||
+        mime.contains('text/csv') ||
+        mime.contains('markdown') ||
+        mime.contains('rtf') ||
+        mime.contains('opendocument')) {
       return VaultFileType.document;
     }
 
-    final ext = fileName.split('.').last.toLowerCase();
+    final normalized = fileName.trim().replaceAll('\\', '/').split('/').last;
+    final dotIndex = normalized.lastIndexOf('.');
+    final ext = (dotIndex > 0 && dotIndex < normalized.length - 1)
+        ? normalized.substring(dotIndex + 1).toLowerCase()
+        : '';
     switch (ext) {
       case 'jpg':
       case 'jpeg':
@@ -76,10 +84,102 @@ enum VaultFileType {
       case 'ppt':
       case 'pptx':
       case 'txt':
+      case 'md':
       case 'csv':
+      case 'rtf':
+      case 'odt':
+      case 'ods':
+      case 'odp':
         return VaultFileType.document;
       default:
         return VaultFileType.other;
+    }
+  }
+
+  /// Menurunkan MIME type dari nama berkas (dengan fallback berdasarkan [fallbackType]).
+  static String inferMimeType(String fileName, {VaultFileType? fallbackType}) {
+    final normalized = fileName.trim().replaceAll('\\', '/').split('/').last;
+    final dotIndex = normalized.lastIndexOf('.');
+    final ext = (dotIndex > 0 && dotIndex < normalized.length - 1)
+        ? normalized.substring(dotIndex + 1).toLowerCase()
+        : '';
+    switch (ext) {
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'webp':
+        return 'image/webp';
+      case 'gif':
+        return 'image/gif';
+      case 'heic':
+        return 'image/heic';
+      case 'mp4':
+        return 'video/mp4';
+      case 'mov':
+        return 'video/quicktime';
+      case 'mkv':
+        return 'video/x-matroska';
+      case 'webm':
+        return 'video/webm';
+      case '3gp':
+        return 'video/3gpp';
+      case 'mp3':
+        return 'audio/mpeg';
+      case 'm4a':
+        return 'audio/mp4';
+      case 'aac':
+        return 'audio/aac';
+      case 'wav':
+        return 'audio/wav';
+      case 'ogg':
+        return 'audio/ogg';
+      case 'opus':
+        return 'audio/opus';
+      case 'pdf':
+        return 'application/pdf';
+      case 'doc':
+        return 'application/msword';
+      case 'docx':
+        return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+      case 'xls':
+        return 'application/vnd.ms-excel';
+      case 'xlsx':
+        return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      case 'ppt':
+        return 'application/vnd.ms-powerpoint';
+      case 'pptx':
+        return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+      case 'txt':
+        return 'text/plain';
+      case 'md':
+        return 'text/markdown';
+      case 'csv':
+        return 'text/csv';
+      case 'rtf':
+        return 'application/rtf';
+      case 'zip':
+        return 'application/zip';
+      case 'odt':
+        return 'application/vnd.oasis.opendocument.text';
+      case 'ods':
+        return 'application/vnd.oasis.opendocument.spreadsheet';
+      case 'odp':
+        return 'application/vnd.oasis.opendocument.presentation';
+      default:
+        switch (fallbackType) {
+          case VaultFileType.image:
+            return 'image/jpeg';
+          case VaultFileType.video:
+            return 'video/mp4';
+          case VaultFileType.audio:
+            return 'audio/mp4';
+          case VaultFileType.document:
+          case VaultFileType.other:
+          case null:
+            return 'application/octet-stream';
+        }
     }
   }
 }

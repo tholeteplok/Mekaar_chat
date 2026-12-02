@@ -942,9 +942,10 @@ class ChatBubble extends ConsumerWidget {
           isMe: isMe,
           textColor: textColor,
           fontFamily: fontFamily,
-          onSaveToVault: onSaveToVault != null
-              ? () => onSaveToVault!(message)
-              : null,
+          onSaveToVault:
+              onSaveToVault != null && isMessageEligibleForVault(message)
+                  ? () => onSaveToVault!(message)
+                  : null,
         );
 
       case MessageType.image:
@@ -961,9 +962,10 @@ class ChatBubble extends ConsumerWidget {
           caption: caption,
           metaWidget: metaWidget,
           onViewOnceOpened: () => ViewOnceStore.markViewed(message.id),
-          onSaveToVault: onSaveToVault != null
-              ? () => onSaveToVault!(message)
-              : null,
+          onSaveToVault:
+              onSaveToVault != null && isMessageEligibleForVault(message)
+                  ? () => onSaveToVault!(message)
+                  : null,
         );
 
       case MessageType.voice:
@@ -1008,9 +1010,10 @@ class ChatBubble extends ConsumerWidget {
             receiptStatus: receiptStatus,
             caption: caption,
             onViewOnceOpened: () => ViewOnceStore.markViewed(message.id),
-            onSaveToVault: onSaveToVault != null
-                ? () => onSaveToVault!(message)
-                : null,
+            onSaveToVault:
+                onSaveToVault != null && isMessageEligibleForVault(message)
+                    ? () => onSaveToVault!(message)
+                    : null,
           );
         }
         return VideoBubble(
@@ -1024,9 +1027,10 @@ class ChatBubble extends ConsumerWidget {
           caption: caption,
           metaWidget: metaWidget,
           fontFamily: fontFamily,
-          onSaveToVault: onSaveToVault != null
-              ? () => onSaveToVault!(message)
-              : null,
+          onSaveToVault:
+              onSaveToVault != null && isMessageEligibleForVault(message)
+                  ? () => onSaveToVault!(message)
+                  : null,
         );
 
       default:

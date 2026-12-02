@@ -22,6 +22,43 @@ abstract final class MediaAttachmentLimits {
   /// Periode hapus otomatis berkas fisik di server Supabase Storage (7 hari).
   static const int serverRetentionDays = 7;
 
+  /// Daftar ekstensi dokumen/berkas umum yang diizinkan disimpan ke Brankas Berkas.
+  static const Set<String> vaultAllowedDocumentExtensions = {
+    'pdf',
+    'doc',
+    'docx',
+    'xls',
+    'xlsx',
+    'ppt',
+    'pptx',
+    'txt',
+    'md',
+    'csv',
+    'rtf',
+    'zip',
+    'odt',
+    'ods',
+    'odp',
+  };
+
+  /// Mengekstrak ekstensi berkas (huruf kecil tanpa titik), atau `''` bila tidak ada.
+  static String extractFileExtension(String? fileName) {
+    if (fileName == null) return '';
+    final normalized = fileName.trim().replaceAll('\\', '/').split('/').last;
+    final dotIndex = normalized.lastIndexOf('.');
+    if (dotIndex <= 0 || dotIndex >= normalized.length - 1) {
+      return '';
+    }
+    return normalized.substring(dotIndex + 1).toLowerCase();
+  }
+
+  /// Memeriksa apakah nama berkas memiliki ekstensi dokumen yang diizinkan untuk Brankas Berkas.
+  static bool isAllowedVaultDocumentExtension(String? fileName) {
+    final ext = extractFileExtension(fileName);
+    if (ext.isEmpty) return false;
+    return vaultAllowedDocumentExtensions.contains(ext);
+  }
+
   /// Batas rate-limit unggah media per pengguna di sisi server.
   static const int serverUploadRateLimitCount = 20;
   static const int serverUploadRateLimitMinutes = 10;

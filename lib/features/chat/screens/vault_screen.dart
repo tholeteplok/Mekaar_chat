@@ -23,6 +23,7 @@ import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/models/vault_item.dart';
 import '../../../data/services/aegis_shredder_service.dart';
 import '../../../data/services/database_key_service.dart';
+import '../../../data/services/file_export_service.dart';
 import '../../../data/services/local_vault_database.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/vault_provider.dart';
@@ -38,7 +39,8 @@ class VaultScreen extends ConsumerStatefulWidget {
   ConsumerState<VaultScreen> createState() => _VaultScreenState();
 }
 
-class _VaultScreenState extends ConsumerState<VaultScreen> {
+class _VaultScreenState extends ConsumerState<VaultScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _searchController = TextEditingController();
   late final FocusNode _searchFocusNode;
   Timer? _searchDebounceTimer;
@@ -48,12 +50,30 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
   String? _currentlyPlayingId;
   bool _isPlayingAudio = false;
   String? _currentTempAudioPath;
+  final Set<String> _pendingShredTempPaths = <String>{};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _searchFocusNode = FocusNode();
     _searchController.addListener(_onSearchChanged);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _shredPendingTempFiles();
+    }
+  }
+
+  void _shredPendingTempFiles() {
+    if (_pendingShredTempPaths.isEmpty) return;
+    final paths = _pendingShredTempPaths.toList();
+    _pendingShredTempPaths.clear();
+    for (final path in paths) {
+      unawaited(AegisShredderService.instance.shredFile(path));
+    }
   }
 
   void _onSearchChanged() {
@@ -71,6 +91,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _searchDebounceTimer?.cancel();
     _searchFocusNode.dispose();
     _audioPlayer?.stop();
@@ -79,6 +100,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
       unawaited(AegisShredderService.instance.shredFile(_currentTempAudioPath!));
       _currentTempAudioPath = null;
     }
+    _shredPendingTempFiles();
     _searchController.removeListener(_onSearchChanged);
     _searchController.dispose();
     LocalVaultDatabase.instance.close();
@@ -190,6 +212,74 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     // Musnahkan berkas dekripsi sementara setelah penampil ditutup
     if (displayFile.path != item.localPath) {
       unawaited(AegisShredderService.instance.shredFile(displayFile.path));
+    }
+  }
+
+  Future<void> _openExternalFile(VaultItem item) async {
+    HapticService.trigger(MekaarHapticIntent.selection);
+    _shredPendingTempFiles();
+
+    final repo = ref.read(vaultRepositoryProvider);
+    final File tempFile;
+    try {
+      tempFile = await repo.getDecryptedMedia(item);
+    } catch (_) {
+      if (mounted) {
+        MekaarSnackbar.error(context, 'Gagal mendekripsi berkas dari brankas.');
+      }
+      return;
+    }
+
+    if (!tempFile.existsSync()) {
+      if (mounted) {
+        MekaarSnackbar.error(context, 'Berkas fisik sudah tidak ditemukan.');
+      }
+      return;
+    }
+
+    if (tempFile.path != item.localPath) {
+      _pendingShredTempPaths.add(tempFile.path);
+    }
+
+    final rawMime = item.mimeType?.trim();
+    final resolvedMime = (rawMime != null && rawMime.isNotEmpty)
+        ? rawMime
+        : VaultFileType.inferMimeType(
+            item.fileName,
+            fallbackType: item.fileType,
+          );
+
+    final opened = await FileExportService.openFileWithChooser(
+      file: tempFile,
+      mimeType: resolvedMime,
+    );
+    if (!opened) {
+      if (tempFile.path != item.localPath) {
+        _pendingShredTempPaths.remove(tempFile.path);
+        unawaited(AegisShredderService.instance.shredFile(tempFile.path));
+      }
+      if (mounted) {
+        MekaarSnackbar.info(
+          context,
+          'Tidak ada aplikasi yang dapat membuka berkas ini.',
+        );
+      }
+    }
+  }
+
+  void _openVaultItem(VaultItem item) {
+    switch (item.fileType) {
+      case VaultFileType.image:
+        _openImageViewer(item);
+        break;
+      case VaultFileType.audio:
+        _togglePlayAudio(item);
+        break;
+      case VaultFileType.video:
+      case VaultFileType.document:
+      case VaultFileType.other:
+        _openExternalFile(item);
+        break;
     }
   }
 
@@ -564,18 +654,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
     return Column(
       children: [
         InkWell(
-          onTap: () {
-            if (item.fileType == VaultFileType.image) {
-              _openImageViewer(item);
-            } else if (item.fileType == VaultFileType.audio) {
-              _togglePlayAudio(item);
-            } else {
-              MekaarSnackbar.info(
-                context,
-                'Lokasi berkas: ${item.localPath}',
-              );
-            }
-          },
+          onTap: () => _openVaultItem(item),
           child: Row(
             children: [
               // Thumbnail / Icon
@@ -633,16 +712,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen> {
                 color: MekaarColors.surfaceOf(context),
                 onSelected: (val) {
                   if (val == 'open') {
-                    if (item.fileType == VaultFileType.image) {
-                      _openImageViewer(item);
-                    } else if (item.fileType == VaultFileType.audio) {
-                      _togglePlayAudio(item);
-                    } else {
-                      MekaarSnackbar.info(
-                        context,
-                        'Lokasi: ${item.localPath}',
-                      );
-                    }
+                    _openVaultItem(item);
                   } else if (val == 'delete') {
                     _confirmDeleteItem(item);
                   }

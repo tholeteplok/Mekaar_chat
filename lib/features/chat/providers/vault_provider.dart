@@ -4,10 +4,13 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../../core/services/guest_session_guard.dart';
+import '../../../core/widgets/bubbles/bubble_media_helper.dart';
+import '../../../data/models/message_model.dart';
 import '../../../data/models/vault_item.dart';
 import '../../../data/services/aegis_shredder_service.dart';
 import '../../../data/services/aegis_stream_cipher_service.dart';
 import '../../../data/services/database_key_service.dart';
+import '../../../data/services/local_message_database.dart';
 import '../../../data/services/local_vault_database.dart';
 import '../../auth/providers/auth_provider.dart';
 
@@ -185,11 +188,52 @@ class VaultRepository {
       throw StateError('Brankas terkunci: Kunci dekripsi tidak tersedia di memori RAM');
     }
 
+    final hasExt = item.fileName.contains('.') && !item.fileName.endsWith('.');
+    final ext = hasExt ? item.fileName.split('.').last : 'tmp';
+
     return await AegisStreamCipherService.instance.decryptToTempFile(
       encryptedPath: item.localPath,
       keySlotId: effectiveSlotId,
-      fileExtension: item.fileName.split('.').last,
+      fileExtension: ext,
+      preferredFileName: item.fileName,
     );
+  }
+
+  /// Memperbaiki record brankas lama berawalan `decrypted_` secara malas (*lazy*)
+  /// dengan menurunkan nama, tipe, dan MIME type dari pesan asal via [originalMessageId]
+  /// tanpa menulis ulang berkas fisik `.aegis`.
+  Future<int> repairLegacyDecryptedItems({
+    Future<Message?> Function(String messageId)? messageLookup,
+  }) async {
+    final allItems = await _db.getItems();
+    final lookup = messageLookup ?? LocalMessageDatabase.instance.getMessage;
+    int repairedCount = 0;
+
+    for (final item in allItems) {
+      if (!item.fileName.startsWith('decrypted_')) continue;
+      final originalMessageId = item.originalMessageId;
+      if (originalMessageId == null || originalMessageId.isEmpty) continue;
+
+      try {
+        final originMessage = await lookup(originalMessageId);
+        if (originMessage == null) continue;
+
+        final resolved = resolveVaultMetadataForMessage(
+          originMessage,
+          senderName: item.senderName ?? '',
+          savedAt: item.savedAt,
+        );
+        final updatedItem = item.copyWith(
+          fileName: resolved.fileName,
+          fileType: resolved.fileType,
+          mimeType: resolved.mimeType,
+        );
+        await _db.insertItem(updatedItem);
+        repairedCount++;
+      } catch (_) {}
+    }
+
+    return repairedCount;
   }
 
   /// Mengambil daftar item brankas.
@@ -222,6 +266,7 @@ class VaultNotifier extends StateNotifier<AsyncValue<List<VaultItem>>> {
   final VaultRepository _repo;
   final VaultFileType? _filter;
   String _searchQuery = '';
+  bool _hasRunLegacyRepair = false;
 
   VaultNotifier(this._repo, this._filter) : super(const AsyncValue.loading()) {
     loadItems();
@@ -231,6 +276,12 @@ class VaultNotifier extends StateNotifier<AsyncValue<List<VaultItem>>> {
     if (query != null) _searchQuery = query;
     state = const AsyncValue.loading();
     try {
+      if (!_hasRunLegacyRepair) {
+        _hasRunLegacyRepair = true;
+        try {
+          await _repo.repairLegacyDecryptedItems();
+        } catch (_) {}
+      }
       final items = await _repo.getVaultItems(
         filter: _filter,
         query: _searchQuery,

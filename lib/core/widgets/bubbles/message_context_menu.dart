@@ -10,6 +10,7 @@ import '../../constants/shadows.dart';
 import '../../constants/typography.dart';
 import '../../services/haptic_service.dart';
 import '../mekaar_snackbar.dart';
+import 'bubble_media_helper.dart';
 
 /// Long-Press Context Menu untuk aksi pesan (balas, edit, unduh, hapus, vault, dll.)
 class MessageContextMenu extends StatelessWidget {
@@ -55,9 +56,13 @@ class MessageContextMenu extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         boxShadow: MekaarShadows.floating,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      child: Material(
+        type: MaterialType.transparency,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           // Emoji Reactions Row
           if (onReact != null) ...[
             Padding(
@@ -133,13 +138,7 @@ class MessageContextMenu extends StatelessWidget {
                 MekaarSnackbar.error(context, 'Gagal mengunduh berkas');
               },
             ),
-          if (onSaveToVault != null &&
-              !message.isDeleted &&
-              (message.type == MessageType.image ||
-                  message.type == MessageType.video ||
-                  message.type == MessageType.voice ||
-                  message.type == MessageType.file ||
-                  (message.mediaUrl != null && message.mediaUrl!.isNotEmpty)))
+          if (onSaveToVault != null && isMessageEligibleForVault(message))
             _menuItem(
               context,
               icon: SolarIconsOutline.safeSquare,
@@ -203,6 +202,7 @@ class MessageContextMenu extends StatelessWidget {
             ),
           const SizedBox(height: 8),
         ],
+        ),
       ),
     );
   }

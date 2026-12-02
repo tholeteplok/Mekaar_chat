@@ -8,6 +8,7 @@ import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/themes.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/widgets/bubbles/bubble_media_helper.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/mekaar_glass_blur_container.dart';
 import '../../../data/models/chat_theme_model.dart';
@@ -249,13 +250,7 @@ class ChatAppBar extends ConsumerWidget {
           .where(
             (m) =>
                 selectedMessageIds.contains(m.id) &&
-                !m.isDeleted &&
-                !m.isSilentDeleted &&
-                (m.type == MessageType.image ||
-                    m.type == MessageType.video ||
-                    m.type == MessageType.voice ||
-                    m.type == MessageType.file ||
-                    (m.mediaUrl != null && m.mediaUrl!.isNotEmpty)),
+                isMessageEligibleForVault(m),
           )
           .toList();
       final canSaveToVault =
