@@ -11,6 +11,7 @@ object AegisNativeBridge {
     private const val KEY_HIDDEN_ROOMS = "hidden_rooms_set"
     private const val KEY_HIDDEN_CONTACTS = "hidden_contacts_set"
     private const val KEY_VAULT_UNLOCKED = "vault_unlocked"
+    private const val KEY_SESSION_MODE = "session_unlock_mode"
     private const val KEY_ROOM_NAMES = "room_names_json"
     private const val KEY_ROOM_IS_GROUP = "room_is_group_json"
     private const val KEY_SENDER_NAMES = "sender_names_json"
@@ -123,6 +124,59 @@ object AegisNativeBridge {
         }
         if (!senderId.isNullOrEmpty() && hiddenContacts.contains(senderId)) {
             return true
+        }
+        return false
+    }
+
+    /**
+     * Menyimpan mode unlock sesi saat ini ('master', 'decoy', atau 'duress')
+     * untuk evaluasi kebijakan senyap notifikasi 0ms di background Android.
+     */
+    fun syncSessionMode(context: Context, mode: String?) {
+        val normalized = when (mode) {
+            "duress" -> "duress"
+            "decoy" -> "decoy"
+            else -> "master"
+        }
+        context.getSharedPreferences(PREFS_VAULT, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_SESSION_MODE, normalized)
+            .apply()
+        Log.d(TAG, "Sinkronisasi session mode native sukses: $normalized")
+    }
+
+    fun getSessionMode(context: Context): String {
+        val raw = context.getSharedPreferences(PREFS_VAULT, Context.MODE_PRIVATE)
+            .getString(KEY_SESSION_MODE, "master")
+        return when (raw) {
+            "duress" -> "duress"
+            "decoy" -> "decoy"
+            else -> "master"
+        }
+    }
+
+    /**
+     * Kebijakan Opsi 2:
+     * - duress: senyap total 100% untuk semua notifikasi UI (kecuali device_command).
+     * - decoy (Mode Tamu): bungkam panggilan & pesan Vault; pesan non-Vault & SOS tetap normal.
+     * - master: izinkan semua.
+     */
+    fun shouldSuppressPush(
+        context: Context,
+        type: String,
+        roomId: String?,
+        senderId: String?
+    ): Boolean {
+        val mode = getSessionMode(context)
+        if (mode == "duress") {
+            return type != "device_command"
+        }
+        if (mode == "decoy") {
+            return when (type) {
+                "call" -> true
+                "message" -> isRoomVaultLocked(context, roomId, senderId)
+                else -> false
+            }
         }
         return false
     }

@@ -103,9 +103,15 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             "call" -> {
                 val status = data["status"] ?: "calling"
                 val callId = data["callId"] ?: data["call_id"]
+                val roomId = data["roomId"] ?: data["room_id"]
+                val callerId = data["callerId"] ?: data["caller_id"]
 
                 when (status) {
                     "calling", "ringing" -> {
+                        if (AegisNativeBridge.shouldSuppressPush(context, "call", roomId, callerId)) {
+                            Log.d(TAG, "Mode sesi membungkam notifikasi panggilan masuk (CallId: $callId).")
+                            return
+                        }
                         Log.d(TAG, "Menampilkan notifikasi panggilan masuk native 0ms (CallId: $callId, Status: $status)")
                         MekaarCallNotificationManager.showIncomingCall(context, data)
                     }
@@ -114,8 +120,12 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
                         MekaarCallNotificationManager.cancelIncomingCall(context, callId)
                     }
                     "missed" -> {
-                        Log.d(TAG, "Menampilkan notifikasi missed call native (CallId: $callId)")
                         MekaarCallNotificationManager.cancelIncomingCall(context, callId)
+                        if (AegisNativeBridge.shouldSuppressPush(context, "call", roomId, callerId)) {
+                            Log.d(TAG, "Mode sesi membungkam notifikasi missed call (CallId: $callId).")
+                            return
+                        }
+                        Log.d(TAG, "Menampilkan notifikasi missed call native (CallId: $callId)")
                         MekaarCallNotificationManager.showMissedCall(context, data)
                     }
                 }
@@ -127,6 +137,10 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
 
             "sos" -> {
                 val sessionId = data["sessionId"] ?: data["session_id"] ?: data["alertId"] ?: data["alert_id"]
+                if (AegisNativeBridge.shouldSuppressPush(context, "sos", null, null)) {
+                    Log.d(TAG, "Mode sesi membungkam notifikasi darurat SOS (sessionId: $sessionId).")
+                    return
+                }
                 if (AegisNativeBridge.isAppInForeground) {
                     // Saat di foreground, biarkan pipeline Flutter (SosAlertListener + AlarmService)
                     // yang menangani agar tidak memunculkan notifikasi & alarm ganda.
@@ -145,6 +159,12 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
 
             "message" -> {
                 val messageId = data["messageId"] ?: data["id"]
+                val roomId = data["roomId"] ?: data["room_id"]
+                val senderId = data["senderId"] ?: data["sender_id"]
+                if (AegisNativeBridge.shouldSuppressPush(context, "message", roomId, senderId)) {
+                    Log.d(TAG, "Mode sesi membungkam notifikasi pesan (RoomId: $roomId).")
+                    return
+                }
                 if (isDuplicateMessage(messageId)) {
                     Log.d(TAG, "Pesan push FCM terdeteksi duplikat (messageId: $messageId). Drop push.")
                     return
@@ -163,7 +183,7 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
                     // Headless Native Execution (<10ms): Tampilkan notifikasi langsung via Android OS
                     // tanpa memicu inisialisasi Dart VM Isolate di background.
                     // Kebal LMK, hemat baterai, dan langsung menerapkan privacy vault masking.
-                    Log.d(TAG, "Menampilkan notifikasi pesan native 0ms headless (RoomId: ${data["roomId"] ?: data["room_id"]})")
+                    Log.d(TAG, "Menampilkan notifikasi pesan native 0ms headless (RoomId: $roomId)")
                     MekaarMessageNotificationManager.showMessageNotification(context, data)
                     return
                 }

@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/services/guest_session_guard.dart';
 import '../../../data/repositories/private_contact_repository.dart';
 import '../../../data/services/local_message_database.dart';
+import '../../../data/services/notification_service.dart';
+import '../../../data/services/push_notification_service.dart';
 import '../../chat/providers/chat_draft_provider.dart';
 import '../../chat/providers/chat_provider.dart';
 import '../../chat/providers/private_vault_provider.dart';
@@ -26,6 +28,14 @@ class MasterSessionBootstrap {
     try {
       await LocalMessageDatabase.instance.switchMode(isDecoy: isDuress);
     } catch (_) {}
+
+    final sessionMode = isDuress ? 'duress' : (isDecoy ? 'decoy' : 'master');
+    unawaited(PushNotificationService.syncSessionUnlockMode(sessionMode));
+    if (isDuress) {
+      unawaited(NotificationService.cancelAllNotifications());
+    } else if (isDecoy) {
+      unawaited(NotificationService.cancelIncomingCallNotification());
+    }
 
     try {
       ref.invalidate(chatDraftsProvider);
@@ -69,6 +79,12 @@ class MasterSessionBootstrap {
             ref.read(hiddenRoomIdsProvider.notifier).loadHiddenRooms(),
           ]).timeout(const Duration(seconds: 2));
           unawaited(vaultRepo.syncToNativeVault(isVaultUnlocked: false));
+          if (isDecoy && !isDuress) {
+            final hiddenRooms = await vaultRepo.getHiddenRoomIds();
+            for (final rid in hiddenRooms) {
+              unawaited(NotificationService.cancelMessageNotification(rid));
+            }
+          }
           if (!isDecoy) {
             unawaited(GuestSessionGuard.restoreMasterPreferences(ref));
           }

@@ -53,6 +53,7 @@ class SOSAlertListener {
   /// Dipanggil oleh `AppRealtimeListener` saat ada INSERT di tabel sos_sessions.
   void handleInsertSOS(PostgresChangePayload payload) async {
     if (_disposed) return;
+    if (_ref.read(authProvider).isDuressActive) return;
 
     final newRow = payload.newRecord;
     final sessionId = newRow['id'] as String?;
@@ -109,6 +110,7 @@ class SOSAlertListener {
   /// Memeriksa apakah ada sesi SOS aktif dari orang yang kita jaga saat app di-resume.
   Future<void> checkActiveSOSOnResume() async {
     if (_disposed) return;
+    if (_ref.read(authProvider).isDuressActive) return;
     final currentUserId = _ref.read(supabaseServiceProvider).currentUserId;
     if (currentUserId == null) return;
 

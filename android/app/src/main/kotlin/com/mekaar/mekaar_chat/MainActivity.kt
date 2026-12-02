@@ -139,6 +139,16 @@ class MainActivity : FlutterActivity() {
                         MekaarMessageNotificationManager.cancelAllMessageNotifications(this@MainActivity)
                         result.success(true)
                     }
+                    "syncSessionMode" -> {
+                        val mode = call.argument<String>("mode")
+                        AegisNativeBridge.syncSessionMode(this@MainActivity, mode)
+                        result.success(true)
+                    }
+                    "cancelAllNotifications" -> {
+                        MekaarCallNotificationManager.cancelIncomingCall(this@MainActivity, null)
+                        androidx.core.app.NotificationManagerCompat.from(this@MainActivity).cancelAll()
+                        result.success(true)
+                    }
                     "openNotificationSettings" -> {
                         val channelId = call.argument<String>("channelId") ?: MekaarMessageNotificationManager.MESSAGE_CHANNEL_ID
                         try {

@@ -36,6 +36,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     final data = message.data;
     final type = data['type'] as String? ?? 'message';
     final roomId = data['roomId'] as String? ?? data['room_id'] as String?;
+    final sessionMode = await PushNotificationService.getSessionUnlockMode();
 
     if (defaultTargetPlatform == TargetPlatform.android && type == 'call') {
       // Panggilan masuk sudah ditangani 0ms secara native oleh MekaarFirebaseMessagingReceiver di Android.
@@ -53,7 +54,14 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
       if (isCallCancelled) {
         await NotificationService.cancelIncomingCallNotification(callId: callId);
-        if (callStatus == 'missed' && callId != null && callId.isNotEmpty) {
+        if (callStatus == 'missed' &&
+            callId != null &&
+            callId.isNotEmpty &&
+            !PushNotificationService.shouldSuppressNotificationForSessionMode(
+              sessionMode: sessionMode,
+              type: 'call',
+              isVaultRestricted: false,
+            )) {
           final dedupKey = 'missed_$callId';
           if (!await NotificationDedupService.isDuplicateAsync(dedupKey)) {
             NotificationDedupService.markNotified(dedupKey);
@@ -80,6 +88,14 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
             );
           }
         }
+        return;
+      }
+
+      if (PushNotificationService.shouldSuppressNotificationForSessionMode(
+        sessionMode: sessionMode,
+        type: 'call',
+        isVaultRestricted: false,
+      )) {
         return;
       }
 
@@ -119,6 +135,13 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         ),
       );
     } else if (type == 'sos') {
+      if (PushNotificationService.shouldSuppressNotificationForSessionMode(
+        sessionMode: sessionMode,
+        type: 'sos',
+        isVaultRestricted: false,
+      )) {
+        return;
+      }
       // Pada Android, MekaarSosNotificationManager sudah menangani push SOS secara
       // headless 0ms di background; jangan munculkan notifikasi kedua dari Dart.
       if (!kIsWeb && Platform.isAndroid) {
@@ -172,6 +195,13 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         roomId: roomId,
         actorId: senderId,
       );
+      if (PushNotificationService.shouldSuppressNotificationForSessionMode(
+        sessionMode: sessionMode,
+        type: 'message',
+        isVaultRestricted: isVaultRoom,
+      )) {
+        return;
+      }
       final resolved =
           await PushNotificationService.resolveLocalMessageDisplay(
             roomId: roomId,
@@ -280,6 +310,7 @@ class PushNotificationService {
         final data = message.data;
         final type = data['type'] as String? ?? 'message';
         final roomId = data['roomId'] as String? ?? data['room_id'] as String?;
+        final sessionMode = await getSessionUnlockMode();
 
         if (type == 'call') {
           final callStatus = data['status'] as String? ?? 'calling';
@@ -293,7 +324,14 @@ class PushNotificationService {
             await NotificationService.cancelIncomingCallNotification(
               callId: callId,
             );
-            if (callStatus == 'missed' && callId != null && callId.isNotEmpty) {
+            if (callStatus == 'missed' &&
+                callId != null &&
+                callId.isNotEmpty &&
+                !shouldSuppressNotificationForSessionMode(
+                  sessionMode: sessionMode,
+                  type: 'call',
+                  isVaultRestricted: false,
+                )) {
               final dedupKey = 'missed_$callId';
               if (!await NotificationDedupService.isDuplicateAsync(dedupKey)) {
                 NotificationDedupService.markNotified(dedupKey);
@@ -317,6 +355,14 @@ class PushNotificationService {
                 );
               }
             }
+            return;
+          }
+
+          if (shouldSuppressNotificationForSessionMode(
+            sessionMode: sessionMode,
+            type: 'call',
+            isVaultRestricted: false,
+          )) {
             return;
           }
 
@@ -358,6 +404,13 @@ class PushNotificationService {
             ),
           );
         } else if (type == 'sos') {
+          if (shouldSuppressNotificationForSessionMode(
+            sessionMode: sessionMode,
+            type: 'sos',
+            isVaultRestricted: false,
+          )) {
+            return;
+          }
           final title = data['title'] as String? ?? 'DARURAT SOS';
           final body = data['body'] as String? ?? 'Butuh bantuan segera!';
           // Dedup: cek apakah SOS sudah dinotifikasi dari jalur Realtime
@@ -538,9 +591,69 @@ class PushNotificationService {
     onNotificationClick(route);
   }
 
+  static const String sessionUnlockModeKey = 'mekaar_session_unlock_mode_v1';
   static const String _prefRoomNames = 'mekaar_notif_room_names_v1';
   static const String _prefRoomIsGroup = 'mekaar_notif_room_is_group_v1';
   static const String _prefSenderNames = 'mekaar_notif_sender_names_v1';
+
+  static String normalizeSessionUnlockMode(String? mode) {
+    if (mode == 'duress') return 'duress';
+    if (mode == 'decoy') return 'decoy';
+    return 'master';
+  }
+
+  /// Menyinkronkan mode unlock sesi ('master', 'decoy', atau 'duress')
+  /// ke SharedPreferences Dart dan layer native Android (`AegisNativeBridge`).
+  static Future<void> syncSessionUnlockMode(String mode) async {
+    final normalized = normalizeSessionUnlockMode(mode);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(sessionUnlockModeKey, normalized);
+    } catch (_) {}
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _callIntentChannel.invokeMethod('syncSessionMode', {
+          'mode': normalized,
+        });
+      } catch (e) {
+        if (e is! MissingPluginException &&
+            !e.toString().contains('MissingPluginException')) {
+          _logger.w('Gagal menyinkronkan session mode ke native: $e');
+        }
+      }
+    }
+  }
+
+  static Future<String> getSessionUnlockMode() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return normalizeSessionUnlockMode(prefs.getString(sessionUnlockModeKey));
+    } catch (_) {
+      return 'master';
+    }
+  }
+
+  /// Kebijakan Opsi 2:
+  /// - `duress`: senyap total 100% untuk semua notifikasi (kecuali `device_command`).
+  /// - `decoy`: membungkam semua panggilan (`call`) dan pesan ruang/kontak Vault.
+  /// - `master`: seluruh notifikasi berjalan normal.
+  static bool shouldSuppressNotificationForSessionMode({
+    required String sessionMode,
+    required String type,
+    required bool isVaultRestricted,
+  }) {
+    final mode = normalizeSessionUnlockMode(sessionMode);
+    if (mode == 'duress') {
+      return type != 'device_command';
+    }
+    if (mode == 'decoy') {
+      if (type == 'call') return true;
+      if (type == 'message') return isVaultRestricted;
+      return false;
+    }
+    return false;
+  }
 
   static Future<bool> _isVaultRestricted({
     required String? roomId,

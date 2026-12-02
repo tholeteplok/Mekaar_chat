@@ -399,10 +399,14 @@ class MessageNotificationListener {
       otherUserId: senderId,
     );
 
-    // Di Mode Tamu / Duress: Zero-Knowledge Stealth
-    // Pesan dari obrolan/kontak brankas dibungkam total (zero in-app banner, zero sound, zero vibration)
-    final isDecoyActive = _ref.read(authProvider).isDecoyActive;
-    if (isDecoyActive && isCloaked) {
+    // Kebijakan Opsi 2 untuk Mode Duress vs Mode Tamu:
+    // - Mode Duress: senyap total 100% (pesan Vault & non-Vault dibungkam) agar tidak membongkar decoy kosong.
+    // - Mode Tamu (Decoy): bungkam pesan dari obrolan/kontak Vault, sementara chat non-Vault tetap normal.
+    final authState = _ref.read(authProvider);
+    if (authState.isDuressActive || LocalMessageDatabase.instance.isDecoy) {
+      return;
+    }
+    if (authState.isGuestActive && isCloaked) {
       return;
     }
 

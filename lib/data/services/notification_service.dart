@@ -515,6 +515,24 @@ class NotificationService {
     }
   }
 
+  /// Sapu bersih seluruh notifikasi aktif di tray OS (misal saat Mode Duress diaktifkan).
+  static Future<void> cancelAllNotifications() async {
+    await AlarmService.stopCallRingtone();
+    await AlarmService.stopSOSAlarm();
+    _activeMessageNotificationIds.clear();
+    _activeCallNotificationIds.clear();
+    _activeTripNotificationIds.clear();
+    try {
+      await _localNotificationsPlugin.cancelAll();
+    } catch (_) {}
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await const MethodChannel('com.mekaar.mekaar_chat/call_intent')
+            .invokeMethod('cancelAllNotifications');
+      } catch (_) {}
+    }
+  }
+
   static Future<bool> _ensureSupabaseInitializedInBackground() async {
     if (SupabaseService.isInitialized) return true;
     const supabaseUrl = String.fromEnvironment('SUPABASE_URL');

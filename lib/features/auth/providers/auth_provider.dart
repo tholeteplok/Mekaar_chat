@@ -7,6 +7,7 @@ import '../../../data/services/aegis_memory_guard_service.dart';
 import '../../../data/services/database_key_service.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/local_vault_database.dart';
+import '../../../data/services/push_notification_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import '../../../data/models/user_model.dart';
@@ -159,6 +160,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
             state = state.copyWith(user: data.session!.user);
           }
         case AuthChangeEvent.signedOut:
+          unawaited(PushNotificationService.syncSessionUnlockMode('master'));
           state = AuthState(isLoading: false);
         default:
           break;
@@ -203,6 +205,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
           : (unlockModeStr == 'decoy'
                 ? AuthUnlockMode.decoy
                 : AuthUnlockMode.master);
+      unawaited(
+        PushNotificationService.syncSessionUnlockMode(unlockModeStr ?? 'master'),
+      );
 
       final effectivePinSet =
           isPinSet || (cachedProfile != null && cachedProfile.pinHash.isNotEmpty);
@@ -529,6 +534,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
     unawaited(DatabaseKeyService.instance.clearPinlessMasterVaultUnlock());
     unawaited(DatabaseKeyService.instance.lockVault());
+    unawaited(PushNotificationService.syncSessionUnlockMode('master'));
     await _authRepository.signOut();
     state = AuthState(isLoading: false);
   }
@@ -539,6 +545,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
     unawaited(DatabaseKeyService.instance.clearPinlessMasterVaultUnlock());
     unawaited(DatabaseKeyService.instance.lockVault());
+    unawaited(PushNotificationService.syncSessionUnlockMode('master'));
     state = AuthState(isLoading: false);
   }
 
@@ -826,6 +833,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (isDuress) {
         await _authRepository.clearPinLockout();
         await _authRepository.saveUnlockMode('duress');
+        unawaited(PushNotificationService.syncSessionUnlockMode('duress'));
         // Hancurkan seluruh kunci privat & vault di RAM seketika (Duress Defense)
         unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
         state = state.copyWith(
@@ -844,6 +852,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (isDecoy) {
         await _authRepository.clearPinLockout();
         await _authRepository.saveUnlockMode('decoy');
+        unawaited(PushNotificationService.syncSessionUnlockMode('decoy'));
         state = state.copyWith(
           pinAttempts: 0,
           pinLockedUntil: null,
@@ -860,6 +869,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     if (isValid) {
       await _authRepository.clearPinLockout();
       await _authRepository.saveUnlockMode('master');
+      unawaited(PushNotificationService.syncSessionUnlockMode('master'));
       // Coba restore E2EE dengan PIN yang valid HANYA jika memang membutuhkan restore
       final e2ee = E2eeService.instance;
       bool e2eeRestored = false;
