@@ -351,6 +351,16 @@ Deno.serve(async (req: Request) => {
         senderProfile?.username ||
         "Seseorang";
 
+      // Ambil metadata room untuk identitas grup (N-08)
+      const { data: roomInfo } = await supabaseClient
+        .from("rooms")
+        .select("type, name")
+        .eq("id", msg.room_id)
+        .maybeSingle();
+
+      const isGroup = roomInfo?.type === "group";
+      const rawGroupName = isGroup ? (roomInfo?.name || "Grup MEKAAR") : "";
+
       // Kirim push ke setiap penerima
       const messaging = getMessaging(getFirebaseApp());
       const results = [];
@@ -383,8 +393,12 @@ Deno.serve(async (req: Request) => {
           .maybeSingle();
 
         const isVaultedForRecipient = !!vaultMsgContact;
+        const effectiveIsGroup = isGroup && !isVaultedForRecipient;
+        const effectiveGroupName = effectiveIsGroup ? rawGroupName : "";
         const effectiveSenderName = isVaultedForRecipient ? "MEKAAR" : senderName;
-        const effectiveTitle = isVaultedForRecipient ? "MEKAAR" : senderName;
+        const effectiveTitle = isVaultedForRecipient
+          ? "MEKAAR"
+          : (effectiveIsGroup ? effectiveGroupName : senderName);
 
         // MEKAAR Zero-Trust & Rich Notification:
         // Pesan dikirim sebagai DATA-ONLY push ke FCM (tanpa blok display 'notification').
@@ -408,7 +422,7 @@ Deno.serve(async (req: Request) => {
             : (msg.content?.slice(0, 100) || "Pesan baru masuk");
         const effectiveBody = isVaultedForRecipient
           ? "Pesan baru masuk"
-          : bodySnippet;
+          : (effectiveIsGroup ? `${senderName}: ${bodySnippet}` : bodySnippet);
 
         for (const dt of deviceTokens) {
           results.push(
@@ -427,6 +441,8 @@ Deno.serve(async (req: Request) => {
                 msgType: msg.msg_type || "text",
                 isEncrypted: msg.is_encrypted ? "true" : "false",
                 isVaultMasked: isVaultedForRecipient ? "true" : "false",
+                isGroup: effectiveIsGroup ? "true" : "false",
+                groupName: effectiveGroupName,
               },
               android: {
                 priority: "high",
@@ -559,7 +575,7 @@ Deno.serve(async (req: Request) => {
             android: {
               priority: "high",
               notification: {
-                channelId: "mekaar_call_channel",
+                channelId: "mekaar_calls_channel_v2",
                 sound: "default",
                 priority: "max",
                 tag: `call_${call.id}`,

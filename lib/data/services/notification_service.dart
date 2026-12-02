@@ -145,6 +145,11 @@ class NotificationService {
   static const String actionCallDecline = 'call_decline';
   static const String messageChannelId = 'mekaar_message_channel_v3';
   static const String groupMessageChannelId = 'mekaar_group_message_channel_v1';
+  static const String incomingCallChannelId = 'mekaar_calls_channel_v2';
+  static const String missedCallChannelId = 'mekaar_missed_calls_channel_v2';
+  static const String sosChannelId = 'mekaar_sos_channel_v2';
+  static const String legacyCallChannelId = 'mekaar_call_channel';
+  static const String legacySosChannelId = 'mekaar_sos_channel';
   static const String legacyMessageChannelId = 'mekaar_message_channel_v2';
   static const String legacyOldMessageChannelId = 'mekaar_message_channel';
   static const String _pendingBgActionsKey =
@@ -154,6 +159,7 @@ class NotificationService {
       FlutterLocalNotificationsPlugin();
   static final Set<int> _activeMessageNotificationIds = <int>{};
   static final Set<int> _activeTripNotificationIds = <int>{};
+  static final Set<int> _activeCallNotificationIds = <int>{};
 
   @visibleForTesting
   static Future<void> Function(int id)? debugCancelHook;
@@ -204,6 +210,46 @@ class NotificationService {
   /// Prefix payload untuk membedakan notifikasi trip dari notifikasi chat biasa.
   static const String _tripPayloadPrefix = 'trip:';
 
+  /// Kategori aksi iOS (DarwinNotificationCategory) agar tombol tray
+  /// 'Sudah Sampai'/'Tunda 15 Menit' & 'Jawab'/'Tolak' tampil di iOS (N-15).
+  @visibleForTesting
+  static List<DarwinNotificationCategory> buildIosNotificationCategories() {
+    return <DarwinNotificationCategory>[
+      DarwinNotificationCategory(
+        'trip_confirmation',
+        actions: <DarwinNotificationAction>[
+          DarwinNotificationAction.plain(
+            'trip_confirm_arrived',
+            'Sudah Sampai',
+          ),
+          DarwinNotificationAction.plain(
+            'trip_snooze_15',
+            'Tunda 15 Menit',
+          ),
+        ],
+      ),
+      DarwinNotificationCategory(
+        'incoming_call',
+        actions: <DarwinNotificationAction>[
+          DarwinNotificationAction.plain(
+            actionCallAccept,
+            'Jawab',
+            options: <DarwinNotificationActionOption>{
+              DarwinNotificationActionOption.foreground,
+            },
+          ),
+          DarwinNotificationAction.plain(
+            actionCallDecline,
+            'Tolak',
+            options: <DarwinNotificationActionOption>{
+              DarwinNotificationActionOption.destructive,
+            },
+          ),
+        ],
+      ),
+    ];
+  }
+
   static Future<void> initialize({
     Function(NotificationRoute route)? onNotificationTap,
     Function(String tripId)? onTripNotificationTap,
@@ -219,12 +265,13 @@ class NotificationService {
       const androidSettings = AndroidInitializationSettings(
         '@mipmap/ic_launcher',
       );
-      const iosSettings = DarwinInitializationSettings(
+      final iosSettings = DarwinInitializationSettings(
         requestAlertPermission: true,
         requestBadgePermission: true,
         requestSoundPermission: true,
+        notificationCategories: buildIosNotificationCategories(),
       );
-      const initSettings = InitializationSettings(
+      final initSettings = InitializationSettings(
         android: androidSettings,
         iOS: iosSettings,
       );
@@ -262,68 +309,21 @@ class NotificationService {
     if (androidImpl == null) return;
 
     try {
-      // 1. Channel Panggilan Masuk (Max Importance, bergetar berulang)
-      await androidImpl.createNotificationChannel(
-        AndroidNotificationChannel(
-          'mekaar_call_channel',
-          'Panggilan MEKAAR',
-          description: 'Saluran panggilan suara dan video masuk',
-          importance: Importance.max,
-          playSound: true,
-          enableVibration: true,
-          vibrationPattern: Int64List.fromList([0, 1000, 1000, 1000, 1000]),
-        ),
-      );
-
-      // Hapus channel pesan legacy agar cache low/default importance dari OS direset
-      try {
-        await androidImpl.deleteNotificationChannel(
-          channelId: legacyOldMessageChannelId,
-        );
-      } catch (_) {}
-      try {
-        await androidImpl.deleteNotificationChannel(
-          channelId: legacyMessageChannelId,
-        );
-      } catch (_) {}
-
-      // 2. Channel Pesan Masuk v3 (High Importance, suara & getar default)
-      await androidImpl.createNotificationChannel(
-        const AndroidNotificationChannel(
-          messageChannelId,
-          'Pesan MEKAAR',
-          description: 'Saluran notifikasi pesan masuk pribadi',
-          importance: Importance.high,
-          playSound: true,
-          enableVibration: true,
-        ),
-      );
-
-      // 2b. Channel Pesan Grup v1 (High Importance, terpisah untuk kustomisasi grup)
-      await androidImpl.createNotificationChannel(
-        const AndroidNotificationChannel(
-          groupMessageChannelId,
-          'Pesan Grup MEKAAR',
-          description: 'Saluran notifikasi obrolan grup',
-          importance: Importance.high,
-          playSound: true,
-          enableVibration: true,
-        ),
-      );
-
-      // 3. Channel Darurat SOS (Max Importance)
-      await androidImpl.createNotificationChannel(
-        const AndroidNotificationChannel(
-          'mekaar_sos_channel',
-          'Darurat & SOS MEKAAR',
-          description: 'Saluran peringatan darurat dan SOS',
-          importance: Importance.max,
-          playSound: true,
-          enableVibration: true,
-        ),
-      );
+      // Hapus channel legacy agar cache penting / entri ganda di setelan sistem dibersihkan (N-13 / N-14).
+      // Kepemilikan konfigurasi channel utama (pesan, grup, panggilan, missed call, SOS) dipegang
+      // penuh secara tunggal oleh layer Kotlin di MainActivity & masing-masing manager.
+      for (final legacyId in const [
+        legacyOldMessageChannelId,
+        legacyMessageChannelId,
+        legacyCallChannelId,
+        legacySosChannelId,
+      ]) {
+        try {
+          await androidImpl.deleteNotificationChannel(channelId: legacyId);
+        } catch (_) {}
+      }
     } catch (e) {
-      _logger.w('Gagal membuat notification channels Android: $e');
+      _logger.w('Gagal membersihkan notification channels legacy Android: $e');
     }
   }
 
@@ -501,6 +501,7 @@ class NotificationService {
       if (id == sosNotificationId ||
           id == maskedVictimNotificationId ||
           id == incomingCallNotificationId ||
+          _activeCallNotificationIds.contains(id) ||
           _activeTripNotificationIds.contains(id)) {
         continue;
       }
@@ -901,21 +902,15 @@ class NotificationService {
 
     await HapticService.trigger(MekaarHapticIntent.warning);
 
-    final effectiveKey = (callId != null && callId.isNotEmpty)
-        ? 'missed_call_$callId'
-        : (roomId != null && roomId.isNotEmpty)
-        ? 'missed_room_$roomId'
-        : 'missed_call';
-    final rawId = effectiveKey.hashCode.abs().remainder(1 << 31);
-    final notificationId = rawId == 0 ? 1 : rawId;
+    final notificationId = getMissedCallNotificationId(callId);
 
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        messageChannelId,
-        'Pesan MEKAAR',
-        channelDescription: 'Saluran notifikasi pesan dan panggilan masuk',
-        importance: Importance.high,
-        priority: Priority.high,
+        missedCallChannelId,
+        'Panggilan Tak Terjawab',
+        channelDescription: 'Notifikasi saat ada panggilan MEKAAR yang tidak terjawab',
+        importance: Importance.defaultImportance,
+        priority: Priority.defaultPriority,
         playSound: true,
         enableVibration: true,
         category: AndroidNotificationCategory.missedCall,
@@ -1003,6 +998,79 @@ class NotificationService {
     return _safeCancelNotification(tripNotifId);
   }
 
+  /// ID deterministik panggilan masuk (selaras dengan Kotlin: 400000..449999) (N-16).
+  static int getIncomingCallNotificationId(String? callId) {
+    if (callId != null && callId.isNotEmpty) {
+      return 400000 + (_javaHashCode('call_$callId').abs() % 50000);
+    }
+    return incomingCallNotificationId;
+  }
+
+  /// ID deterministik panggilan tak terjawab (selaras dengan Kotlin: 500000..549999) (N-16).
+  static int getMissedCallNotificationId(String? callId) {
+    if (callId != null && callId.isNotEmpty) {
+      return 500000 + (_javaHashCode('missed_$callId').abs() % 50000);
+    }
+    return 500000;
+  }
+
+  /// Membaca & menyinkronkan flag penolakan panggilan native (`declined_call_<callId>`)
+  /// yang ditulis [MekaarCallActionReceiver] saat aplikasi tidak aktif (N-05).
+  static Future<int> consumeAndSyncNativeDeclinedCalls({
+    Future<List<String>> Function()? fetchDeclinedIds,
+    Future<void> Function(String callId)? declineExecutor,
+  }) async {
+    try {
+      final List<String> declinedIds;
+      if (fetchDeclinedIds != null) {
+        declinedIds = await fetchDeclinedIds();
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final raw = await const MethodChannel(
+          'com.mekaar.mekaar_chat/call_intent',
+        ).invokeListMethod<String>('consumePendingDeclinedCalls');
+        declinedIds = raw ?? const <String>[];
+      } else {
+        return 0;
+      }
+
+      if (declinedIds.isEmpty) return 0;
+
+      int syncedCount = 0;
+      for (final callId in declinedIds) {
+        if (callId.isEmpty) continue;
+        try {
+          if (declineExecutor != null) {
+            await declineExecutor(callId);
+          } else {
+            if (!SupabaseService.isInitialized) {
+              throw StateError('Supabase belum siap');
+            }
+            await SupabaseService().client
+                .from('calls')
+                .update({
+                  'status': 'declined',
+                  'ended_at': DateTime.now().toUtc().toIso8601String(),
+                  'updated_at': DateTime.now().toUtc().toIso8601String(),
+                })
+                .eq('id', callId);
+          }
+          syncedCount++;
+        } catch (e) {
+          _logger.w('Gagal sinkronisasi tolak panggilan native ($callId): $e');
+          await _enqueuePendingBackgroundAction({
+            'kind': 'call_decline',
+            'callId': callId,
+            'ts': DateTime.now().toUtc().toIso8601String(),
+          });
+        }
+      }
+      return syncedCount;
+    } catch (e) {
+      _logger.w('Gagal membaca antrean tolak panggilan native: $e');
+      return 0;
+    }
+  }
+
   static Future<void> showIncomingCallNotification({
     required String callerName,
     required String callType,
@@ -1013,11 +1081,14 @@ class NotificationService {
     NotificationRoute? route,
   }) async {
     await AlarmService.startCallRingtone();
+    final notificationId = getIncomingCallNotificationId(callId);
+    _activeCallNotificationIds.add(notificationId);
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
-        'mekaar_call_channel',
-        'Panggilan MEKAAR',
-        channelDescription: 'Saluran panggilan suara dan video masuk',
+        incomingCallChannelId,
+        'Panggilan Masuk MEKAAR',
+        channelDescription:
+            'Notifikasi dan dering prioritas tinggi untuk panggilan suara dan video MEKAAR',
         importance: Importance.max,
         priority: Priority.high,
         category: AndroidNotificationCategory.call,
@@ -1050,7 +1121,7 @@ class NotificationService {
       ),
     );
     await _safeShowNotification(
-      id: incomingCallNotificationId,
+      id: notificationId,
       title: callType == 'video' ? 'Panggilan video masuk' : 'Panggilan masuk',
       body: callerName,
       notificationDetails: details,
@@ -1070,9 +1141,27 @@ class NotificationService {
     );
   }
 
-  static Future<void> cancelIncomingCallNotification() async {
+  static Future<void> cancelIncomingCallNotification({String? callId}) async {
     await AlarmService.stopCallRingtone();
-    await _safeCancelNotification(incomingCallNotificationId);
+    final resolvedId = getIncomingCallNotificationId(callId);
+    _activeCallNotificationIds.remove(resolvedId);
+    await _safeCancelNotification(resolvedId);
+    if (resolvedId != incomingCallNotificationId) {
+      await _safeCancelNotification(incomingCallNotificationId);
+    }
+    if (callId == null || callId.isEmpty) {
+      final tracked = _activeCallNotificationIds.toList();
+      _activeCallNotificationIds.clear();
+      for (final id in tracked) {
+        await _safeCancelNotification(id);
+      }
+    }
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await const MethodChannel('com.mekaar.mekaar_chat/call_intent')
+            .invokeMethod('cancelCallNotification', {'callId': callId});
+      } catch (_) {}
+    }
   }
 
   static Future<void> showLocalSOSNotification({
@@ -1094,12 +1183,13 @@ class NotificationService {
     await AlarmService.playSOSAlarm();
 
     const androidDetails = AndroidNotificationDetails(
-      'mekaar_sos_channel',
-      'Darurat SOS MEKAAR',
-      channelDescription: 'Saluran prioritas tinggi untuk alarm SOS darurat',
+      sosChannelId,
+      'Sinyal Darurat SOS MEKAAR',
+      channelDescription: 'Peringatan darurat instan dan alarm bahaya SOS MEKAAR',
       importance: Importance.max,
       priority: Priority.high,
       playSound: false,
+      silent: true,
     );
     const iosDetails = DarwinNotificationDetails(presentSound: false);
     const details = NotificationDetails(

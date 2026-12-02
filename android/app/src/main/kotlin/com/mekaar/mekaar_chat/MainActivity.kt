@@ -3,6 +3,7 @@ package com.mekaar.mekaar_chat
 import android.app.Activity
 import android.app.DownloadManager
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.RingtoneManager
@@ -41,6 +42,10 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        // Pemilik tunggal pembuatan channel notifikasi Android (N-14)
+        MekaarMessageNotificationManager.createChannel(this)
+        MekaarCallNotificationManager.createChannels(this)
+        MekaarSosNotificationManager.createChannel(this)
         EventChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CAPTURE_CHANNEL
@@ -77,6 +82,26 @@ class MainActivity : FlutterActivity() {
                         val callId = call.argument<String>("callId")
                         MekaarCallNotificationManager.cancelIncomingCall(this@MainActivity, callId)
                         result.success(true)
+                    }
+                    "consumePendingDeclinedCalls" -> {
+                        val declinedIds = mutableListOf<String>()
+                        try {
+                            val prefs = getSharedPreferences(MekaarCallActionReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                            val prefix = "declined_call_"
+                            val matchedKeys = prefs.all.keys.filter { it.startsWith(prefix) }
+                            if (matchedKeys.isNotEmpty()) {
+                                val editor = prefs.edit()
+                                for (k in matchedKeys) {
+                                    val cid = k.removePrefix(prefix)
+                                    if (cid.isNotEmpty()) {
+                                        declinedIds.add(cid)
+                                    }
+                                    editor.remove(k)
+                                }
+                                editor.apply()
+                            }
+                        } catch (_: Exception) {}
+                        result.success(declinedIds)
                     }
                     "setPushDecryptionKey" -> {
                         val keyBase64 = call.argument<String>("keyBase64")

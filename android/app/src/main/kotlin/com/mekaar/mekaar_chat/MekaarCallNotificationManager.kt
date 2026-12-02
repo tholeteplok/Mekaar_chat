@@ -16,13 +16,19 @@ object MekaarCallNotificationManager {
     private const val TAG = "MekaarCallNotif"
     const val CALL_CHANNEL_ID = "mekaar_calls_channel_v2"
     const val MISSED_CALL_CHANNEL_ID = "mekaar_missed_calls_channel_v2"
-    private const val CALL_NOTIFICATION_BASE_ID = 40001
-    private const val MISSED_CALL_BASE_ID = 50001
+    private const val CALL_NOTIFICATION_BASE_ID = 400000
+    private const val MISSED_CALL_BASE_ID = 500000
+    private const val LEGACY_DART_CALL_ID = 7001
 
     fun createChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+
+            // Hapus channel panggilan legacy agar setelan notifikasi sistem tunggal & konsisten (N-13)
+            try {
+                notificationManager.deleteNotificationChannel("mekaar_call_channel")
+            } catch (_: Exception) {}
 
             // 1. Channel Panggilan Masuk (High Priority, Ringtone, Vibration)
             val callChannel = NotificationChannel(
@@ -60,7 +66,7 @@ object MekaarCallNotificationManager {
 
     private fun getCallNotificationId(callId: String?): Int {
         return if (!callId.isNullOrEmpty()) {
-            CALL_NOTIFICATION_BASE_ID + (callId.hashCode() and 0x7FFF)
+            CALL_NOTIFICATION_BASE_ID + (Math.abs("call_$callId".hashCode()) % 50000)
         } else {
             CALL_NOTIFICATION_BASE_ID
         }
@@ -68,7 +74,7 @@ object MekaarCallNotificationManager {
 
     private fun getMissedCallNotificationId(callId: String?): Int {
         return if (!callId.isNullOrEmpty()) {
-            MISSED_CALL_BASE_ID + (callId.hashCode() and 0x7FFF)
+            MISSED_CALL_BASE_ID + (Math.abs("missed_$callId".hashCode()) % 50000)
         } else {
             MISSED_CALL_BASE_ID
         }
@@ -187,7 +193,31 @@ object MekaarCallNotificationManager {
     fun cancelIncomingCall(context: Context, callId: String?) {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.cancel(getCallNotificationId(callId))
+        val resolvedId = getCallNotificationId(callId)
+        notificationManager.cancel(resolvedId)
+        notificationManager.cancel(LEGACY_DART_CALL_ID)
+
+        if (!callId.isNullOrEmpty()) {
+            notificationManager.cancel("call_$callId", 0)
+            notificationManager.cancel("call_$callId", resolvedId)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                for (sbn in notificationManager.activeNotifications) {
+                    val isCallChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        sbn.notification?.channelId == CALL_CHANNEL_ID
+                    } else {
+                        sbn.notification?.category == NotificationCompat.CATEGORY_CALL
+                    }
+                    if (isCallChannel || sbn.id == LEGACY_DART_CALL_ID) {
+                        if (sbn.tag != null) {
+                            notificationManager.cancel(sbn.tag, sbn.id)
+                        } else {
+                            notificationManager.cancel(sbn.id)
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+        }
     }
 
     fun showMissedCall(context: Context, data: Map<String, String>) {

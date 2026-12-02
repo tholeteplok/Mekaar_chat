@@ -129,8 +129,8 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
                 val callId = data["callId"] ?: data["call_id"]
 
                 when (status) {
-                    "calling" -> {
-                        Log.d(TAG, "Menampilkan notifikasi panggilan masuk native 0ms (CallId: $callId)")
+                    "calling", "ringing" -> {
+                        Log.d(TAG, "Menampilkan notifikasi panggilan masuk native 0ms (CallId: $callId, Status: $status)")
                         MekaarCallNotificationManager.showIncomingCall(context, data)
                     }
                     "ended", "declined", "failed" -> {

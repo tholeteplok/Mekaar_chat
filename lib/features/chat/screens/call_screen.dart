@@ -545,10 +545,14 @@ class _CallScreenState extends ConsumerState<CallScreen>
                 }),
           );
         }
-        NotificationService.cancelIncomingCallNotification();
+        NotificationService.cancelIncomingCallNotification(
+          callId: _currentCallId ?? widget.callId,
+        );
         HapticService.trigger(MekaarHapticIntent.success);
       } else if (isDisconnected) {
-        NotificationService.cancelIncomingCallNotification();
+        NotificationService.cancelIncomingCallNotification(
+          callId: _currentCallId ?? widget.callId,
+        );
         HapticService.trigger(MekaarHapticIntent.warning);
       }
     };
@@ -709,7 +713,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
         }
       } catch (_) {}
     }
-    NotificationService.cancelIncomingCallNotification();
+    NotificationService.cancelIncomingCallNotification(
+      callId: _currentCallId ?? widget.callId,
+    );
     HapticService.trigger(MekaarHapticIntent.destructive);
     if (mounted) {
       setState(() {
@@ -792,7 +798,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
       ref.read(activeCallIdProvider.notifier).state = null;
     } catch (_) {}
 
-    NotificationService.cancelIncomingCallNotification();
+    NotificationService.cancelIncomingCallNotification(
+      callId: _currentCallId ?? widget.callId,
+    );
     final signaling = _signaling;
     if (signaling != null) {
       signaling.onLocalStream = null;

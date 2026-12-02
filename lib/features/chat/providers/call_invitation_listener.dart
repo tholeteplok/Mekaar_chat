@@ -73,7 +73,7 @@ class CallInvitationListener {
     if (isTerminal) {
       _shownCallScreenIds.remove(callId);
       // 1. Batalkan notifikasi panggilan masuk & hentikan dering seketika
-      await NotificationService.cancelIncomingCallNotification();
+      await NotificationService.cancelIncomingCallNotification(callId: callId);
 
       // 2. Jika status adalah 'missed' (dibatalkan oleh pemanggil atau timeout sebelum dijawab):
       // Gantikan dengan notifikasi Panggilan Tak Terjawab (hanya 1 notifikasi deterministik)
@@ -258,8 +258,8 @@ class CallInvitationListener {
     }
 
     // 2. Bunyikan ringtone & tampilkan notifikasi secara terpisah (disamarkan jika vault terkunci)
-    // Terapkan deduplikasi khusus notifikasi tray agar tidak berdering ganda
-    final notifyDedupKey = 'notify_call_$callId';
+    // Terapkan deduplikasi seragam `call_` lintas jalur agar tidak berdering ganda (N-09)
+    final notifyDedupKey = 'call_$callId';
     if (!NotificationDedupService.isDuplicate(notifyDedupKey)) {
       NotificationDedupService.markNotified(notifyDedupKey);
       final notificationCallerName = isVaultLocked ? 'MEKAAR' : callerName;
@@ -285,6 +285,9 @@ class CallInvitationListener {
     final currentUserId = _ref.read(supabaseServiceProvider).currentUserId;
     if (currentUserId == null) return;
 
+    // Sinkronkan penolakan panggilan yang sempat dilakukan dari notifikasi native (N-05)
+    await NotificationService.consumeAndSyncNativeDeclinedCalls();
+
     try {
       final callRepo = _ref.read(callRepositoryProvider);
 
@@ -292,8 +295,7 @@ class CallInvitationListener {
       final pendingCall = await callRepo.getPendingIncomingCall(currentUserId);
       if (pendingCall != null) {
         final callId = pendingCall['id'] as String?;
-        if (callId != null &&
-            !NotificationDedupService.isDuplicate('call_$callId')) {
+        if (callId != null && !_shownCallScreenIds.contains(callId)) {
           _log.i('[CALL_RESUME] Menemukan panggilan tertunda yang masih aktif: $callId');
           await processIncomingCallRecord(pendingCall);
           return;

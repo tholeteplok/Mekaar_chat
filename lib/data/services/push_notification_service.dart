@@ -52,7 +52,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           callStatus == 'declined';
 
       if (isCallCancelled) {
-        await NotificationService.cancelIncomingCallNotification();
+        await NotificationService.cancelIncomingCallNotification(callId: callId);
         if (callStatus == 'missed' && callId != null && callId.isNotEmpty) {
           final dedupKey = 'missed_$callId';
           if (!await NotificationDedupService.isDuplicateAsync(dedupKey)) {
@@ -72,12 +72,12 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         return;
       }
 
-      // Deduplikasi panggilan masuk: cegah notifikasi ganda jika sudah diproses via Realtime / push lain
+      // Deduplikasi panggilan masuk dengan prefix seragam `call_` (N-09)
       if (callId != null && callId.isNotEmpty) {
-        if (NotificationDedupService.isDuplicate('notify_call_$callId')) {
+        if (NotificationDedupService.isDuplicate('call_$callId')) {
           return;
         }
-        NotificationDedupService.markNotified('notify_call_$callId');
+        NotificationDedupService.markNotified('call_$callId');
       }
 
       String callerName = data['callerName'] as String? ?? 'Seseorang';
@@ -152,10 +152,10 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         return;
       }
 
-      // 2. Dedup ID pesan: cegah notifikasi ganda jika event ini sudah diproses jalur Realtime
+      // 2. Dedup ID pesan dengan prefix seragam `msg_` (N-09)
       final messageId = data['id'] as String? ?? data['messageId'] as String?;
       if (messageId != null && messageId.isNotEmpty) {
-        final dedupKey = 'notify_msg_$messageId';
+        final dedupKey = 'msg_$messageId';
         if (NotificationDedupService.isDuplicate(dedupKey)) {
           return;
         }

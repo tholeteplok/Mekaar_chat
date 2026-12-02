@@ -182,6 +182,8 @@ Future<void> _initializeSecondaryServices() async {
         await NotificationService.handleAppLaunchNotification();
         // Replay aksi tombol tray background (trip / tolak panggilan) bila sempat offline
         unawaited(NotificationService.flushPendingBackgroundActions());
+        // Sinkronkan penolakan panggilan native yang ditekan saat aplikasi mati (N-05)
+        unawaited(NotificationService.consumeAndSyncNativeDeclinedCalls());
       } catch (e) {
         logger.w('NotificationService initialization non-fatal error: $e');
       }

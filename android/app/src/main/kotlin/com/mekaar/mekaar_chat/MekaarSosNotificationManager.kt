@@ -19,6 +19,11 @@ object MekaarSosNotificationManager {
             val notificationManager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+            // Hapus channel SOS legacy agar hanya ada satu entri pengaturan OS (N-13)
+            try {
+                notificationManager.deleteNotificationChannel("mekaar_sos_channel")
+            } catch (_: Exception) {}
+
             val sosChannel = NotificationChannel(
                 SOS_CHANNEL_ID,
                 "Sinyal Darurat SOS MEKAAR",
