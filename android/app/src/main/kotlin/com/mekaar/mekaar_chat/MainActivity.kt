@@ -103,20 +103,6 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {}
                         result.success(declinedIds)
                     }
-                    "setPushDecryptionKey" -> {
-                        val keyBase64 = call.argument<String>("keyBase64")
-                        if (!keyBase64.isNullOrEmpty()) {
-                            AegisNativeBridge.setPushDecryptionKey(this@MainActivity, keyBase64)
-                            result.success(true)
-                        } else {
-                            result.error("INVALID_KEY", "Key tidak boleh kosong", null)
-                        }
-                    }
-                    "getPushDecryptionKey" -> {
-                        val keyBytes = AegisNativeBridge.getOrCreatePushKey(this@MainActivity)
-                        val keyB64 = android.util.Base64.encodeToString(keyBytes, android.util.Base64.NO_WRAP)
-                        result.success(keyB64)
-                    }
                     "syncVaultState" -> {
                         val hiddenRoomIds = call.argument<List<String>>("hiddenRoomIds")
                         val hiddenContactUserIds = call.argument<List<String>>("hiddenContactUserIds")
@@ -126,6 +112,21 @@ class MainActivity : FlutterActivity() {
                             hiddenRoomIds,
                             hiddenContactUserIds,
                             isVaultUnlocked
+                        )
+                        result.success(true)
+                    }
+                    "syncNotificationNameMap" -> {
+                        @Suppress("UNCHECKED_CAST")
+                        val roomNames = call.argument<Map<String, String>>("roomNames")
+                        @Suppress("UNCHECKED_CAST")
+                        val roomIsGroup = call.argument<Map<String, Boolean>>("roomIsGroup")
+                        @Suppress("UNCHECKED_CAST")
+                        val senderNames = call.argument<Map<String, String>>("senderNames")
+                        AegisNativeBridge.syncNotificationNameMap(
+                            this@MainActivity,
+                            roomNames,
+                            roomIsGroup,
+                            senderNames
                         )
                         result.success(true)
                     }

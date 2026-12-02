@@ -339,28 +339,6 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      // Ambil nama pengirim
-      const { data: senderProfile } = await supabaseClient
-        .from("public_profiles")
-        .select("display_name, username")
-        .eq("id", msg.sender_id)
-        .single();
-
-      const senderName =
-        senderProfile?.display_name ||
-        senderProfile?.username ||
-        "Seseorang";
-
-      // Ambil metadata room untuk identitas grup (N-08)
-      const { data: roomInfo } = await supabaseClient
-        .from("rooms")
-        .select("type, name")
-        .eq("id", msg.room_id)
-        .maybeSingle();
-
-      const isGroup = roomInfo?.type === "group";
-      const rawGroupName = isGroup ? (roomInfo?.name || "Grup MEKAAR") : "";
-
       // Kirim push ke setiap penerima
       const messaging = getMessaging(getFirebaseApp());
       const results = [];
@@ -372,7 +350,7 @@ Deno.serve(async (req: Request) => {
           if (!mutedUntil || new Date(mutedUntil) > new Date()) {
             continue; // masih dalam periode mute
           }
-          // mutedUntil sudah lewat â€” lanjut kirim (mute expired)
+          // mutedUntil sudah lewat — lanjut kirim (mute expired)
         }
 
         const deviceTokens = await getUserDeviceTokens(
@@ -381,68 +359,20 @@ Deno.serve(async (req: Request) => {
         );
         if (deviceTokens.length === 0) continue;
 
-        // Periksa apakah penerima menyembunyikan pengirim di Private Vault (N-02):
-        // Samarkan nama pengirim & cuplikan pesan pada APNs iOS dan FCM data agar
-        // lockscreen OS tidak pernah membocorkan identitas kontak tersembunyi.
-        const { data: vaultMsgContact } = await supabaseClient
-          .from("user_contacts")
-          .select("is_vaulted")
-          .eq("user_id", p.profile_id)
-          .eq("contact_user_id", msg.sender_id)
-          .eq("is_vaulted", true)
-          .maybeSingle();
-
-        const isVaultedForRecipient = !!vaultMsgContact;
-        const effectiveIsGroup = isGroup && !isVaultedForRecipient;
-        const effectiveGroupName = effectiveIsGroup ? rawGroupName : "";
-        const effectiveSenderName = isVaultedForRecipient ? "MEKAAR" : senderName;
-        const effectiveTitle = isVaultedForRecipient
-          ? "MEKAAR"
-          : (effectiveIsGroup ? effectiveGroupName : senderName);
-
-        // MEKAAR Zero-Trust & Rich Notification:
-        // Pesan dikirim sebagai DATA-ONLY push ke FCM (tanpa blok display 'notification').
-        // Ini mencegah Google Play Services menampilkan notifikasi statis "MEKAAR: Pesan baru masuk" secara sepihak.
-        // Handler native client (Kotlin + Rust Core) yang memutuskan secara instan (<10ms):
-        // - Jika ruang obrolan adalah Private Vault: disamarkan menjadi "MEKAAR: Pesan baru masuk"
-        // - Jika ruang obrolan normal: ditampilkan nama pengirim dan cuplikan pesan asli (Rich UX).
-        const bodySnippet =
-          msg.msg_type === "image"
-            ? "📷 Gambar"
-            : msg.msg_type === "video"
-            ? "🎥 Video"
-            : msg.msg_type === "audio"
-            ? "🎵 Pesan Suara"
-            : msg.msg_type === "file" || msg.msg_type === "document"
-            ? "📄 Dokumen"
-            : msg.msg_type === "location"
-            ? "📍 Lokasi"
-            : msg.is_encrypted
-            ? "Pesan baru masuk"
-            : (msg.content?.slice(0, 100) || "Pesan baru masuk");
-        const effectiveBody = isVaultedForRecipient
-          ? "Pesan baru masuk"
-          : (effectiveIsGroup ? `${senderName}: ${bodySnippet}` : bodySnippet);
-
         for (const dt of deviceTokens) {
           results.push(
             messaging.send({
               token: dt.token,
-              // DATA-ONLY untuk Android: hilangkan blok 'notification' agar seluruh kontrol tampilan
-              // dipegang oleh MekaarFirebaseMessagingReceiver secara native & headless.
+              // DATA-ONLY + MINIMASI METADATA SERVER (N-01 Opsi A):
+              // Hanya kirim pengenal buram + msgType + isEncrypted; tidak mengirim nama/isi.
+              // Android menyelesaikan nama dari peta lokal; iOS menerima alert generik.
               data: {
                 type: "message",
                 roomId: msg.room_id,
                 messageId: msg.id,
                 senderId: msg.sender_id,
-                senderName: effectiveSenderName,
-                title: effectiveTitle,
-                body: effectiveBody,
                 msgType: msg.msg_type || "text",
                 isEncrypted: msg.is_encrypted ? "true" : "false",
-                isVaultMasked: isVaultedForRecipient ? "true" : "false",
-                isGroup: effectiveIsGroup ? "true" : "false",
-                groupName: effectiveGroupName,
               },
               android: {
                 priority: "high",
@@ -454,8 +384,8 @@ Deno.serve(async (req: Request) => {
                     sound: "default",
                     "content-available": 1,
                     alert: {
-                      title: effectiveTitle,
-                      body: effectiveBody,
+                      title: "MEKAAR",
+                      body: "Pesan baru masuk",
                     },
                   },
                 },
@@ -511,39 +441,11 @@ Deno.serve(async (req: Request) => {
         );
       }
 
-      // Ambil nama caller
-      const { data: callerProfile } = await supabaseClient
-        .from("public_profiles")
-        .select("display_name, username")
-        .eq("id", call.caller_id)
-        .single();
-
-      const callerName =
-        callerProfile?.display_name ||
-        callerProfile?.username ||
-        "Seseorang";
-
-      const callLabel =
-        call.call_type === "video" ? "Panggilan video masuk" : "Panggilan masuk";
-
-      // Periksa apakah penerima panggilan menyembunyikan caller dalam Private Vault
-      const { data: vaultCallContact } = await supabaseClient
-        .from("user_contacts")
-        .select("is_vaulted")
-        .eq("user_id", call.receiver_id)
-        .eq("contact_user_id", call.caller_id)
-        .eq("is_vaulted", true)
-        .maybeSingle();
-
-      const isVaultedForCallReceiver = !!vaultCallContact;
       const isMissed = call.status === "missed";
-      const finalCallTitle = isVaultedForCallReceiver
-        ? "MEKAAR"
-        : (isMissed ? "Panggilan Tak Terjawab" : callLabel);
-      const finalCallerName = isVaultedForCallReceiver ? "MEKAAR" : callerName;
-      const finalCallBody = isVaultedForCallReceiver
-        ? (isMissed ? "Panggilan tak terjawab" : "Panggilan masuk")
-        : (isMissed ? `${callerName} mencoba menghubungi Anda` : `${callerName} memanggil Anda`);
+      const genericCallTitle = "MEKAAR";
+      const genericCallBody = isMissed
+        ? "Panggilan tak terjawab"
+        : "Panggilan masuk";
 
       const messaging = getMessaging(getFirebaseApp());
       const callResults = [];
@@ -552,25 +454,18 @@ Deno.serve(async (req: Request) => {
         callResults.push(
           messaging.send({
             token: dt.token,
-            // Hybrid Notification + Data Payload:
-            // Menyertakan blok notification dengan tag unik per-panggilan agar Android OS
-            // (termasuk Xiaomi/Poco/Samsung) menampilkan notifikasi native di tray/lockscreen
-            // bahkan saat proses background tertidur, tanpa menumpuk kartu notifikasi ganda.
+            // Hybrid Notification + Data Payload (N-01 Opsi A: generik server, resolusi nama lokal Android)
             notification: {
-              title: finalCallTitle,
-              body: finalCallBody,
+              title: genericCallTitle,
+              body: genericCallBody,
             },
             data: {
               type: "call",
               status: call.status,
               roomId: call.room_id,
               callId: call.id,
-              callerId: isVaultedForCallReceiver ? "" : call.caller_id,
-              title: finalCallTitle,
-              body: finalCallBody,
-              callerName: finalCallerName,
+              callerId: call.caller_id,
               callType: call.call_type,
-              isVaultMasked: isVaultedForCallReceiver ? "true" : "false",
             },
             android: {
               priority: "high",
@@ -585,8 +480,8 @@ Deno.serve(async (req: Request) => {
               payload: {
                 aps: {
                   alert: {
-                    title: finalCallTitle,
-                    body: finalCallBody,
+                    title: genericCallTitle,
+                    body: genericCallBody,
                   },
                   sound: "default",
                   "content-available": 1,

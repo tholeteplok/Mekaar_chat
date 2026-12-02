@@ -72,6 +72,17 @@ object MekaarMessageNotificationManager {
         return if (rawId == 0) 1 else rawId
     }
 
+    private fun composeBodyFromMsgType(msgType: String?): String {
+        return when (msgType?.lowercase()) {
+            "image" -> "📷 Gambar"
+            "video" -> "🎥 Video"
+            "audio", "voice" -> "🎵 Pesan Suara"
+            "file", "document" -> "📄 Dokumen"
+            "location" -> "📍 Lokasi"
+            else -> "Pesan baru masuk"
+        }
+    }
+
     fun showMessageNotification(context: Context, data: Map<String, String>) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
             Log.d(TAG, "Notifikasi aplikasi dinonaktifkan di level OS/Pengaturan Sistem. Drop notifikasi pesan.")
@@ -80,8 +91,15 @@ object MekaarMessageNotificationManager {
 
         createChannel(context)
 
-        val isGroup = data["isGroup"] == "true" || data["is_group"] == "true"
-        val groupName = data["groupName"] ?: data["group_name"]
+        val roomId = data["roomId"] ?: data["room_id"]
+        val senderId = data["senderId"] ?: data["sender_id"]
+        val msgType = data["msgType"] ?: data["msg_type"]
+
+        // Gerbang 1 (Prioritas Tertinggi): Cek penyamaran Vault Terkunci (tidak boleh dilewati peta nama)
+        val isVaultLocked = AegisNativeBridge.isRoomVaultLocked(context, roomId, senderId)
+
+        // Tentukan status grup & nama murni dari peta lokal (mengabaikan field nama payload)
+        val isGroup = !isVaultLocked && AegisNativeBridge.isGroupRoom(context, roomId)
 
         // Jika notifikasi grup, periksa preferensi pengguna apakah notifikasi grup aktif
         if (isGroup) {
@@ -105,13 +123,9 @@ object MekaarMessageNotificationManager {
             }
         }
 
-        val roomId = data["roomId"] ?: data["room_id"]
-        val senderId = data["senderId"] ?: data["sender_id"]
-        val rawSenderName = data["senderName"] ?: data["sender_name"] ?: data["title"] ?: "Seseorang"
-        val rawBody = data["body"] ?: data["content"] ?: "Pesan baru masuk"
-
-        // Cek apakah ruang obrolan / pengirim berstatus Vault Terkunci
-        val isVaultLocked = AegisNativeBridge.isRoomVaultLocked(context, roomId, senderId)
+        val bodySnippet = composeBodyFromMsgType(msgType)
+        val localRoomName = if (isVaultLocked) null else AegisNativeBridge.resolveRoomName(context, roomId)
+        val localSenderName = if (isVaultLocked) null else AegisNativeBridge.resolveSenderName(context, senderId)
 
         val displayTitle: String
         val displayBody: String
@@ -122,26 +136,23 @@ object MekaarMessageNotificationManager {
             displayTitle = "MEKAAR"
             displayBody = "Pesan baru masuk"
             summaryText = "MEKAAR"
-        } else {
-            // Self-Healing: Jika server mengirim generic "MEKAAR" padahal kontak terbuka (!isVaultLocked),
-            // prioritaskan senderName asli, atau gunakan "Pesan Baru" jika hanya ada nama brand MEKAAR.
-            val candidateSenderName = data["senderName"] ?: data["sender_name"]
-            val effectiveSenderName = when {
-                !candidateSenderName.isNullOrEmpty() && candidateSenderName != "MEKAAR" -> candidateSenderName
-                rawSenderName != "MEKAAR" -> rawSenderName
-                else -> "Pesan Baru"
-            }
-            if (isGroup) {
-                displayTitle = if (!groupName.isNullOrEmpty()) groupName else "Grup MEKAAR"
-                displayBody = "$effectiveSenderName: $rawBody"
-                summaryText = if (!groupName.isNullOrEmpty()) groupName else "Grup MEKAAR"
-                Log.d(TAG, "Pesan grup ditampilkan Rich: group=$displayTitle, sender=$effectiveSenderName, roomId=$roomId")
+        } else if (isGroup && !localRoomName.isNullOrBlank()) {
+            displayTitle = localRoomName
+            displayBody = if (!localSenderName.isNullOrBlank()) {
+                "$localSenderName: $bodySnippet"
             } else {
-                displayTitle = effectiveSenderName
-                displayBody = rawBody
-                summaryText = "MEKAAR"
-                Log.d(TAG, "Pesan pribadi ditampilkan Rich: sender=$effectiveSenderName, roomId=$roomId")
+                bodySnippet
             }
+            summaryText = localRoomName
+        } else if (!localRoomName.isNullOrBlank() || !localSenderName.isNullOrBlank()) {
+            displayTitle = localRoomName?.takeIf { it.isNotBlank() } ?: localSenderName!!
+            displayBody = bodySnippet
+            summaryText = "MEKAAR"
+        } else {
+            // Fallback unmapped saat ruang/kontak belum ada di peta lokal
+            displayTitle = "MEKAAR"
+            displayBody = "Pesan baru masuk"
+            summaryText = "MEKAAR"
         }
 
         val notificationId = getMessageNotificationId(roomId)
@@ -151,9 +162,9 @@ object MekaarMessageNotificationManager {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("roomId", roomId)
             putExtra("senderId", senderId)
-            putExtra("senderName", if (isVaultLocked) null else rawSenderName)
+            putExtra("senderName", if (isVaultLocked) null else localSenderName)
             putExtra("isGroup", isGroup)
-            putExtra("groupName", if (isVaultLocked) null else groupName)
+            putExtra("groupName", if (isVaultLocked || !isGroup) null else localRoomName)
         }
 
         val pendingIntent = PendingIntent.getActivity(

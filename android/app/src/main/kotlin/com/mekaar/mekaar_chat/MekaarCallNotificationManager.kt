@@ -101,10 +101,19 @@ object MekaarCallNotificationManager {
         val callId = data["callId"] ?: data["call_id"] ?: ""
         val roomId = data["roomId"] ?: data["room_id"] ?: ""
         val callerId = data["callerId"] ?: data["caller_id"] ?: ""
-        val callerName = data["callerName"] ?: "Seseorang"
         val callType = data["callType"] ?: "voice"
         val isVideo = callType.equals("video", ignoreCase = true)
         val typeLabel = if (isVideo) "Panggilan Video" else "Panggilan Suara"
+
+        // Gerbang 1: Vault check; Gerbang 2: Peta nama lokal (roomId -> callerId); Gerbang 3: "MEKAAR"
+        val isVaultLocked = AegisNativeBridge.isRoomVaultLocked(context, roomId, callerId)
+        val callerName = if (isVaultLocked) {
+            "MEKAAR"
+        } else {
+            AegisNativeBridge.resolveRoomName(context, roomId)
+                ?: AegisNativeBridge.resolveSenderName(context, callerId)
+                ?: "MEKAAR"
+        }
 
         val notificationId = getCallNotificationId(callId)
 
@@ -240,10 +249,19 @@ object MekaarCallNotificationManager {
 
         val callId = data["callId"] ?: data["call_id"] ?: ""
         val roomId = data["roomId"] ?: data["room_id"] ?: ""
-        val callerName = data["callerName"] ?: "Seseorang"
+        val callerId = data["callerId"] ?: data["caller_id"] ?: ""
         val callType = data["callType"] ?: "voice"
         val isVideo = callType.equals("video", ignoreCase = true)
         val typeLabel = if (isVideo) "Panggilan Video" else "Panggilan Suara"
+
+        val isVaultLocked = AegisNativeBridge.isRoomVaultLocked(context, roomId, callerId)
+        val callerName = if (isVaultLocked) {
+            "MEKAAR"
+        } else {
+            AegisNativeBridge.resolveRoomName(context, roomId)
+                ?: AegisNativeBridge.resolveSenderName(context, callerId)
+                ?: "MEKAAR"
+        }
 
         val notificationId = getMissedCallNotificationId(callId)
 

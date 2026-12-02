@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/contact_model.dart';
 import '../../../data/repositories/contact_repository.dart';
 import '../../../data/repositories/private_contact_repository.dart';
+import '../../../data/services/push_notification_service.dart';
 import 'chat_provider.dart';
 
 /// State set slot vault mana saja yang saat ini sedang terbuka di sesi memori (RAM).
@@ -34,6 +35,90 @@ final hiddenContactUserIdsProvider =
 });
 
 String? _lastSyncedVaultSignature;
+String? _lastSyncedNameMapSignature;
+
+/// Membangun peta nama notifikasi lokal yang mengecualikan 100% ruang & kontak
+/// terselubung agar penampil native/background hanya memiliki nama non-vault.
+({
+  Map<String, String> roomNames,
+  Map<String, bool> roomIsGroup,
+  Map<String, String> senderNames,
+})
+buildNonCloakedNotificationNameMap({
+  required List<Map<String, dynamic>> rooms,
+  required List<ContactItem> contacts,
+  required Set<String> cloakedRoomIds,
+  required Set<String> cloakedContactIds,
+}) {
+  final roomNames = <String, String>{};
+  final roomIsGroup = <String, bool>{};
+  final senderNames = <String, String>{};
+
+  for (final r in rooms) {
+    final roomId = (r['id'] as String?)?.trim();
+    if (roomId == null || roomId.isEmpty) continue;
+    final otherUserId = (r['otherUserId'] as String?)?.trim();
+    if (cloakedRoomIds.contains(roomId) ||
+        (otherUserId != null &&
+            otherUserId.isNotEmpty &&
+            cloakedContactIds.contains(otherUserId))) {
+      continue;
+    }
+    final name = (r['name'] as String?)?.trim();
+    if (name != null && name.isNotEmpty) {
+      roomNames[roomId] = name;
+    }
+    roomIsGroup[roomId] = r['isGroup'] == true;
+  }
+
+  for (final c in contacts) {
+    if (cloakedContactIds.contains(c.contactUserId)) continue;
+    final display = c.displayName?.trim() ?? '';
+    final user = c.username.trim();
+    final name = display.isNotEmpty ? display : user;
+    if (name.isNotEmpty) {
+      senderNames[c.contactUserId] = name;
+    }
+  }
+
+  return (
+    roomNames: roomNames,
+    roomIsGroup: roomIsGroup,
+    senderNames: senderNames,
+  );
+}
+
+void _syncNotificationNameMapIfChanged({
+  required List<Map<String, dynamic>> rooms,
+  required List<ContactItem> contacts,
+  required Set<String> cloakedRoomIds,
+  required Set<String> cloakedContactIds,
+}) {
+  final nameMap = buildNonCloakedNotificationNameMap(
+    rooms: rooms,
+    contacts: contacts,
+    cloakedRoomIds: cloakedRoomIds,
+    cloakedContactIds: cloakedContactIds,
+  );
+  final roomEntries = nameMap.roomNames.entries
+      .map((e) => '${e.key}=${e.value}:${nameMap.roomIsGroup[e.key] == true}')
+      .toList()
+    ..sort();
+  final senderEntries = nameMap.senderNames.entries
+      .map((e) => '${e.key}=${e.value}')
+      .toList()
+    ..sort();
+  final sig = '${roomEntries.join('|')}#${senderEntries.join('|')}';
+  if (_lastSyncedNameMapSignature == sig) return;
+  _lastSyncedNameMapSignature = sig;
+  unawaited(
+    PushNotificationService.syncNotificationNameMap(
+      roomNames: nameMap.roomNames,
+      roomIsGroup: nameMap.roomIsGroup,
+      senderNames: nameMap.senderNames,
+    ),
+  );
+}
 
 void _syncToNativeVaultIfChanged({
   required PrivateContactRepository repo,
@@ -154,6 +239,19 @@ final cloakedRoomIdsProvider = Provider<Set<String>>((ref) {
     isVaultUnlocked: isAnyUnlocked,
     hiddenRoomIds: cloaked.toList(),
     hiddenContactUserIds: cloakedUserIds.toList(),
+  );
+
+  final roomsForNameMap =
+      ref.watch(chatRoomsProvider.select((a) => a.valueOrNull)) ??
+          const <Map<String, dynamic>>[];
+  final contactsForNameMap =
+      ref.watch(userContactsProvider.select((a) => a.valueOrNull)) ??
+          const <ContactItem>[];
+  _syncNotificationNameMapIfChanged(
+    rooms: roomsForNameMap,
+    contacts: contactsForNameMap,
+    cloakedRoomIds: cloaked,
+    cloakedContactIds: cloakedUserIds,
   );
 
   return cloaked;

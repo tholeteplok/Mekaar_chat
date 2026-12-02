@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:logger/logger.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'notification_service.dart';
 import 'supabase_service.dart';
@@ -33,8 +35,6 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
     final data = message.data;
     final type = data['type'] as String? ?? 'message';
-    final title = data['title'] as String? ?? 'Pesan Baru';
-    final body = data['body'] as String? ?? 'Anda menerima pesan baru';
     final roomId = data['roomId'] as String? ?? data['room_id'] as String?;
 
     if (defaultTargetPlatform == TargetPlatform.android && type == 'call') {
@@ -57,15 +57,26 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
           final dedupKey = 'missed_$callId';
           if (!await NotificationDedupService.isDuplicateAsync(dedupKey)) {
             NotificationDedupService.markNotified(dedupKey);
-            String callerName = data['callerName'] as String? ?? 'Seseorang';
             final callType = data['callType'] as String? ?? 'voice';
-            final callerId = data['callerId'] as String? ?? data['caller_id'] as String?;
+            final callerId =
+                data['callerId'] as String? ?? data['caller_id'] as String?;
+            final isVaultRoom =
+                await PushNotificationService._isVaultRestricted(
+                  roomId: roomId,
+                  actorId: callerId,
+                );
+            final resolvedCallerName =
+                await PushNotificationService.resolveLocalCallerName(
+                  roomId: roomId,
+                  callerId: callerId,
+                  isVaultLocked: isVaultRoom,
+                );
             await NotificationService.showMissedCallNotification(
-              callerName: callerName,
+              callerName: resolvedCallerName,
               callType: callType,
               roomId: roomId,
               callId: callId,
-              callerId: callerId,
+              callerId: isVaultRoom ? null : callerId,
             );
           }
         }
@@ -80,39 +91,30 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         NotificationDedupService.markNotified('call_$callId');
       }
 
-      String callerName = data['callerName'] as String? ?? 'Seseorang';
-      String? callerAvatarUrl = data['callerAvatarUrl'] as String?;
       final callType = data['callType'] as String? ?? 'voice';
       final callerId = data['callerId'] as String? ?? data['caller_id'] as String?;
-      bool isVaultRoom = false;
-
-      try {
-        final hiddenRooms =
-            await PrivateContactRepository().getHiddenRoomIds();
-        final hiddenContacts =
-            await PrivateContactRepository().getHiddenContactUserIds();
-        if ((roomId != null && roomId.isNotEmpty && hiddenRooms.contains(roomId)) ||
-            (callerId != null && callerId.isNotEmpty && hiddenContacts.contains(callerId))) {
-          isVaultRoom = true;
-          callerName = 'MEKAAR';
-          callerAvatarUrl = null;
-        }
-      } catch (_) {}
+      final isVaultRoom = await PushNotificationService._isVaultRestricted(
+        roomId: roomId,
+        actorId: callerId,
+      );
+      final callerName = await PushNotificationService.resolveLocalCallerName(
+        roomId: roomId,
+        callerId: callerId,
+        isVaultLocked: isVaultRoom,
+      );
 
       await NotificationService.showIncomingCallNotification(
         callerName: callerName,
         callType: callType,
         roomId: roomId,
-        callId: data['callId'] as String? ?? data['call_id'] as String?,
-        callerId: isVaultRoom ? null : (data['callerId'] as String? ?? data['caller_id'] as String?),
-        callerAvatarUrl: callerAvatarUrl,
+        callId: callId,
+        callerId: isVaultRoom ? null : callerId,
         route: NotificationRoute(
           type: NotificationRouteType.call,
           roomId: roomId,
-          callId: data['callId'] as String? ?? data['call_id'] as String?,
-          callerId: isVaultRoom ? null : (data['callerId'] as String? ?? data['caller_id'] as String?),
+          callId: callId,
+          callerId: isVaultRoom ? null : callerId,
           callerName: callerName,
-          callerAvatarUrl: callerAvatarUrl,
           callType: callType,
         ),
       );
@@ -122,6 +124,8 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       if (!kIsWeb && Platform.isAndroid) {
         return;
       }
+      final title = data['title'] as String? ?? 'DARURAT SOS';
+      final body = data['body'] as String? ?? 'Butuh bantuan segera!';
       final sessionId =
           data['sessionId'] as String? ?? data['session_id'] as String?;
       if (sessionId != null && sessionId.isNotEmpty) {
@@ -162,14 +166,21 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         NotificationDedupService.markNotified(dedupKey);
       }
 
-      final isGroup =
-          data['isGroup'] == 'true' || data['is_group'] == 'true';
-      final groupName =
-          data['groupName'] as String? ?? data['group_name'] as String?;
-      final senderName =
-          data['senderName'] as String? ?? data['sender_name'] as String?;
+      final senderId = data['senderId'] as String? ?? data['sender_id'] as String?;
+      final msgType = data['msgType'] as String? ?? data['msg_type'] as String?;
+      final isVaultRoom = await PushNotificationService._isVaultRestricted(
+        roomId: roomId,
+        actorId: senderId,
+      );
+      final resolved =
+          await PushNotificationService.resolveLocalMessageDisplay(
+            roomId: roomId,
+            senderId: senderId,
+            msgType: msgType,
+            isVaultLocked: isVaultRoom,
+          );
 
-      if (isGroup) {
+      if (resolved.isGroup) {
         try {
           final prefs = await NotificationPreferencesRepository().load();
           if (!prefs.groupNotificationsEnabled) {
@@ -178,60 +189,20 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         } catch (_) {}
       }
 
-      String finalTitle = title;
-      String finalBody = body;
-      final senderId = data['senderId'] as String? ?? data['sender_id'] as String?;
-      bool isVaultRoom = false;
-
-      try {
-        final hiddenRooms =
-            await PrivateContactRepository().getHiddenRoomIds();
-        final hiddenContacts =
-            await PrivateContactRepository().getHiddenContactUserIds();
-        if ((roomId != null && roomId.isNotEmpty && hiddenRooms.contains(roomId)) ||
-            (senderId != null && senderId.isNotEmpty && hiddenContacts.contains(senderId))) {
-          isVaultRoom = true;
-          finalTitle = 'MEKAAR';
-          finalBody = 'Pesan baru masuk';
-        } else {
-          if (isGroup) {
-            finalTitle = (groupName != null && groupName.isNotEmpty)
-                ? groupName
-                : 'Grup MEKAAR';
-            final sName = (senderName != null && senderName.isNotEmpty)
-                ? senderName
-                : 'Seseorang';
-            finalBody = '$sName: $body';
-          } else {
-            // Self-Healing untuk kontak terbuka (non-vault):
-            // Jika server FCM mengirimkan judul generic 'MEKAAR', pulihkan nama pengirim asli.
-            if (senderName != null && senderName.isNotEmpty && senderName != 'MEKAAR') {
-              finalTitle = senderName;
-            } else if (finalTitle == 'MEKAAR') {
-              finalTitle = 'Pesan Baru';
-            }
-          }
-        }
-      } catch (_) {}
-
       await NotificationService.showMessageNotification(
-        title: finalTitle,
-        body: finalBody,
+        title: resolved.title,
+        body: resolved.body,
         roomId: roomId,
-        isGroup: isGroup,
-        groupName: isVaultRoom ? null : groupName,
-        senderName: isVaultRoom ? null : senderName,
+        isGroup: resolved.isGroup,
+        groupName: isVaultRoom ? null : resolved.groupName,
+        senderName: isVaultRoom ? null : resolved.senderName,
         route: NotificationRoute(
           type: NotificationRouteType.message,
           roomId: roomId,
-          chatName: isVaultRoom
-              ? null
-              : (isGroup ? groupName : (data['senderName'] as String?)),
-          otherUserId: isVaultRoom
-              ? null
-              : (data['senderId'] as String? ?? data['sender_id'] as String?),
-          isGroup: isGroup,
-          groupName: isVaultRoom ? null : groupName,
+          chatName: isVaultRoom ? null : resolved.title,
+          otherUserId: isVaultRoom ? null : senderId,
+          isGroup: resolved.isGroup,
+          groupName: isVaultRoom ? null : resolved.groupName,
         ),
       );
     }
@@ -308,33 +279,41 @@ class PushNotificationService {
         }
         final data = message.data;
         final type = data['type'] as String? ?? 'message';
-        final title = data['title'] as String? ?? 'Pesan Baru';
-        final body = data['body'] as String? ?? 'Anda menerima pesan baru';
         final roomId = data['roomId'] as String? ?? data['room_id'] as String?;
 
         if (type == 'call') {
           final callStatus = data['status'] as String? ?? 'calling';
+          final callId = (data['callId'] ?? data['call_id'] ?? data['id']) as String?;
           final isCallCancelled = callStatus == 'missed' ||
               callStatus == 'ended' ||
               callStatus == 'failed' ||
               callStatus == 'declined';
 
           if (isCallCancelled) {
-            await NotificationService.cancelIncomingCallNotification();
-            final callId = (data['callId'] ?? data['call_id'] ?? data['id']) as String?;
+            await NotificationService.cancelIncomingCallNotification(
+              callId: callId,
+            );
             if (callStatus == 'missed' && callId != null && callId.isNotEmpty) {
               final dedupKey = 'missed_$callId';
               if (!await NotificationDedupService.isDuplicateAsync(dedupKey)) {
                 NotificationDedupService.markNotified(dedupKey);
-                String callerName = data['callerName'] as String? ?? 'Seseorang';
                 final callType = data['callType'] as String? ?? 'voice';
                 final callerId = data['callerId'] as String? ?? data['caller_id'] as String?;
+                final isVaultRoom = await _isVaultRestricted(
+                  roomId: roomId,
+                  actorId: callerId,
+                );
+                final resolvedCallerName = await resolveLocalCallerName(
+                  roomId: roomId,
+                  callerId: callerId,
+                  isVaultLocked: isVaultRoom,
+                );
                 await NotificationService.showMissedCallNotification(
-                  callerName: callerName,
+                  callerName: resolvedCallerName,
                   callType: callType,
                   roomId: roomId,
                   callId: callId,
-                  callerId: callerId,
+                  callerId: isVaultRoom ? null : callerId,
                 );
               }
             }
@@ -351,43 +330,36 @@ class PushNotificationService {
             NotificationDedupService.markNotified(dedupKey);
           }
 
-          String callerName = data['callerName'] as String? ?? 'Seseorang';
-          String? callerAvatarUrl = data['callerAvatarUrl'] as String?;
           final callType = data['callType'] as String? ?? 'voice';
           final callerId = data['callerId'] as String? ?? data['caller_id'] as String?;
-          bool isVaultRoom = false;
+          final isVaultRoom = await _isVaultRestricted(
+            roomId: roomId,
+            actorId: callerId,
+          );
+          final callerName = await resolveLocalCallerName(
+            roomId: roomId,
+            callerId: callerId,
+            isVaultLocked: isVaultRoom,
+          );
 
-          try {
-            final hiddenRooms =
-                await PrivateContactRepository().getHiddenRoomIds();
-            final hiddenContacts =
-                await PrivateContactRepository().getHiddenContactUserIds();
-            if ((roomId != null && roomId.isNotEmpty && hiddenRooms.contains(roomId)) ||
-                (callerId != null && callerId.isNotEmpty && hiddenContacts.contains(callerId))) {
-              isVaultRoom = true;
-              callerName = 'MEKAAR';
-              callerAvatarUrl = null;
-            }
-          } catch (_) {}
-
-          NotificationService.showIncomingCallNotification(
+          await NotificationService.showIncomingCallNotification(
             callerName: callerName,
             callType: callType,
             roomId: roomId,
-            callId: data['callId'] as String? ?? data['call_id'] as String?,
-            callerId: isVaultRoom ? null : (data['callerId'] as String? ?? data['caller_id'] as String?),
-            callerAvatarUrl: callerAvatarUrl,
+            callId: callId,
+            callerId: isVaultRoom ? null : callerId,
             route: NotificationRoute(
               type: NotificationRouteType.call,
               roomId: roomId,
-              callId: data['callId'] as String? ?? data['call_id'] as String?,
-              callerId: isVaultRoom ? null : (data['callerId'] as String? ?? data['caller_id'] as String?),
+              callId: callId,
+              callerId: isVaultRoom ? null : callerId,
               callerName: callerName,
-              callerAvatarUrl: callerAvatarUrl,
               callType: callType,
             ),
           );
         } else if (type == 'sos') {
+          final title = data['title'] as String? ?? 'DARURAT SOS';
+          final body = data['body'] as String? ?? 'Butuh bantuan segera!';
           // Dedup: cek apakah SOS sudah dinotifikasi dari jalur Realtime
           final dedupKey = _getDedupKey(type, data);
           if (dedupKey != null &&
@@ -566,17 +538,197 @@ class PushNotificationService {
     onNotificationClick(route);
   }
 
-  /// Sinkronisasi kunci dekripsi push E2EE ke layer native Android (AegisNativeBridge).
-  static Future<void> syncPushDecryptionKey(String keyBase64) async {
+  static const String _prefRoomNames = 'mekaar_notif_room_names_v1';
+  static const String _prefRoomIsGroup = 'mekaar_notif_room_is_group_v1';
+  static const String _prefSenderNames = 'mekaar_notif_sender_names_v1';
+
+  static Future<bool> _isVaultRestricted({
+    required String? roomId,
+    required String? actorId,
+  }) async {
+    try {
+      final hiddenRooms = await PrivateContactRepository().getHiddenRoomIds();
+      final hiddenContacts =
+          await PrivateContactRepository().getHiddenContactUserIds();
+      if (roomId != null && roomId.isNotEmpty && hiddenRooms.contains(roomId)) {
+        return true;
+      }
+      if (actorId != null &&
+          actorId.isNotEmpty &&
+          hiddenContacts.contains(actorId)) {
+        return true;
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Menyinkronkan peta nama lokal (hanya untuk ruang & kontak NON-cloaked)
+  /// ke SharedPreferences Dart dan layer native Android (`AegisNativeBridge`).
+  static Future<void> syncNotificationNameMap({
+    required Map<String, String> roomNames,
+    required Map<String, bool> roomIsGroup,
+    required Map<String, String> senderNames,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_prefRoomNames, jsonEncode(roomNames));
+      await prefs.setString(_prefRoomIsGroup, jsonEncode(roomIsGroup));
+      await prefs.setString(_prefSenderNames, jsonEncode(senderNames));
+    } catch (_) {}
+
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
-        await _callIntentChannel.invokeMethod('setPushDecryptionKey', {
-          'keyBase64': keyBase64,
+        await _callIntentChannel.invokeMethod('syncNotificationNameMap', {
+          'roomNames': roomNames,
+          'roomIsGroup': roomIsGroup,
+          'senderNames': senderNames,
         });
       } catch (e) {
-        _logger.w('Gagal menyinkronkan kunci dekripsi push ke native: $e');
+        if (e is! MissingPluginException &&
+            !e.toString().contains('MissingPluginException')) {
+          _logger.w('Gagal menyinkronkan peta nama notifikasi ke native: $e');
+        }
       }
     }
+  }
+
+  /// Menyusun cuplikan isi notifikasi lokal dari kode tipe pesan (`msgType`).
+  static String composeBodyFromMsgType(String? msgType) {
+    switch (msgType?.toLowerCase()) {
+      case 'image':
+        return '📷 Gambar';
+      case 'video':
+        return '🎥 Video';
+      case 'audio':
+      case 'voice':
+        return '🎵 Pesan Suara';
+      case 'file':
+      case 'document':
+        return '📄 Dokumen';
+      case 'location':
+        return '📍 Lokasi';
+      default:
+        return 'Pesan baru masuk';
+    }
+  }
+
+  /// Menyelesaikan judul & isi notifikasi pesan secara lokal dari peta nama
+  /// (mengabaikan field nama di payload push, mengutamakan gerbang [isVaultLocked]).
+  static Future<
+    ({
+      String title,
+      String body,
+      bool isGroup,
+      String? groupName,
+      String? senderName,
+    })
+  >
+  resolveLocalMessageDisplay({
+    required String? roomId,
+    required String? senderId,
+    required String? msgType,
+    required bool isVaultLocked,
+  }) async {
+    if (isVaultLocked) {
+      return (
+        title: 'MEKAAR',
+        body: 'Pesan baru masuk',
+        isGroup: false,
+        groupName: null,
+        senderName: null,
+      );
+    }
+
+    String? roomName;
+    String? senderName;
+    bool isGroup = false;
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final roomRaw = prefs.getString(_prefRoomNames);
+      if (roomRaw != null && roomId != null && roomId.isNotEmpty) {
+        final decoded = jsonDecode(roomRaw);
+        if (decoded is Map && decoded[roomId] is String) {
+          final v = (decoded[roomId] as String).trim();
+          if (v.isNotEmpty) roomName = v;
+        }
+      }
+      final groupRaw = prefs.getString(_prefRoomIsGroup);
+      if (groupRaw != null && roomId != null && roomId.isNotEmpty) {
+        final decoded = jsonDecode(groupRaw);
+        if (decoded is Map && decoded[roomId] == true) {
+          isGroup = true;
+        }
+      }
+      final senderRaw = prefs.getString(_prefSenderNames);
+      if (senderRaw != null && senderId != null && senderId.isNotEmpty) {
+        final decoded = jsonDecode(senderRaw);
+        if (decoded is Map && decoded[senderId] is String) {
+          final v = (decoded[senderId] as String).trim();
+          if (v.isNotEmpty) senderName = v;
+        }
+      }
+    } catch (_) {}
+
+    final bodySnippet = composeBodyFromMsgType(msgType);
+
+    if (isGroup && roomName != null) {
+      return (
+        title: roomName,
+        body: senderName != null ? '$senderName: $bodySnippet' : bodySnippet,
+        isGroup: true,
+        groupName: roomName,
+        senderName: senderName,
+      );
+    }
+
+    final resolvedTitle = roomName ?? senderName;
+    if (resolvedTitle != null) {
+      return (
+        title: resolvedTitle,
+        body: bodySnippet,
+        isGroup: false,
+        groupName: null,
+        senderName: senderName,
+      );
+    }
+
+    return (
+      title: 'MEKAAR',
+      body: 'Pesan baru masuk',
+      isGroup: false,
+      groupName: null,
+      senderName: null,
+    );
+  }
+
+  /// Menyelesaikan nama pemanggil panggilan secara lokal (peta nama -> `'MEKAAR'`).
+  static Future<String> resolveLocalCallerName({
+    required String? roomId,
+    required String? callerId,
+    required bool isVaultLocked,
+  }) async {
+    if (isVaultLocked) return 'MEKAAR';
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final roomRaw = prefs.getString(_prefRoomNames);
+      if (roomRaw != null && roomId != null && roomId.isNotEmpty) {
+        final decoded = jsonDecode(roomRaw);
+        if (decoded is Map && decoded[roomId] is String) {
+          final v = (decoded[roomId] as String).trim();
+          if (v.isNotEmpty) return v;
+        }
+      }
+      final senderRaw = prefs.getString(_prefSenderNames);
+      if (senderRaw != null && callerId != null && callerId.isNotEmpty) {
+        final decoded = jsonDecode(senderRaw);
+        if (decoded is Map && decoded[callerId] is String) {
+          final v = (decoded[callerId] as String).trim();
+          if (v.isNotEmpty) return v;
+        }
+      }
+    } catch (_) {}
+    return 'MEKAAR';
   }
 
   /// Sinkronisasi daftar kontak & room rahasia (Vault) ke layer native Android.
@@ -600,21 +752,6 @@ class PushNotificationService {
         }
       }
     }
-  }
-
-  /// Mengambil kunci dekripsi push E2EE dari layer native Android untuk didaftarkan ke profile/backend jika belum ada.
-  static Future<String?> getNativePushDecryptionKey() async {
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      try {
-        return await _callIntentChannel.invokeMethod<String>('getPushDecryptionKey');
-      } catch (e) {
-        if (e is! MissingPluginException &&
-            !e.toString().contains('MissingPluginException')) {
-          _logger.w('Gagal mengambil kunci dekripsi push dari native: $e');
-        }
-      }
-    }
-    return null;
   }
 
   /// Mengirim push notifikasi cadangan via Supabase Edge Function 'send-push-notification'.
@@ -685,8 +822,6 @@ class PushNotificationService {
           roomId: data['roomId'] as String? ?? data['room_id'] as String?,
           callId: data['callId'] as String? ?? data['call_id'] as String?,
           callerId: data['callerId'] as String? ?? data['caller_id'] as String?,
-          callerName: data['callerName'] as String?,
-          callerAvatarUrl: data['callerAvatarUrl'] as String?,
           callType: data['callType'] as String?,
         );
       case 'sos':

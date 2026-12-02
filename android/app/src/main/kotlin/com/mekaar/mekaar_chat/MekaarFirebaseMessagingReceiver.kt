@@ -10,18 +10,13 @@ import io.flutter.plugins.firebase.messaging.FlutterFirebaseMessagingReceiver
 /**
  * Custom BroadcastReceiver yang memotong sinyal push FCM sebelum menyalakan Dart VM.
  *
- * Mendukung dekripsi Zero-Trust E2EE via Rust Core (AegisNativeBridge):
- * - Jika payload push dienkripsi oleh server (encrypted_payload + nonce), didekripsi secara
- *   lokal oleh Rust Core (ChaCha20-Poly1305) sebelum dieksekusi.
- *
  * Untuk sinyal berprioritas kritis seperti 'call' dan 'sos':
  * - Langsung dieksekusi oleh native notification manager (<10ms).
  * - Tidak memicu inisialisasi Dart Isolate / Flutter Engine di background saat panggilan berdering,
  *   sehingga kebal dari pemutusan paksa (LMK kill) oleh OS Android vendor tertentu (Xiaomi/Oppo/Vivo).
  *
  * Untuk tipe pesan teks / obrolan umum ('message'):
- * - Diteruskan secara transparan ke super class (FlutterFirebaseMessagingReceiver)
- *   untuk diproses oleh background worker Flutter standar.
+ * - Menampilkan notifikasi secara headless menggunakan peta nama lokal & penyamaran Vault.
  */
 class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
     companion object {
@@ -99,26 +94,7 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             return
         }
 
-        var data = remoteMessage.data
-
-        // 1. Deteksi & Dekripsi Zero-Trust E2EE (ChaCha20-Poly1305 via Rust Aegis Core)
-        val encryptedPayload = data["encrypted_payload"] ?: data["ciphertext"]
-        val nonce = data["nonce"] ?: data["iv"]
-
-        if (!encryptedPayload.isNullOrEmpty() && !nonce.isNullOrEmpty()) {
-            Log.d(TAG, "Payload push terenkripsi terdeteksi, mendekripsi via Rust Core JNI...")
-            val pushKey = AegisNativeBridge.getOrCreatePushKey(context)
-            val decryptedData = AegisNativeBridge.decryptPushPayload(encryptedPayload, nonce, pushKey)
-
-            if (decryptedData != null) {
-                Log.i(TAG, "Payload push E2EE berhasil didekripsi via Rust Aegis Core")
-                val mergedData = data.toMutableMap()
-                mergedData.putAll(decryptedData)
-                data = mergedData
-            } else {
-                Log.w(TAG, "Gagal mendekripsi payload push E2EE (Integritas MAC gagal atau kunci tidak cocok)")
-            }
-        }
+        val data = remoteMessage.data
 
         val type = data["type"] ?: "message"
         Log.d(TAG, "MekaarFCMReceiver memproses push bertipe: $type")
