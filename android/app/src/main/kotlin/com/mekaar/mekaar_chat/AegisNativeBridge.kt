@@ -149,13 +149,11 @@ object AegisNativeBridge {
 
     /**
      * Memeriksa apakah suatu ruang obrolan atau pengirim sedang berstatus Vault Terkunci.
-     * Mengembalikan true jika pesan HARUS disamarkan menjadi generic "MEKAAR: Pesan baru masuk".
+     * Evaluasi dilakukan ketat berdasarkan himpunan room & kontak per-slot yang disinkronkan Dart
+     * (tidak lagi menggunakan boolean global yang mematikan penyamaran seluruh slot lain).
      */
     fun isRoomVaultLocked(context: Context, roomId: String?, senderId: String?): Boolean {
         val prefs = context.getSharedPreferences(PREFS_VAULT, Context.MODE_PRIVATE)
-        val isUnlocked = prefs.getBoolean(KEY_VAULT_UNLOCKED, false)
-        if (isUnlocked) return false
-
         val hiddenRooms = prefs.getStringSet(KEY_HIDDEN_ROOMS, emptySet()) ?: emptySet()
         val hiddenContacts = prefs.getStringSet(KEY_HIDDEN_CONTACTS, emptySet()) ?: emptySet()
 

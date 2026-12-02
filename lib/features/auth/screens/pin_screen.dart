@@ -198,20 +198,23 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               });
             } else {
               HapticService.trigger(MekaarHapticIntent.success);
-              final pendingRoute = ref
-                  .read(autoLockControllerProvider)
-                  .consumePendingRoute(isMasterAuth: true);
+              final autoLock = ref.read(autoLockControllerProvider);
+              autoLock.markAppUnlocked();
+              final pendingRoutes = autoLock.consumePendingRoutes(
+                isMasterAuth: true,
+              );
 
               if (authState.needsUsername) {
                 Navigator.pushReplacementNamed(context, AppRoutes.setUsername);
               } else {
                 Navigator.pushReplacementNamed(context, AppRoutes.home);
-              }
-
-              if (pendingRoute != null) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  handleNotificationRoute(pendingRoute);
-                });
+                if (pendingRoutes.isNotEmpty) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    for (final route in pendingRoutes) {
+                      handleNotificationRoute(route, bypassLockCheck: true);
+                    }
+                  });
+                }
               }
             }
           }
@@ -298,20 +301,23 @@ class _PinScreenState extends ConsumerState<PinScreen> {
           if (!mounted) return;
           HapticService.trigger(MekaarHapticIntent.success);
 
-          final pendingRoute = ref
-              .read(autoLockControllerProvider)
-              .consumePendingRoute(isMasterAuth: !isDuress && !isDecoy);
+          final autoLock = ref.read(autoLockControllerProvider);
+          autoLock.markAppUnlocked();
+          final pendingRoutes = autoLock.consumePendingRoutes(
+            isMasterAuth: !isDuress && !isDecoy,
+          );
 
           if (authState.needsUsername) {
             Navigator.pushReplacementNamed(context, AppRoutes.setUsername);
           } else {
             Navigator.pushReplacementNamed(context, AppRoutes.home);
-          }
-
-          if (pendingRoute != null) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              handleNotificationRoute(pendingRoute);
-            });
+            if (pendingRoutes.isNotEmpty) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                for (final route in pendingRoutes) {
+                  handleNotificationRoute(route, bypassLockCheck: true);
+                }
+              });
+            }
           }
         }
       } else {

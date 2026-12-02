@@ -14,6 +14,7 @@ import 'package:mekaar_chat/features/chat/providers/message_notification_listene
 import 'package:mekaar_chat/features/chat/providers/chat_provider.dart';
 import 'package:mekaar_chat/features/chat/screens/incoming_call_screen.dart';
 import 'package:mekaar_chat/data/repositories/trip_repository.dart';
+import 'package:mekaar_chat/data/repositories/contact_repository.dart';
 import 'package:mekaar_chat/data/services/deep_link_service.dart';
 import 'package:mekaar_chat/data/repositories/private_contact_repository.dart';
 import 'package:mekaar_chat/features/chat/providers/private_vault_provider.dart';
@@ -197,30 +198,80 @@ Future<void> _initializeSecondaryServices() async {
       }
     }(),
   ]);
+  flushColdStartNotificationRoutes();
+}
+
+final List<NotificationRoute> _coldStartPendingRoutes = <NotificationRoute>[];
+
+@visibleForTesting
+int get debugColdStartPendingRouteCount => _coldStartPendingRoutes.length;
+
+@visibleForTesting
+void debugResetColdStartRoutes() => _coldStartPendingRoutes.clear();
+
+void _enqueueColdStartRoute(NotificationRoute route) {
+  final key = '${route.type.name}:${route.roomId ?? route.callId ?? route.sessionId ?? ''}';
+  _coldStartPendingRoutes.removeWhere(
+    (r) => '${r.type.name}:${r.roomId ?? r.callId ?? r.sessionId ?? ''}' == key,
+  );
+  if (_coldStartPendingRoutes.length >= 10) {
+    _coldStartPendingRoutes.removeAt(0);
+  }
+  _coldStartPendingRoutes.add(route);
+}
+
+/// Menyalurkan rute notifikasi yang tiba saat cold start sebelum Navigator siap.
+void flushColdStartNotificationRoutes() {
+  if (_coldStartPendingRoutes.isEmpty) return;
+  final context = AppNavigator.currentContext;
+  if (context == null || !context.mounted) return;
+  final queued = List<NotificationRoute>.from(_coldStartPendingRoutes);
+  _coldStartPendingRoutes.clear();
+  for (final route in queued) {
+    handleNotificationRoute(route);
+  }
 }
 
 /// Pusat navigasi untuk semua jenis tap notifikasi (local maupun FCM).
 ///
 /// `message` → buka chat room; `call` → buka layar panggilan masuk;
 /// `sos` → buka viewer SOS guardian (bukan SOSActiveScreen sisi korban).
-void handleNotificationRoute(NotificationRoute route) async {
+void handleNotificationRoute(
+  NotificationRoute route, {
+  bool bypassLockCheck = false,
+}) async {
   final context = AppNavigator.currentContext;
-  if (context == null || !context.mounted) return;
+  if (context == null || !context.mounted) {
+    // Buffer rute cold-start bila Navigator belum terpasang daripada membuangnya senyap (N-10)
+    _enqueueColdStartRoute(route);
+    try {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        flushColdStartNotificationRoutes();
+      });
+    } catch (_) {}
+    return;
+  }
 
-  // ── KEAMANAN KUNCI APLIKASI (App Lock Security Guard) ──
+  // ── KEAMANAN KUNCI APLIKASI (App Lock Security Guard - Fail-Closed) ──
   // Cegah pembukaan pesan saat aplikasi sedang terkunci di PinScreen
   // atau saat Auto-Lock jatuh tempo di background.
-  try {
-    final container = ProviderScope.containerOf(context, listen: false);
-    final autoLock = container.read(autoLockControllerProvider);
-    if (autoLock.isAppLockedWithContainer(container)) {
-      autoLock.setPendingRoute(route);
-      if (!autoLock.isLockScreenActive) {
-        autoLock.lockApplicationWithContainer(container);
+  if (!bypassLockCheck) {
+    try {
+      final container = ProviderScope.containerOf(context, listen: false);
+      final autoLock = container.read(autoLockControllerProvider);
+      if (autoLock.isAppLockedWithContainer(container)) {
+        autoLock.setPendingRoute(route);
+        if (!autoLock.isLockScreenActive) {
+          autoLock.lockApplicationWithContainer(container);
+        }
+        return;
       }
+    } catch (_) {
+      // Fail-closed: bila container/provider lock gagal dibaca, tahan rute rather than bypass.
+      _enqueueColdStartRoute(route);
       return;
     }
-  } catch (_) {}
+  }
 
   switch (route.type) {
     case NotificationRouteType.message:
@@ -306,22 +357,52 @@ void handleNotificationRoute(NotificationRoute route) async {
             return;
           }
 
-          bool isUnlocked = false;
+          int targetSlot = 1;
+          bool isSlotUnlocked = false;
           try {
             final container = ProviderScope.containerOf(context, listen: false);
-            isUnlocked = container.read(privateVaultUnlockedProvider);
+            if (otherUserId != null && otherUserId.isNotEmpty) {
+              final contacts = container.read(userContactsProvider).valueOrNull ?? const [];
+              for (final c in contacts) {
+                if (c.contactUserId == otherUserId && c.isVaulted) {
+                  targetSlot = c.vaultSlot;
+                  break;
+                }
+              }
+            }
+            final unlockedSlots = container.read(unlockedVaultSlotsProvider);
+            isSlotUnlocked =
+                unlockedSlots.contains(targetSlot) ||
+                container.read(privateVaultUnlockedProvider);
           } catch (_) {}
 
-          if (!isUnlocked) {
-            // Arahkan ke layar utama dan minta PIN Vault terlebih dahulu
+          if (!isSlotUnlocked) {
+            // Pastikan tidak pernah menumpuk dialog vault di atas PinScreen (N-11)
+            if (AppNavigator.currentRouteName == AppRoutes.pin) {
+              try {
+                final container =
+                    ProviderScope.containerOf(context, listen: false);
+                container.read(autoLockControllerProvider).setPendingRoute(route);
+              } catch (_) {}
+              return;
+            }
+            // Arahkan ke layar utama dan minta kode akses slot Vault terlebih dahulu
             Navigator.of(context).popUntil((r) => r.isFirst);
-            final unlocked =
-                await PrivateVaultDialogs.showUnlockPasscodeDialog(context);
+            final unlocked = await PrivateVaultDialogs.showUnlockPasscodeDialog(
+              context,
+              null,
+              targetSlot,
+            );
             if (!context.mounted) return;
             if (unlocked) {
               try {
                 final container =
                     ProviderScope.containerOf(context, listen: false);
+                final currentSlots = container.read(unlockedVaultSlotsProvider);
+                container.read(unlockedVaultSlotsProvider.notifier).state = {
+                  ...currentSlots,
+                  targetSlot,
+                };
                 container.read(privateVaultUnlockedProvider.notifier).state =
                     true;
               } catch (_) {}

@@ -371,6 +371,21 @@ Deno.serve(async (req: Request) => {
         );
         if (deviceTokens.length === 0) continue;
 
+        // Periksa apakah penerima menyembunyikan pengirim di Private Vault (N-02):
+        // Samarkan nama pengirim & cuplikan pesan pada APNs iOS dan FCM data agar
+        // lockscreen OS tidak pernah membocorkan identitas kontak tersembunyi.
+        const { data: vaultMsgContact } = await supabaseClient
+          .from("user_contacts")
+          .select("is_vaulted")
+          .eq("user_id", p.profile_id)
+          .eq("contact_user_id", msg.sender_id)
+          .eq("is_vaulted", true)
+          .maybeSingle();
+
+        const isVaultedForRecipient = !!vaultMsgContact;
+        const effectiveSenderName = isVaultedForRecipient ? "MEKAAR" : senderName;
+        const effectiveTitle = isVaultedForRecipient ? "MEKAAR" : senderName;
+
         // MEKAAR Zero-Trust & Rich Notification:
         // Pesan dikirim sebagai DATA-ONLY push ke FCM (tanpa blok display 'notification').
         // Ini mencegah Google Play Services menampilkan notifikasi statis "MEKAAR: Pesan baru masuk" secara sepihak.
@@ -391,6 +406,9 @@ Deno.serve(async (req: Request) => {
             : msg.is_encrypted
             ? "Pesan baru masuk"
             : (msg.content?.slice(0, 100) || "Pesan baru masuk");
+        const effectiveBody = isVaultedForRecipient
+          ? "Pesan baru masuk"
+          : bodySnippet;
 
         for (const dt of deviceTokens) {
           results.push(
@@ -403,11 +421,12 @@ Deno.serve(async (req: Request) => {
                 roomId: msg.room_id,
                 messageId: msg.id,
                 senderId: msg.sender_id,
-                senderName: senderName,
-                title: senderName,
-                body: bodySnippet,
+                senderName: effectiveSenderName,
+                title: effectiveTitle,
+                body: effectiveBody,
                 msgType: msg.msg_type || "text",
                 isEncrypted: msg.is_encrypted ? "true" : "false",
+                isVaultMasked: isVaultedForRecipient ? "true" : "false",
               },
               android: {
                 priority: "high",
@@ -419,8 +438,8 @@ Deno.serve(async (req: Request) => {
                     sound: "default",
                     "content-available": 1,
                     alert: {
-                      title: senderName,
-                      body: bodySnippet,
+                      title: effectiveTitle,
+                      body: effectiveBody,
                     },
                   },
                 },

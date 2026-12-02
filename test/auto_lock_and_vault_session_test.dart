@@ -77,7 +77,7 @@ void main() {
   });
 
   group('Private Vault Dialog Title & Legacy Elimination Tests', () {
-    testWidgets('showUnlockPasscodeDialog menampilkan judul Verifikasi PIN Master tanpa teks Profil 1', (tester) async {
+    testWidgets('showUnlockPasscodeDialog menampilkan judul Buka Kontak Tersembunyi tanpa teks Profil 1', (tester) async {
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
@@ -101,8 +101,9 @@ void main() {
       await tester.tap(find.text('Buka Dialog'));
       await tester.pumpAndSettle();
 
-      // Verifikasi: Judul adalah 'Verifikasi PIN Master', BUKAN 'Buka Profil 1'
-      expect(find.text('Verifikasi PIN Master'), findsOneWidget);
+      // Verifikasi: Judul adalah 'Buka Kontak Tersembunyi', BUKAN 'Verifikasi PIN Master' atau 'Buka Profil 1'
+      expect(find.text('Buka Kontak Tersembunyi'), findsOneWidget);
+      expect(find.text('Verifikasi PIN Master'), findsNothing);
       expect(find.text('Buka Profil 1'), findsNothing);
       expect(find.text('Profil 1'), findsNothing);
 

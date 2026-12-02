@@ -68,7 +68,7 @@ class MasterSessionBootstrap {
             ref.read(hiddenContactUserIdsProvider.notifier).loadHiddenContacts(),
             ref.read(hiddenRoomIdsProvider.notifier).loadHiddenRooms(),
           ]).timeout(const Duration(seconds: 2));
-          unawaited(vaultRepo.syncToNativeVault(isVaultUnlocked: !isDecoy));
+          unawaited(vaultRepo.syncToNativeVault(isVaultUnlocked: false));
           if (!isDecoy) {
             unawaited(GuestSessionGuard.restoreMasterPreferences(ref));
           }

@@ -479,8 +479,10 @@ class _UnlockPasscodeDialogState extends State<_UnlockPasscodeDialog> {
       });
       return;
     }
+    final hasConfiguredSlotPasscode = await repo.hasSlotPasscode(widget.slot);
     bool isMatch = await repo.verifySlotPasscode(widget.slot, code);
-    if (!isMatch) {
+    if (!isMatch && !hasConfiguredSlotPasscode) {
+      // Hanya fallback ke PIN Master bila pengguna memang belum pernah mengatur passcode slot vault
       final authRepo = ref != null
           ? ref.read(authRepositoryProvider)
           : AuthRepository(SupabaseService());
@@ -513,13 +515,19 @@ class _UnlockPasscodeDialogState extends State<_UnlockPasscodeDialog> {
         color: MekaarColors.guardianTeal,
         size: 28,
       ),
-      title: 'Verifikasi PIN Master',
-      message:
-          'Masukkan 6 digit PIN Master Anda untuk membuka ${widget.displayName}.',
+      title: 'Buka Kontak Tersembunyi',
       customContent: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          Text(
+            'Masukkan kode akses rahasia untuk membuka ${widget.displayName}.',
+            style: TextStyle(
+              fontSize: 13.5,
+              height: 1.4,
+              color: MekaarColors.textSecondaryOf(context),
+            ),
+          ),
           const SizedBox(height: 12),
           TextField(
             controller: _codeController,
@@ -529,7 +537,7 @@ class _UnlockPasscodeDialogState extends State<_UnlockPasscodeDialog> {
             autocorrect: false,
             enableSuggestions: false,
             decoration: InputDecoration(
-              hintText: 'PIN Master',
+              hintText: 'Kode akses rahasia',
               errorText: _errorMessage,
               filled: true,
               fillColor: MekaarColors.surface2Of(context),

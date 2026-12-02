@@ -177,29 +177,66 @@ final autoLockTimeoutProvider =
 class AutoLockController {
   DateTime? _lastPausedAt;
   bool _isLockScreenActive = false;
-  NotificationRoute? _pendingNotificationRoute;
+  final List<NotificationRoute> _pendingRoutes = <NotificationRoute>[];
+  static const int _maxPendingRoutes = 10;
 
   bool get isLockScreenActive => _isLockScreenActive;
-  NotificationRoute? get pendingNotificationRoute => _pendingNotificationRoute;
+  NotificationRoute? get pendingNotificationRoute =>
+      _pendingRoutes.isNotEmpty ? _pendingRoutes.last : null;
+  List<NotificationRoute> get pendingNotificationRoutes =>
+      List.unmodifiable(_pendingRoutes);
 
   void markPinScreenActive(bool active) {
     _isLockScreenActive = active;
+  }
+
+  /// Menandai aplikasi resmi terbuka oleh autentikasi valid dan menghapus stempel pause
+  /// agar rute notifikasi tertunda tidak mengunci ulang aplikasi saat replay.
+  void markAppUnlocked() {
+    _isLockScreenActive = false;
+    _lastPausedAt = null;
   }
 
   void onAppPaused() {
     _lastPausedAt = DateTime.now().toUtc();
   }
 
-  /// Mendaftarkan rute notifikasi yang tertahan saat aplikasi terkunci.
-  void setPendingRoute(NotificationRoute route) {
-    _pendingNotificationRoute = route;
+  String _routeTargetKey(NotificationRoute route) {
+    final target = switch (route.type) {
+      NotificationRouteType.message => route.roomId ?? '',
+      NotificationRouteType.call => route.callId ?? route.roomId ?? '',
+      NotificationRouteType.sos => route.sessionId ?? '',
+    };
+    return '${route.type.name}:$target';
   }
 
-  /// Mengambil rute yang tertunda jika PIN master sukses, atau membuang jika duress/decoy.
+  /// Menambahkan rute notifikasi ke antrean tertunda saat aplikasi terkunci
+  /// (dengan deduplikasi target rute agar antrean tetap rapi).
+  void enqueuePendingRoute(NotificationRoute route) {
+    final key = _routeTargetKey(route);
+    _pendingRoutes.removeWhere((existing) => _routeTargetKey(existing) == key);
+    if (_pendingRoutes.length >= _maxPendingRoutes) {
+      _pendingRoutes.removeAt(0);
+    }
+    _pendingRoutes.add(route);
+  }
+
+  /// Mendaftarkan rute notifikasi yang tertahan saat aplikasi terkunci.
+  void setPendingRoute(NotificationRoute route) => enqueuePendingRoute(route);
+
+  /// Mengambil rute terakhir yang tertunda jika PIN master sukses, atau membuang seluruhnya jika duress/decoy.
   NotificationRoute? consumePendingRoute({required bool isMasterAuth}) {
-    final route = _pendingNotificationRoute;
-    _pendingNotificationRoute = null;
-    return isMasterAuth ? route : null;
+    final routes = consumePendingRoutes(isMasterAuth: isMasterAuth);
+    return routes.isNotEmpty ? routes.last : null;
+  }
+
+  /// Mengambil seluruh antrean rute tertunda berurutan jika PIN master sukses,
+  /// atau membuang seluruh antrean secara senyap jika duress/decoy.
+  List<NotificationRoute> consumePendingRoutes({required bool isMasterAuth}) {
+    if (_pendingRoutes.isEmpty) return const <NotificationRoute>[];
+    final snapshot = List<NotificationRoute>.from(_pendingRoutes);
+    _pendingRoutes.clear();
+    return isMasterAuth ? snapshot : const <NotificationRoute>[];
   }
 
   /// Mengevaluasi apakah aplikasi sedang dalam status terkunci.
