@@ -860,11 +860,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
                     return ListTile(
                       leading: Icon(
-                        selected
-                            ? SolarIconsBold.checkCircle
-                            : (isOff
-                                ? SolarIconsOutline.lockUnlocked
-                                : SolarIconsOutline.clockCircle),
+                        isOff
+                            ? SolarIconsOutline.lockUnlocked
+                            : SolarIconsOutline.clockCircle,
                         color: selected
                             ? MekaarColors.primaryOf(sheetContext)
                             : null,
@@ -1084,9 +1082,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     final selected = opt.$1 == current;
                     return ListTile(
                       leading: Icon(
-                        selected
-                            ? SolarIconsBold.checkCircle
-                            : SolarIconsOutline.shieldUser,
+                        SolarIconsOutline.shieldUser,
                         color: selected
                             ? MekaarColors.primaryOf(context)
                             : null,
@@ -1204,9 +1200,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     const Divider(),
                     ListTile(
                       leading: Icon(
-                        currentMode == 'contacts_only'
-                            ? SolarIconsBold.checkCircle
-                            : SolarIconsOutline.usersGroupRounded,
+                        SolarIconsOutline.usersGroupRounded,
                         color: currentMode == 'contacts_only'
                             ? MekaarColors.guardianTeal
                             : null,
@@ -1231,9 +1225,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                     ListTile(
                       leading: Icon(
-                        currentMode == 'everyone'
-                            ? SolarIconsBold.checkCircle
-                            : SolarIconsOutline.globus,
+                        SolarIconsOutline.globus,
                         color: currentMode == 'everyone'
                             ? MekaarColors.guardianTeal
                             : null,
@@ -1294,9 +1286,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     final selected = privacy == current;
                     return ListTile(
                       leading: Icon(
-                        selected
-                            ? SolarIconsBold.checkCircle
-                            : SolarIconsOutline.user,
+                        SolarIconsOutline.user,
                         color: selected
                             ? MekaarColors.primaryOf(context)
                             : null,
@@ -1355,9 +1345,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     final selected = hours == current;
                     return ListTile(
                       leading: Icon(
-                        selected
-                            ? SolarIconsBold.checkCircle
-                            : SolarIconsOutline.stopwatch,
+                        SolarIconsOutline.stopwatch,
                         color: selected
                             ? MekaarColors.primaryOf(context)
                             : null,
@@ -1379,6 +1367,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       },
                     );
                   }),
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(
+                      MekaarCopy.defaultDisappearingSheetNote,
+                      style: MekaarTypography.bodySM.copyWith(
+                        color: MekaarColors.textSecondaryOf(context),
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                 ],
               ),
@@ -1414,9 +1413,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     final selected = privacy == current;
                     return ListTile(
                       leading: Icon(
-                        selected
-                            ? SolarIconsBold.checkCircle
-                            : SolarIconsOutline.user,
+                        SolarIconsOutline.user,
                         color: selected
                             ? MekaarColors.primaryOf(context)
                             : null,

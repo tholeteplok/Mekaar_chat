@@ -9,7 +9,9 @@ import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/widgets/mekaar_bottom_nav.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
+import '../../../data/services/local_storage_usage_service.dart';
 import '../../../data/services/notification_service.dart';
+import '../../auth/providers/auth_provider.dart';
 import '../../guardian/screens/guardian_list_screen.dart';
 import '../../settings/screens/settings_screen.dart';
 import '../../guardian/providers/guardian_provider.dart';
@@ -93,8 +95,22 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         ref.read(activeRoomIdProvider.notifier).state = null;
+        unawaited(_runStartupCacheAutoClean());
       }
     });
+  }
+
+  Future<void> _runStartupCacheAutoClean() async {
+    try {
+      final authState = ref.read(authProvider);
+      final accountId = authState.user?.id ?? authState.profile?.id;
+      final storage = LocalStorageUsageService();
+      final interval = await storage.loadAutoCleanInterval(accountId: accountId);
+      await storage.runAutoCleanIfNeeded(
+        interval: interval,
+        accountId: accountId,
+      );
+    } catch (_) {}
   }
 
   @override

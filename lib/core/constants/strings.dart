@@ -278,12 +278,14 @@ abstract final class MekaarCopy {
   // Paket 3 Higiene Pengaturan (L6-1, L6-2, L6-3, L6-4)
   static const String avatarPrivacyTitle = 'Foto Profil';
   static const String bioPrivacyTitle = 'Bio & Info Profil';
-  static const String defaultDisappearingTitle = 'Timer Pesan Default';
+  static const String defaultDisappearingTitle = 'Pesan Menghilang Default';
   static const String defaultDisappearingSubtitle =
-      'Berlaku otomatis untuk obrolan dan grup baru yang Anda mulai';
+      'Pesan di obrolan dan grup baru yang Anda mulai akan terhapus otomatis setelah durasi yang dipilih.';
+  static const String defaultDisappearingSheetNote =
+      'Anda tetap dapat mengubahnya untuk tiap obrolan dari info kontak atau grup.';
   static const String storageAndDataTitle = 'Penyimpanan & Data';
   static const String storageAndDataSubtitle =
-      'Cache media lokal dan retensi server 7 hari';
+      'Cache media, basis data & retensi server';
   static const String storageScreenTitle = 'Penyimpanan & Data';
   static const String storageLocalCacheTitle = 'Cache Media Lokal';
   static const String storageLocalCacheSubtitle =
@@ -292,6 +294,13 @@ abstract final class MekaarCopy {
   static const String storageClearCacheConfirmTitle = 'Bersihkan Cache Media?';
   static const String storageClearCacheConfirmMessage =
       'Berkas media sementara di perangkat akan dihapus untuk menghemat ruang. Pesan teks terenkripsi dan isi Brankas tetap aman.';
+  static const String storageAutoCleanTitle = 'Bersihkan Cache Otomatis';
+  static const String storageAutoCleanSubtitle =
+      'Hapus berkas media terdekripsi yang lebih lama dari batas waktu ini.';
+  static const String storageAppSectionTitle = 'Penyimpanan Aplikasi';
+  static const String storageChatDatabaseTitle = 'Basis Data Obrolan';
+  static const String storageVaultFilesTitle = 'Brankas Berkas';
+  static const String storageTotalTitle = 'Total Penyimpanan';
   static const String storageServerRetentionTitle = 'Retensi Media Server';
   static const String storageServerRetentionSubtitle =
       'Berkas media di server otomatis dibersihkan setelah 7 hari (atau seketika saat pesan ditarik untuk semua) demi keamanan dan efisiensi ruang.';
@@ -299,4 +308,8 @@ abstract final class MekaarCopy {
   static const String settingsSearchEmptyTitle = 'Pengaturan Tidak Ditemukan';
   static const String settingsSearchEmptyMessage =
       'Coba kata kunci lain seperti privasi, kunci, tema, atau penyimpanan.';
+
+  // Temuan #7: Kode QR Profil
+  static const String myQrPermanentNotice =
+      'Kode ini permanen untuk akunmu. Bagikan hanya kepada orang yang kamu percaya — siapa pun yang memindainya dapat mengirim permintaan pertemanan kepadamu.';
 }

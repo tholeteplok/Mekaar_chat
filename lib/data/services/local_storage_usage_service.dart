@@ -1,33 +1,139 @@
 import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import '../../core/widgets/bubbles/bubble_media_helper.dart';
+import 'aegis_shredder_service.dart';
+import 'database_key_service.dart';
 
-/// Ringkasan penggunaan cache media terdekripsi lokal.
+/// Kategori media cache berdasarkan ekstensi berkas `decrypted_<id>.<ext>`.
+enum MediaCacheCategory {
+  photos('Foto'),
+  videos('Video'),
+  audio('Suara'),
+  documents('Dokumen & lainnya');
+
+  final String label;
+  const MediaCacheCategory(this.label);
+
+  static const Set<String> _photoExts = {'jpg', 'jpeg', 'png', 'webp', 'gif'};
+  static const Set<String> _videoExts = {'mp4', 'mov', 'mkv', 'webm'};
+  static const Set<String> _audioExts = {'mp3', 'm4a', 'ogg', 'opus', 'wav'};
+
+  static MediaCacheCategory fromFileName(String fileName) {
+    final dotIndex = fileName.lastIndexOf('.');
+    if (dotIndex == -1 || dotIndex == fileName.length - 1) {
+      return MediaCacheCategory.documents;
+    }
+    final ext = fileName.substring(dotIndex + 1).toLowerCase();
+    if (_photoExts.contains(ext)) return MediaCacheCategory.photos;
+    if (_videoExts.contains(ext)) return MediaCacheCategory.videos;
+    if (_audioExts.contains(ext)) return MediaCacheCategory.audio;
+    return MediaCacheCategory.documents;
+  }
+}
+
+/// Agregat ukuran dan jumlah berkas cache untuk satu kategori media.
+class MediaCacheCategoryUsage {
+  final int bytes;
+  final int fileCount;
+
+  const MediaCacheCategoryUsage({
+    required this.bytes,
+    required this.fileCount,
+  });
+}
+
+/// Pilihan interval pembersihan otomatis cache media terdekripsi (`Item 3`).
+enum AutoCacheCleanInterval {
+  oneDay(1, 'Setelah 1 hari'),
+  oneWeek(7, 'Setelah 1 minggu'),
+  oneMonth(30, 'Setelah 1 bulan'),
+  never(0, 'Tidak pernah (manual saja)');
+
+  final int days;
+  final String label;
+  const AutoCacheCleanInterval(this.days, this.label);
+
+  static AutoCacheCleanInterval fromStorage(String? raw) {
+    if (raw == null) return AutoCacheCleanInterval.oneWeek;
+    return AutoCacheCleanInterval.values.firstWhere(
+      (e) => e.name == raw,
+      orElse: () => AutoCacheCleanInterval.oneWeek,
+    );
+  }
+}
+
+/// Ringkasan penggunaan cache media terdekripsi lokal, database obrolan, dan Brankas.
 class LocalStorageUsageSnapshot {
   final int mediaCacheBytes;
   final int mediaCacheFileCount;
+  final Map<MediaCacheCategory, MediaCacheCategoryUsage> categories;
+  final int? chatDatabaseBytes;
+  final int? vaultBytes;
+  final bool showVaultRow;
 
   const LocalStorageUsageSnapshot({
     required this.mediaCacheBytes,
     required this.mediaCacheFileCount,
+    this.categories = const {},
+    this.chatDatabaseBytes,
+    this.vaultBytes,
+    this.showVaultRow = false,
   });
 
   String get formattedSize => LocalStorageUsageService.formatBytes(mediaCacheBytes);
+
+  /// Daftar kategori tidak kosong, urut mengikuti [MediaCacheCategory.values].
+  List<MapEntry<MediaCacheCategory, MediaCacheCategoryUsage>>
+  get nonEmptyCategories {
+    return MediaCacheCategory.values
+        .map((cat) {
+          final usage = categories[cat];
+          if (usage == null || (usage.fileCount <= 0 && usage.bytes <= 0)) {
+            return null;
+          }
+          return MapEntry(cat, usage);
+        })
+        .whereType<MapEntry<MediaCacheCategory, MediaCacheCategoryUsage>>()
+        .toList();
+  }
+
+  /// Jumlah semua baris penyimpanan yang ditampilkan + cache media.
+  int get totalStorageBytes =>
+      mediaCacheBytes +
+      (chatDatabaseBytes ?? 0) +
+      (showVaultRow ? (vaultBytes ?? 0) : 0);
 }
 
 /// Mengukur dan membersihkan berkas cache media terdekripsi (`decrypted_*`)
-/// di direktori temporer perangkat tanpa menyentuh database riwayat obrolan
-/// (SQLCipher) maupun berkas di dalam Brankas.
+/// di direktori temporer perangkat, serta mengukur ukuran SQLCipher DB & Brankas
+/// aktif sesuai isolasi sesi (`Master` / `Tamu` / `Duress`).
 class LocalStorageUsageService {
   final Future<Directory> Function() _tempDirProvider;
+  final Future<String> Function() _databasesDirProvider;
+  final Future<Directory> Function() _appDocsDirProvider;
+  final Future<bool> Function(String path) _shredFile;
 
   LocalStorageUsageService({
     Future<Directory> Function()? tempDirProvider,
-  }) : _tempDirProvider = tempDirProvider ?? getTemporaryDirectory;
+    Future<String> Function()? databasesDirProvider,
+    Future<Directory> Function()? appDocsDirProvider,
+    Future<bool> Function(String path)? shredFile,
+  }) : _tempDirProvider = tempDirProvider ?? getTemporaryDirectory,
+       _databasesDirProvider = databasesDirProvider ?? getDatabasesPath,
+       _appDocsDirProvider =
+           appDocsDirProvider ?? getApplicationDocumentsDirectory,
+       _shredFile = shredFile ?? AegisShredderService.instance.shredFile;
 
   static const String decryptedCachePrefix = 'decrypted_';
+  static const String _masterDbFileName = 'mekaar_local_messages.db';
+  static const String _decoyDbFileName = 'mekaar_decoy.db';
+  static const String _vaultFolderName = 'vault_files';
+  static const String _autoCleanPrefPrefix = 'mekaar_auto_cache_clean_interval_';
+  static const String _lastCleanedPrefPrefix = 'mekaar_cache_last_cleaned_at_';
 
   static String formatBytes(int bytes) {
     if (bytes <= 0) return '0 B';
@@ -40,14 +146,108 @@ class LocalStorageUsageService {
     return '${gb.toStringAsFixed(2)} GB';
   }
 
-  bool _isMediaCacheFile(FileSystemEntity entity) {
-    if (entity is! File) return false;
-    final name = entity.uri.pathSegments.isNotEmpty
-        ? entity.uri.pathSegments.last
-        : entity.path.split(Platform.pathSeparator).last;
-    return name.startsWith(decryptedCachePrefix);
+  static String _accountSuffix(String? accountId) {
+    final clean = accountId?.trim();
+    return (clean != null && clean.isNotEmpty) ? clean : 'default';
   }
 
+  static String autoCleanIntervalKey(String? accountId) =>
+      '$_autoCleanPrefPrefix${_accountSuffix(accountId)}';
+
+  static String lastCleanedAtKey(String? accountId) =>
+      '$_lastCleanedPrefPrefix${_accountSuffix(accountId)}';
+
+  static String formatRelativeCleanedAt(
+    DateTime timestamp, {
+    DateTime? now,
+  }) {
+    final ref = now ?? DateTime.now();
+    final diff = ref.difference(timestamp);
+    if (diff.isNegative || diff.inMinutes < 1) return 'baru saja';
+    if (diff.inHours < 1) return '${diff.inMinutes} menit lalu';
+    if (diff.inDays < 1) return '${diff.inHours} jam lalu';
+    if (diff.inDays < 30) return '${diff.inDays} hari lalu';
+    final dd = timestamp.day.toString().padLeft(2, '0');
+    final mm = timestamp.month.toString().padLeft(2, '0');
+    return '$dd/$mm/${timestamp.year}';
+  }
+
+  String _fileNameOf(FileSystemEntity entity) {
+    return entity.uri.pathSegments.isNotEmpty
+        ? entity.uri.pathSegments.last
+        : entity.path.split(Platform.pathSeparator).last;
+  }
+
+  bool _isMediaCacheFile(FileSystemEntity entity) {
+    if (entity is! File) return false;
+    return _fileNameOf(entity).startsWith(decryptedCachePrefix);
+  }
+
+  /// Memusnahkan berkas cache lewat AegisShredderService, dengan fallback
+  /// aman ke `File.delete()` bila shredder gagal atau berkas masih tersisa.
+  Future<bool> _shredOrDeleteFile(File file) async {
+    try {
+      await _shredFile(file.path);
+    } catch (_) {}
+
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+      return !(await file.exists());
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<AutoCacheCleanInterval> loadAutoCleanInterval({
+    String? accountId,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return AutoCacheCleanInterval.fromStorage(
+        prefs.getString(autoCleanIntervalKey(accountId)),
+      );
+    } catch (_) {
+      return AutoCacheCleanInterval.oneWeek;
+    }
+  }
+
+  Future<void> saveAutoCleanInterval(
+    AutoCacheCleanInterval interval, {
+    String? accountId,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(autoCleanIntervalKey(accountId), interval.name);
+    } catch (_) {}
+  }
+
+  Future<DateTime?> loadLastCleanedAt({String? accountId}) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final iso = prefs.getString(lastCleanedAtKey(accountId));
+      if (iso == null || iso.isEmpty) return null;
+      return DateTime.tryParse(iso);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _recordLastCleanedAt({
+    String? accountId,
+    DateTime? at,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        lastCleanedAtKey(accountId),
+        (at ?? DateTime.now()).toIso8601String(),
+      );
+    } catch (_) {}
+  }
+
+  /// Mengukur total dan rincian per kategori media dari berkas `decrypted_*`.
   Future<LocalStorageUsageSnapshot> measureMediaCache() async {
     try {
       final dir = await _tempDirProvider();
@@ -58,19 +258,40 @@ class LocalStorageUsageService {
         );
       }
 
-      int totalBytes = 0;
-      int fileCount = 0;
+      var totalBytes = 0;
+      var fileCount = 0;
+      final byteBuckets = <MediaCacheCategory, int>{};
+      final countBuckets = <MediaCacheCategory, int>{};
+
       await for (final entity in dir.list(followLinks: false)) {
         if (!_isMediaCacheFile(entity)) continue;
         try {
-          totalBytes += await (entity as File).length();
+          final file = entity as File;
+          final len = await file.length();
+          final cat = MediaCacheCategory.fromFileName(_fileNameOf(file));
+          totalBytes += len;
           fileCount++;
+          byteBuckets[cat] = (byteBuckets[cat] ?? 0) + len;
+          countBuckets[cat] = (countBuckets[cat] ?? 0) + 1;
         } catch (_) {}
+      }
+
+      final categories = <MediaCacheCategory, MediaCacheCategoryUsage>{};
+      for (final cat in MediaCacheCategory.values) {
+        final count = countBuckets[cat] ?? 0;
+        final bytes = byteBuckets[cat] ?? 0;
+        if (count > 0 || bytes > 0) {
+          categories[cat] = MediaCacheCategoryUsage(
+            bytes: bytes,
+            fileCount: count,
+          );
+        }
       }
 
       return LocalStorageUsageSnapshot(
         mediaCacheBytes: totalBytes,
         mediaCacheFileCount: fileCount,
+        categories: categories,
       );
     } catch (_) {
       return const LocalStorageUsageSnapshot(
@@ -80,22 +301,130 @@ class LocalStorageUsageService {
     }
   }
 
-  Future<int> clearMediaCache() async {
-    int deletedCount = 0;
+  Future<int?> _measureChatDatabaseBytes({required bool isDecoyDatabase}) async {
+    try {
+      final dbDir = await _databasesDirProvider();
+      final dbName = isDecoyDatabase ? _decoyDbFileName : _masterDbFileName;
+      final dbFile = File('$dbDir${Platform.pathSeparator}$dbName');
+      if (!await dbFile.exists()) return 0;
+      return await dbFile.length();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<int?> _measureVaultDirectoryBytes(VaultSpace space) async {
+    try {
+      final appDocDir = await _appDocsDirProvider();
+      final vaultDir = Directory(
+        '${appDocDir.path}${Platform.pathSeparator}$_vaultFolderName${Platform.pathSeparator}${space.folderName}',
+      );
+      if (!await vaultDir.exists()) return 0;
+
+      var total = 0;
+      await for (final entity in vaultDir.list(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is File) {
+          try {
+            total += await entity.length();
+          } catch (_) {}
+        }
+      }
+      return total;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Mengukur cache media (per kategori) + ukuran database SQLCipher + Brankas
+  /// dengan aturan isolasi sesi ketat:
+  /// - Master: Brankas master
+  /// - Tamu (`guest`): Brankas decoy saja (tanpa membocorkan master)
+  /// - Duress (`isDuressSession == true`): Brankas tidak dibaca & `showVaultRow = false`
+  Future<LocalStorageUsageSnapshot> measureStorageOverview({
+    required bool isDecoyDatabase,
+    required VaultSpace vaultSpace,
+    required bool isDuressSession,
+  }) async {
+    final cache = await measureMediaCache();
+    final dbBytes = await _measureChatDatabaseBytes(
+      isDecoyDatabase: isDecoyDatabase,
+    );
+    final showVault = !isDuressSession;
+    final vaultBytes = showVault
+        ? await _measureVaultDirectoryBytes(vaultSpace)
+        : null;
+
+    return LocalStorageUsageSnapshot(
+      mediaCacheBytes: cache.mediaCacheBytes,
+      mediaCacheFileCount: cache.mediaCacheFileCount,
+      categories: cache.categories,
+      chatDatabaseBytes: dbBytes,
+      vaultBytes: vaultBytes,
+      showVaultRow: showVault,
+    );
+  }
+
+  /// Membersihkan seluruh cache `decrypted_*` via shredder (Item 4).
+  Future<int> clearMediaCache({
+    String? accountId,
+    DateTime? now,
+  }) async {
+    var deletedCount = 0;
+    try {
+      final dir = await _tempDirProvider();
+      if (await dir.exists()) {
+        await for (final entity in dir.list(followLinks: false)) {
+          if (!_isMediaCacheFile(entity)) continue;
+          if (await _shredOrDeleteFile(entity as File)) {
+            deletedCount++;
+          }
+        }
+      }
+    } catch (_) {}
+
+    clearDecryptedMediaMemoryCache();
+    await _recordLastCleanedAt(accountId: accountId, at: now);
+    return deletedCount;
+  }
+
+  /// Menjalankan pembersihan otomatis untuk berkas `decrypted_*` yang melewati
+  /// ambang umur [interval]. Tidak menyentuh database maupun Brankas.
+  Future<int> runAutoCleanIfNeeded({
+    required AutoCacheCleanInterval interval,
+    String? accountId,
+    DateTime? now,
+  }) async {
+    if (interval == AutoCacheCleanInterval.never) return 0;
+
+    final refNow = now ?? DateTime.now();
+    final cutoff = refNow.subtract(Duration(days: interval.days));
+    var deletedCount = 0;
+
     try {
       final dir = await _tempDirProvider();
       if (await dir.exists()) {
         await for (final entity in dir.list(followLinks: false)) {
           if (!_isMediaCacheFile(entity)) continue;
           try {
-            await (entity as File).delete();
-            deletedCount++;
+            final file = entity as File;
+            final stat = await file.stat();
+            if (stat.modified.isBefore(cutoff)) {
+              if (await _shredOrDeleteFile(file)) {
+                deletedCount++;
+              }
+            }
           } catch (_) {}
         }
       }
     } catch (_) {}
 
-    clearDecryptedMediaMemoryCache();
+    if (deletedCount > 0) {
+      clearDecryptedMediaMemoryCache();
+      await _recordLastCleanedAt(accountId: accountId, at: refNow);
+    }
     return deletedCount;
   }
 }

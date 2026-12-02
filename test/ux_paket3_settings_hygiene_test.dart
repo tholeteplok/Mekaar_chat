@@ -4,11 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:mekaar_chat/core/constants/icons.dart';
 import 'package:mekaar_chat/core/constants/strings.dart';
+import 'package:mekaar_chat/core/widgets/mekaar_badge.dart';
 import 'package:mekaar_chat/data/models/blocked_user_model.dart';
 import 'package:mekaar_chat/data/models/notification_preferences.dart';
 import 'package:mekaar_chat/data/models/user_model.dart';
 import 'package:mekaar_chat/data/repositories/auth_repository.dart';
+import 'package:mekaar_chat/data/services/database_key_service.dart';
 import 'package:mekaar_chat/data/services/local_storage_usage_service.dart';
 import 'package:mekaar_chat/features/auth/providers/auth_provider.dart';
 import 'package:mekaar_chat/features/chat/providers/nearby_friends_provider.dart';
@@ -20,6 +23,7 @@ import 'package:mekaar_chat/features/settings/providers/two_fa_provider.dart';
 import 'package:mekaar_chat/features/settings/screens/settings_screen.dart';
 import 'package:mekaar_chat/features/settings/screens/storage_settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solar_icons/solar_icons.dart';
 
 class _FakeAuthRepository extends Fake implements AuthRepository {
   bool shouldThrow = false;
@@ -257,7 +261,13 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
 
       expect(find.text(MekaarCopy.storageScreenTitle), findsOneWidget);
-      expect(find.text('2.0 KB'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(MekaarBadge),
+          matching: find.text('2.0 KB'),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.text('1 berkas sementara terdekripsi di perangkat ini.'),
         findsOneWidget,
@@ -273,7 +283,13 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(find.text('0 B'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(MekaarBadge),
+          matching: find.text('0 B'),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.text('0 berkas sementara terdekripsi di perangkat ini.'),
         findsOneWidget,
@@ -281,9 +297,12 @@ void main() {
     });
   });
 
-  group('L6-1: SettingsScreen Search & Decoy Isolation Regression Guard', () {
-    Widget buildSettingsTestApp(AuthUnlockMode unlockMode) {
-      final fakeRepo = _FakeAuthRepository();
+  group('L6-1 & Temuan #8: SettingsScreen Search, Decoy Isolation & Pesan Menghilang Default', () {
+    Widget buildSettingsTestApp(
+      AuthUnlockMode unlockMode, {
+      _FakeAuthRepository? authRepo,
+    }) {
+      final fakeRepo = authRepo ?? _FakeAuthRepository();
       return ProviderScope(
         overrides: [
           authRepositoryPrivacyProvider.overrideWithValue(fakeRepo),
@@ -309,6 +328,66 @@ void main() {
         child: const MaterialApp(home: SettingsScreen()),
       );
     }
+
+    testWidgets('Temuan #8: search finds "menghilang", sheet uses single trailing check and note', (
+      tester,
+    ) async {
+      final fakeRepo = _FakeAuthRepository();
+      await tester.pumpWidget(
+        buildSettingsTestApp(AuthUnlockMode.master, authRepo: fakeRepo),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      // Cari dengan kata "menghilang" -> menemukan Pesan Menghilang Default
+      await tester.tap(find.byKey(const ValueKey('settings_search_btn')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      await tester.enterText(find.byType(TextField), 'menghilang');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text(MekaarCopy.defaultDisappearingTitle), findsOneWidget);
+      expect(find.text(MekaarCopy.defaultDisappearingSubtitle), findsOneWidget);
+
+      // Buka bottom sheet Pesan Menghilang Default
+      await tester.tap(find.text(MekaarCopy.defaultDisappearingTitle));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      final sheetFinder = find.byType(BottomSheet);
+      expect(find.text(MekaarCopy.defaultDisappearingSheetNote), findsOneWidget);
+      expect(
+        find.descendant(
+          of: sheetFinder,
+          matching: find.byIcon(SolarIconsOutline.stopwatch),
+        ),
+        findsNWidgets(4),
+      );
+      expect(
+        find.descendant(
+          of: sheetFinder,
+          matching: find.byIcon(SolarIconsBold.checkCircle),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: sheetFinder,
+          matching: find.byIcon(MekaarIcons.check),
+        ),
+        findsOneWidget,
+      );
+
+      // Pilih 7 Hari -> menyimpan 168 jam dan menutup sheet
+      await tester.tap(find.text('7 Hari'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text(MekaarCopy.defaultDisappearingSheetNote), findsNothing);
+      expect(fakeRepo.currentProfile.autoDeleteDefaultHours, 168);
+    });
 
     testWidgets('filters settings items and shows empty state for unmatched queries', (
       tester,
@@ -408,7 +487,23 @@ class _FakeLocalStorageUsageService extends LocalStorageUsageService {
   Future<LocalStorageUsageSnapshot> measureMediaCache() async => _snapshot;
 
   @override
-  Future<int> clearMediaCache() async {
+  Future<LocalStorageUsageSnapshot> measureStorageOverview({
+    required bool isDecoyDatabase,
+    required VaultSpace vaultSpace,
+    required bool isDuressSession,
+  }) async =>
+      _snapshot;
+
+  @override
+  Future<int> runAutoCleanIfNeeded({
+    required AutoCacheCleanInterval interval,
+    String? accountId,
+    DateTime? now,
+  }) async =>
+      0;
+
+  @override
+  Future<int> clearMediaCache({String? accountId, DateTime? now}) async {
     final removed = _snapshot.mediaCacheFileCount;
     _snapshot = const LocalStorageUsageSnapshot(
       mediaCacheBytes: 0,
