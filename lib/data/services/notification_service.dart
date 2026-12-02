@@ -6,7 +6,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:logger/logger.dart';
 import 'package:permission_handler/permission_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 import '../repositories/notification_preferences_repository.dart';
+import '../repositories/trip_repository.dart';
 import '../services/supabase_service.dart';
 import 'alarm_service.dart';
 import '../../core/services/haptic_service.dart';
@@ -126,17 +129,56 @@ class NotificationRoute {
   }
 }
 
+/// Top-level background notification action handler (terminated/background isolate).
+/// Wajib anotasi `@pragma('vm:entry-point')` agar Flutter AOT compiler
+/// mempertahankan simbol ini saat aplikasi tidak sedang berjalan.
+@pragma('vm:entry-point')
+Future<void> notificationTapBackground(NotificationResponse response) async {
+  await NotificationService.handleBackgroundNotificationResponse(response);
+}
+
 class NotificationService {
   static const int incomingCallNotificationId = 7001;
+  static const int sosNotificationId = 999;
+  static const int maskedVictimNotificationId = 888;
   static const String actionCallAccept = 'call_accept';
   static const String actionCallDecline = 'call_decline';
   static const String messageChannelId = 'mekaar_message_channel_v3';
   static const String groupMessageChannelId = 'mekaar_group_message_channel_v1';
   static const String legacyMessageChannelId = 'mekaar_message_channel_v2';
   static const String legacyOldMessageChannelId = 'mekaar_message_channel';
+  static const String _pendingBgActionsKey =
+      'mekaar_pending_bg_notification_actions';
   static final Logger _logger = Logger();
   static final FlutterLocalNotificationsPlugin _localNotificationsPlugin =
       FlutterLocalNotificationsPlugin();
+  static final Set<int> _activeMessageNotificationIds = <int>{};
+  static final Set<int> _activeTripNotificationIds = <int>{};
+
+  @visibleForTesting
+  static Future<void> Function(int id)? debugCancelHook;
+
+  @visibleForTesting
+  static Set<int> get debugActiveMessageNotificationIds =>
+      Set.unmodifiable(_activeMessageNotificationIds);
+
+  @visibleForTesting
+  static Set<int> get debugActiveTripNotificationIds =>
+      Set.unmodifiable(_activeTripNotificationIds);
+
+  @visibleForTesting
+  static void debugTrackMessageNotificationId(int id) =>
+      _activeMessageNotificationIds.add(id);
+
+  @visibleForTesting
+  static void debugTrackTripNotificationId(int id) =>
+      _activeTripNotificationIds.add(id);
+
+  @visibleForTesting
+  static void debugResetTrackedIds() {
+    _activeMessageNotificationIds.clear();
+    _activeTripNotificationIds.clear();
+  }
 
   // Notification Masking (blind spot #2): saat true, notifikasi di HP korban
   // disamarkan (teks benign) agar pelaku tidak curiga. Default aktif.
@@ -189,6 +231,7 @@ class NotificationService {
       await _localNotificationsPlugin.initialize(
         settings: initSettings,
         onDidReceiveNotificationResponse: _onDidReceiveNotificationResponse,
+        onDidReceiveBackgroundNotificationResponse: notificationTapBackground,
       );
       await _createNotificationChannels();
 
@@ -423,6 +466,11 @@ class NotificationService {
   /// Memastikan pemanggilan `cancel()` aman meski driver platform lokal belum
   /// terinisialisasi (mis. `LateInitializationError` di widget test).
   static Future<void> _safeCancelNotification(int id) async {
+    final hook = debugCancelHook;
+    if (hook != null) {
+      await hook(id);
+      return;
+    }
     try {
       await _localNotificationsPlugin.cancel(id: id);
     } catch (_) {}
@@ -431,6 +479,7 @@ class NotificationService {
   /// Batalkan notifikasi pesan untuk [roomId] tertentu (misal saat room dibuka).
   static Future<void> cancelMessageNotification(String roomId) async {
     final notificationId = getMessageNotificationId(roomId);
+    _activeMessageNotificationIds.remove(notificationId);
     await _safeCancelNotification(notificationId);
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
@@ -441,15 +490,256 @@ class NotificationService {
   }
 
   /// Batalkan seluruh notifikasi pesan (misal saat seluruh pesan terbaca / badge 0).
+  ///
+  /// Sengaja **terbatas hanya ke notifikasi pesan** (tidak pernah memanggil
+  /// `cancelAll()`) agar alert SOS, konfirmasi trip, panggilan, dan masking
+  /// tetap aman di tray sistem.
   static Future<void> cancelAllMessageNotifications() async {
-    try {
-      await _localNotificationsPlugin.cancelAll();
-    } catch (_) {}
+    final idsToCancel = _activeMessageNotificationIds.toList();
+    _activeMessageNotificationIds.clear();
+    for (final id in idsToCancel) {
+      if (id == sosNotificationId ||
+          id == maskedVictimNotificationId ||
+          id == incomingCallNotificationId ||
+          _activeTripNotificationIds.contains(id)) {
+        continue;
+      }
+      await _safeCancelNotification(id);
+    }
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       try {
         await const MethodChannel('com.mekaar.mekaar_chat/call_intent')
             .invokeMethod('cancelAllMessageNotifications');
       } catch (_) {}
+    }
+  }
+
+  static Future<bool> _ensureSupabaseInitializedInBackground() async {
+    if (SupabaseService.isInitialized) return true;
+    const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+    const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+    if (supabaseUrl.isEmpty || supabaseAnonKey.isEmpty) return false;
+    try {
+      await Supabase.initialize(
+        url: supabaseUrl,
+        publishableKey: supabaseAnonKey,
+      );
+      SupabaseService.markInitialized();
+      return true;
+    } catch (_) {
+      return SupabaseService.isInitialized;
+    }
+  }
+
+  static Future<void> _enqueuePendingBackgroundAction(
+    Map<String, dynamic> action,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existingRaw = prefs.getString(_pendingBgActionsKey);
+      final List<Map<String, dynamic>> queue = <Map<String, dynamic>>[];
+      if (existingRaw != null && existingRaw.isNotEmpty) {
+        final decoded = jsonDecode(existingRaw);
+        if (decoded is List) {
+          for (final item in decoded) {
+            if (item is Map) {
+              queue.add(Map<String, dynamic>.from(item));
+            }
+          }
+        }
+      }
+      queue.add(action);
+      await prefs.setString(_pendingBgActionsKey, jsonEncode(queue));
+    } catch (e) {
+      _logger.w('Gagal menyimpan antrean aksi notifikasi background: $e');
+    }
+  }
+
+  /// Memproses tombol aksi notifikasi saat aplikasi di background/terminated.
+  /// Jika isolat atau jaringan gagal, aksi diantrekan ke [SharedPreferences]
+  /// untuk disinkronkan ulang saat aplikasi dibuka ([flushPendingBackgroundActions]).
+  static Future<void> handleBackgroundNotificationResponse(
+    NotificationResponse response, {
+    Future<void> Function(
+      String tripId, {
+      required bool arrived,
+      int? snoozeMinutes,
+    })?
+    tripExecutor,
+    Future<void> Function(String callId)? callDeclineExecutor,
+  }) async {
+    final payload = response.payload;
+    if (payload == null || payload.isEmpty) return;
+
+    if (response.actionId == actionCallDecline) {
+      final route = NotificationRoute.fromPayload(payload);
+      final callId = route?.callId;
+      if (callId == null || callId.isEmpty) return;
+      await cancelIncomingCallNotification();
+
+      try {
+        if (callDeclineExecutor != null) {
+          await callDeclineExecutor(callId);
+        } else {
+          WidgetsFlutterBinding.ensureInitialized();
+          final ready = await _ensureSupabaseInitializedInBackground();
+          if (!ready) {
+            throw StateError('Supabase tidak tersedia di background isolate');
+          }
+          await SupabaseService().client
+              .from('calls')
+              .update({
+                'status': 'declined',
+                'ended_at': DateTime.now().toUtc().toIso8601String(),
+                'updated_at': DateTime.now().toUtc().toIso8601String(),
+              })
+              .eq('id', callId);
+        }
+      } catch (e) {
+        _logger.w('Antrekan tolak panggilan background ($callId): $e');
+        await _enqueuePendingBackgroundAction({
+          'kind': 'call_decline',
+          'callId': callId,
+          'ts': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+      return;
+    }
+
+    if (payload.startsWith(_tripPayloadPrefix)) {
+      final tripId = payload.substring(_tripPayloadPrefix.length);
+      final isArrived = response.actionId == 'trip_confirm_arrived';
+      final isSnooze = response.actionId == 'trip_snooze_15';
+      if (!isArrived && !isSnooze) return;
+
+      await cancelTripConfirmationNotification(tripId);
+      final snoozeMinutes = isSnooze ? 15 : null;
+
+      try {
+        if (tripExecutor != null) {
+          await tripExecutor(
+            tripId,
+            arrived: isArrived,
+            snoozeMinutes: snoozeMinutes,
+          );
+        } else {
+          WidgetsFlutterBinding.ensureInitialized();
+          final ready = await _ensureSupabaseInitializedInBackground();
+          if (!ready) {
+            throw StateError('Supabase tidak tersedia di background isolate');
+          }
+          final repo = TripRepository(SupabaseService());
+          if (isArrived) {
+            await repo.confirmArrivalManually(tripId);
+          } else if (snoozeMinutes != null) {
+            await repo.snoozeTrip(tripId, snoozeMinutes);
+          }
+        }
+      } catch (e) {
+        _logger.w('Antrekan aksi trip background ($tripId): $e');
+        await _enqueuePendingBackgroundAction({
+          'kind': 'trip_action',
+          'tripId': tripId,
+          'arrived': isArrived,
+          'snoozeMinutes': snoozeMinutes,
+          'ts': DateTime.now().toUtc().toIso8601String(),
+        });
+      }
+    }
+  }
+
+  /// Menyinkronkan antrean aksi notifikasi background yang sempat tertunda saat offline.
+  static Future<int> flushPendingBackgroundActions({
+    Future<void> Function(
+      String tripId, {
+      required bool arrived,
+      int? snoozeMinutes,
+    })?
+    tripExecutor,
+    Future<void> Function(String callId)? callDeclineExecutor,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existingRaw = prefs.getString(_pendingBgActionsKey);
+      if (existingRaw == null || existingRaw.isEmpty) return 0;
+
+      final decoded = jsonDecode(existingRaw);
+      if (decoded is! List || decoded.isEmpty) {
+        await prefs.remove(_pendingBgActionsKey);
+        return 0;
+      }
+
+      final now = DateTime.now().toUtc();
+      final remaining = <Map<String, dynamic>>[];
+      int flushedCount = 0;
+
+      for (final rawItem in decoded) {
+        if (rawItem is! Map) continue;
+        final item = Map<String, dynamic>.from(rawItem);
+        final ts = DateTime.tryParse(item['ts'] as String? ?? '');
+        if (ts != null && now.difference(ts.toUtc()).inHours >= 24) {
+          continue;
+        }
+
+        final kind = item['kind'] as String?;
+        try {
+          if (kind == 'call_decline') {
+            final callId = item['callId'] as String?;
+            if (callId == null || callId.isEmpty) continue;
+            if (callDeclineExecutor != null) {
+              await callDeclineExecutor(callId);
+            } else {
+              if (!SupabaseService.isInitialized) {
+                throw StateError('Supabase belum siap');
+              }
+              await SupabaseService().client
+                  .from('calls')
+                  .update({
+                    'status': 'declined',
+                    'ended_at': DateTime.now().toUtc().toIso8601String(),
+                    'updated_at': DateTime.now().toUtc().toIso8601String(),
+                  })
+                  .eq('id', callId);
+            }
+            flushedCount++;
+          } else if (kind == 'trip_action') {
+            final tripId = item['tripId'] as String?;
+            if (tripId == null || tripId.isEmpty) continue;
+            final arrived = item['arrived'] == true;
+            final snoozeMinutes = (item['snoozeMinutes'] as num?)?.toInt();
+            if (tripExecutor != null) {
+              await tripExecutor(
+                tripId,
+                arrived: arrived,
+                snoozeMinutes: snoozeMinutes,
+              );
+            } else {
+              if (!SupabaseService.isInitialized) {
+                throw StateError('Supabase belum siap');
+              }
+              final repo = TripRepository(SupabaseService());
+              if (arrived) {
+                await repo.confirmArrivalManually(tripId);
+              } else if (snoozeMinutes != null) {
+                await repo.snoozeTrip(tripId, snoozeMinutes);
+              }
+            }
+            flushedCount++;
+          }
+        } catch (_) {
+          remaining.add(item);
+        }
+      }
+
+      if (remaining.isEmpty) {
+        await prefs.remove(_pendingBgActionsKey);
+      } else {
+        await prefs.setString(_pendingBgActionsKey, jsonEncode(remaining));
+      }
+      return flushedCount;
+    } catch (e) {
+      _logger.w('Gagal menyinkronkan antrean aksi notifikasi background: $e');
+      return 0;
     }
   }
 
@@ -532,6 +822,7 @@ class NotificationService {
     await HapticService.trigger(MekaarHapticIntent.success);
 
     final notificationId = getMessageNotificationId(roomId, route);
+    _activeMessageNotificationIds.add(notificationId);
     final targetChannelId =
         isGroup ? groupMessageChannelId : messageChannelId;
     final targetChannelName = isGroup ? 'Pesan Grup MEKAAR' : 'Pesan MEKAAR';
@@ -692,8 +983,10 @@ class NotificationService {
       ),
     );
 
+    final tripNotifId = _tripNotificationId(tripId);
+    _activeTripNotificationIds.add(tripNotifId);
     await _safeShowNotification(
-      id: _tripNotificationId(tripId),
+      id: tripNotifId,
       title: '📍 Konfirmasi Tiba di $destinationLabel',
       body:
           'Waktu perkiraan tiba Anda telah lewat $graceMinutes menit. '
@@ -704,8 +997,11 @@ class NotificationService {
     );
   }
 
-  static Future<void> cancelTripConfirmationNotification(String tripId) =>
-      _safeCancelNotification(_tripNotificationId(tripId));
+  static Future<void> cancelTripConfirmationNotification(String tripId) {
+    final tripNotifId = _tripNotificationId(tripId);
+    _activeTripNotificationIds.remove(tripNotifId);
+    return _safeCancelNotification(tripNotifId);
+  }
 
   static Future<void> showIncomingCallNotification({
     required String callerName,

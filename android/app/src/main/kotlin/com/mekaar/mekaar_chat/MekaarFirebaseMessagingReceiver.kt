@@ -32,6 +32,12 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             }
         }
 
+        private val recentSosIds = object : java.util.LinkedHashMap<String, Long>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
+                return size > 32
+            }
+        }
+
         @Synchronized
         fun isDuplicateMessage(messageId: String?): Boolean {
             if (messageId.isNullOrEmpty()) return false
@@ -41,6 +47,18 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
                 return true
             }
             recentMessageIds[messageId] = now
+            return false
+        }
+
+        @Synchronized
+        fun isDuplicateSos(sessionId: String?): Boolean {
+            if (sessionId.isNullOrEmpty()) return false
+            val now = System.currentTimeMillis()
+            val lastSeen = recentSosIds[sessionId]
+            if (lastSeen != null && now - lastSeen < 30000) {
+                return true
+            }
+            recentSosIds[sessionId] = now
             return false
         }
     }
@@ -132,11 +150,21 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             }
 
             "sos" -> {
-                Log.d(TAG, "Menampilkan notifikasi darurat SOS native segera")
-                MekaarSosNotificationManager.showSosAlert(context, data)
-
-                // Teruskan juga ke Dart agar state sinkronisasi darurat di database berjalan
-                super.onReceive(context, intent)
+                val sessionId = data["sessionId"] ?: data["session_id"] ?: data["alertId"] ?: data["alert_id"]
+                if (AegisNativeBridge.isAppInForeground) {
+                    // Saat di foreground, biarkan pipeline Flutter (SosAlertListener + AlarmService)
+                    // yang menangani agar tidak memunculkan notifikasi & alarm ganda.
+                    Log.d(TAG, "SOS diterima saat foreground, delegasikan ke Flutter (sessionId: $sessionId)")
+                    super.onReceive(context, intent)
+                } else {
+                    if (isDuplicateSos(sessionId)) {
+                        Log.d(TAG, "Push SOS terdeteksi duplikat (sessionId: $sessionId). Drop push.")
+                        return
+                    }
+                    Log.d(TAG, "Menampilkan notifikasi darurat SOS native headless 0ms (sessionId: $sessionId)")
+                    MekaarSosNotificationManager.showSosAlert(context, data)
+                    return
+                }
             }
 
             "message" -> {

@@ -206,7 +206,25 @@ object MekaarMessageNotificationManager {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         try {
-            notificationManager.cancelAll()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                for (sbn in notificationManager.activeNotifications) {
+                    val notif = sbn.notification ?: continue
+                    val isMessageChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        notif.channelId == MESSAGE_CHANNEL_ID ||
+                            notif.channelId == GROUP_MESSAGE_CHANNEL_ID ||
+                            notif.category == NotificationCompat.CATEGORY_MESSAGE
+                    } else {
+                        notif.category == NotificationCompat.CATEGORY_MESSAGE
+                    }
+                    if (isMessageChannel) {
+                        if (sbn.tag != null) {
+                            notificationManager.cancel(sbn.tag, sbn.id)
+                        } else {
+                            notificationManager.cancel(sbn.id)
+                        }
+                    }
+                }
+            }
         } catch (_: Exception) {}
     }
 }

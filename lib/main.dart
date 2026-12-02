@@ -179,6 +179,8 @@ Future<void> _initializeSecondaryServices() async {
 
         // Cek apakah app cold-started dari tap local notification
         await NotificationService.handleAppLaunchNotification();
+        // Replay aksi tombol tray background (trip / tolak panggilan) bila sempat offline
+        unawaited(NotificationService.flushPendingBackgroundActions());
       } catch (e) {
         logger.w('NotificationService initialization non-fatal error: $e');
       }

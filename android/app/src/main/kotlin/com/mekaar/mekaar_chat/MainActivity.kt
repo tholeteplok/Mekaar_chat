@@ -727,6 +727,40 @@ class MainActivity : FlutterActivity() {
             return
         }
 
+        if (action == "com.mekaar.mekaar_chat.ACTION_VIEW_SOS") {
+            val sessionId = intentToProcess.getStringExtra("sessionId")
+                ?: intentToProcess.getStringExtra("alertId")
+            val userId = intentToProcess.getStringExtra("userId")
+            val victimName = intentToProcess.getStringExtra("victimName")
+                ?: intentToProcess.getStringExtra("senderName")
+            if (!sessionId.isNullOrEmpty()) {
+                MekaarSosNotificationManager.cancelSosAlert(this, sessionId)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    setShowWhenLocked(true)
+                    setTurnScreenOn(true)
+                } else {
+                    @Suppress("DEPRECATION")
+                    window.addFlags(
+                        WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
+                        WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
+                    )
+                }
+                val payload: MutableMap<String, Any?> = mutableMapOf(
+                    "action" to "view_sos",
+                    "sessionId" to sessionId,
+                    "userId" to userId,
+                    "victimName" to victimName
+                )
+                if (callIntentChannel != null) {
+                    callIntentChannel?.invokeMethod("onSosIntent", payload)
+                } else {
+                    pendingCallIntentData = payload
+                }
+            }
+            return
+        }
+
         if (action.startsWith("com.mekaar.mekaar_chat.ACTION_")) {
             val callId = intentToProcess.getStringExtra("callId")
             val roomId = intentToProcess.getStringExtra("roomId")

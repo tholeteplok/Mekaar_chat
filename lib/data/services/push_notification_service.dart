@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -115,13 +117,27 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         ),
       );
     } else if (type == 'sos') {
+      // Pada Android, MekaarSosNotificationManager sudah menangani push SOS secara
+      // headless 0ms di background; jangan munculkan notifikasi kedua dari Dart.
+      if (!kIsWeb && Platform.isAndroid) {
+        return;
+      }
+      final sessionId =
+          data['sessionId'] as String? ?? data['session_id'] as String?;
+      if (sessionId != null && sessionId.isNotEmpty) {
+        final dedupKey = 'sos_$sessionId';
+        if (NotificationDedupService.isDuplicate(dedupKey)) {
+          return;
+        }
+        NotificationDedupService.markNotified(dedupKey);
+      }
       await NotificationService.showLocalSOSNotification(
         title: title,
         body: body,
         data: data,
         route: NotificationRoute(
           type: NotificationRouteType.sos,
-          sessionId: data['sessionId'] as String? ?? data['session_id'] as String?,
+          sessionId: sessionId,
           userId: data['userId'] as String? ?? data['user_id'] as String?,
           userName: data['victimName'] as String?,
         ),
@@ -457,6 +473,11 @@ class PushNotificationService {
         if (args is Map) {
           _handleMessageIntentPayload(Map<String, dynamic>.from(args), onNotificationClick);
         }
+      } else if (call.method == 'onSosIntent') {
+        final args = call.arguments;
+        if (args is Map) {
+          handleSosIntentPayload(Map<String, dynamic>.from(args), onNotificationClick);
+        }
       }
     });
 
@@ -467,6 +488,8 @@ class PushNotificationService {
         final map = Map<String, dynamic>.from(initialData);
         if (map['action'] == 'view_room') {
           _handleMessageIntentPayload(map, onNotificationClick);
+        } else if (map['action'] == 'view_sos') {
+          handleSosIntentPayload(map, onNotificationClick);
         } else {
           _handleCallIntentPayload(
             map,
@@ -477,6 +500,27 @@ class PushNotificationService {
     } catch (e) {
       _logger.d('Tidak ada initial call intent atau channel native belum siap: $e');
     }
+  }
+
+  /// Mengonversi intent SOS dari native (`ACTION_VIEW_SOS`) menjadi rute navigasi viewer SOS.
+  @visibleForTesting
+  static void handleSosIntentPayload(
+    Map<String, dynamic> data,
+    Function(NotificationRoute route) onNotificationClick,
+  ) {
+    final sessionId =
+        (data['sessionId'] ?? data['session_id'] ?? data['alertId']) as String?;
+    if (sessionId == null || sessionId.isEmpty) return;
+
+    final route = NotificationRoute(
+      type: NotificationRouteType.sos,
+      sessionId: sessionId,
+      userId: (data['userId'] ?? data['user_id']) as String?,
+      userName:
+          (data['victimName'] ?? data['victim_name'] ?? data['senderName'])
+              as String?,
+    );
+    onNotificationClick(route);
   }
 
   static void _handleMessageIntentPayload(

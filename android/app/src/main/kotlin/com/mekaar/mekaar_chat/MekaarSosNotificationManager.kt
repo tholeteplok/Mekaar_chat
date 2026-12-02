@@ -41,21 +41,39 @@ object MekaarSosNotificationManager {
         }
     }
 
+    fun getSosNotificationId(sessionId: String): Int {
+        return SOS_NOTIFICATION_BASE_ID + (Math.abs(sessionId.hashCode()) and 0x7FFF)
+    }
+
     fun showSosAlert(context: Context, data: Map<String, String>) {
         createChannel(context)
 
-        val senderName = data["senderName"] ?: data["sender_name"] ?: "Kontak Terpercaya"
-        val alertId = data["alertId"] ?: data["alert_id"] ?: System.currentTimeMillis().toString()
+        val victimName = data["victimName"]
+            ?: data["victim_name"]
+            ?: data["senderName"]
+            ?: data["sender_name"]
+            ?: "Kontak Terpercaya"
+        val sessionId = data["sessionId"]
+            ?: data["session_id"]
+            ?: data["alertId"]
+            ?: data["alert_id"]
+            ?: System.currentTimeMillis().toString()
+        val userId = data["userId"] ?: data["user_id"] ?: ""
+        val title = data["title"]?.takeIf { it.isNotBlank() } ?: "🚨 DARURAT — $victimName"
+        val body = data["body"]?.takeIf { it.isNotBlank() } ?: "$victimName memicu sinyal darurat SOS!"
         val lat = data["latitude"] ?: data["lat"] ?: ""
         val lng = data["longitude"] ?: data["lng"] ?: ""
 
-        val notificationId = SOS_NOTIFICATION_BASE_ID + (alertId.hashCode() and 0x7FFF)
+        val notificationId = getSosNotificationId(sessionId)
 
         val contentIntent = Intent(context, MainActivity::class.java).apply {
             action = "com.mekaar.mekaar_chat.ACTION_VIEW_SOS"
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("alertId", alertId)
-            putExtra("senderName", senderName)
+            putExtra("sessionId", sessionId)
+            putExtra("userId", userId)
+            putExtra("victimName", victimName)
+            putExtra("alertId", sessionId)
+            putExtra("senderName", victimName)
             putExtra("lat", lat)
             putExtra("lng", lng)
         }
@@ -71,8 +89,9 @@ object MekaarSosNotificationManager {
 
         val builder = NotificationCompat.Builder(context, SOS_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("🚨 PERINGATAN DARURAT (SOS)")
-            .setContentText("$senderName memicu sinyal darurat SOS!")
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -91,5 +110,12 @@ object MekaarSosNotificationManager {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(notificationId, builder.build())
+    }
+
+    fun cancelSosAlert(context: Context, sessionId: String?) {
+        if (sessionId.isNullOrEmpty()) return
+        val notificationManager =
+            context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(getSosNotificationId(sessionId))
     }
 }
