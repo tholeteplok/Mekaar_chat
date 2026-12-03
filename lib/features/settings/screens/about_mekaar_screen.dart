@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -83,7 +85,14 @@ class _AboutMekaarScreenState extends ConsumerState<AboutMekaarScreen> {
       MekaarSnackbar.error(context, info.errorMessage!);
     } else if (info.hasUpdate) {
       HapticService.trigger(MekaarHapticIntent.success);
-      _showUpdateDialog(info);
+      if (kIsWeb || !Platform.isAndroid) {
+        MekaarSnackbar.info(
+          context,
+          'Versi terbaru (${info.latestVersion}) tersedia. Pembaruan iOS dikelola melalui TestFlight / App Store.',
+        );
+      } else {
+        _showUpdateDialog(info);
+      }
     } else {
       HapticService.trigger(MekaarHapticIntent.success);
       MekaarSnackbar.success(

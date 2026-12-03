@@ -1,5 +1,6 @@
 import java.util.Properties
 import java.io.FileInputStream
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -49,21 +50,37 @@ android {
             val keystoreFile = file("mekaar_release.jks")
             val envPass: String? = System.getenv("KEYSTORE_PASSWORD")
             val propPass: String? = keystoreProperties.getProperty("storePassword")
-            val pass = if (!envPass.isNullOrEmpty()) envPass else (propPass ?: "mekaar_secure_key_2026")
+            val pass = if (!envPass.isNullOrEmpty()) envPass else propPass
+
+            val envKeyPass: String? = System.getenv("KEY_PASSWORD")
+            val propKeyPass: String? = keystoreProperties.getProperty("keyPassword")
+            val keyPass = if (!envKeyPass.isNullOrEmpty()) envKeyPass else (propKeyPass ?: pass)
+
+            val envAlias: String? = System.getenv("KEY_ALIAS")
+            val propAlias: String? = keystoreProperties.getProperty("keyAlias")
+            val alias = if (!envAlias.isNullOrEmpty()) envAlias else propAlias
 
             val isCI = System.getenv("CI") == "true" || System.getenv("GITHUB_ACTIONS") == "true"
             val isExplicitProd = project.hasProperty("prod") || System.getenv("MEKAAR_PROD") == "true"
             val isProduction = isCI || isExplicitProd
 
-            if (isProduction && keystoreFile.exists() && !pass.isNullOrEmpty()) {
-                val envKeyPass: String? = System.getenv("KEY_PASSWORD")
-                val propKeyPass: String? = keystoreProperties.getProperty("keyPassword")
-                val keyPass = if (!envKeyPass.isNullOrEmpty()) envKeyPass else (propKeyPass ?: pass)
-
-                val envAlias: String? = System.getenv("KEY_ALIAS")
-                val propAlias: String? = keystoreProperties.getProperty("keyAlias")
-                val alias = if (!envAlias.isNullOrEmpty()) envAlias else (propAlias ?: "mekaar")
-
+            if (isProduction) {
+                if (!keystoreFile.exists() ||
+                    pass.isNullOrEmpty() ||
+                    keyPass.isNullOrEmpty() ||
+                    alias.isNullOrEmpty()
+                ) {
+                    throw GradleException(
+                        "Build produksi (com.mekaar.app) membutuhkan android/app/mekaar_release.jks, " +
+                            "KEYSTORE_PASSWORD, KEY_PASSWORD, dan KEY_ALIAS yang valid. " +
+                            "Fallback password & debug signing diblokir (U-03/U-07)."
+                    )
+                }
+                storeFile = keystoreFile
+                storePassword = pass
+                keyAlias = alias
+                keyPassword = keyPass
+            } else if (keystoreFile.exists() && !pass.isNullOrEmpty() && !keyPass.isNullOrEmpty() && !alias.isNullOrEmpty()) {
                 storeFile = keystoreFile
                 storePassword = pass
                 keyAlias = alias

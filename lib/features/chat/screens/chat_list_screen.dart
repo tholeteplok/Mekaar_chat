@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -139,6 +140,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
   }
 
   Future<void> _checkForAppUpdate() async {
+    if (kIsWeb || !Platform.isAndroid) return;
     if (_updatePromptShownThisSession) return;
 
     // Jeda 1.5 detik agar render awal percakapan selesai terlebih dahulu
@@ -150,7 +152,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
       final info = await updateService.checkForUpdate();
 
       if (!mounted || _updatePromptShownThisSession) return;
-      if (info.hasUpdate) {
+      if (info.hasUpdate && info.isInAppInstallSupported) {
         _updatePromptShownThisSession = true;
         if (mounted) {
           MekaarUpdateBottomSheet.show(

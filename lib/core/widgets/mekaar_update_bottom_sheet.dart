@@ -152,6 +152,20 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
     });
   }
 
+  Future<void> _openReleasePage() async {
+    final target = widget.info.htmlUrl.isNotEmpty
+        ? widget.info.htmlUrl
+        : 'https://github.com/tholeteplok/Mekaar_chat/releases';
+    try {
+      final uri = Uri.parse(target);
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (_) {
+      if (mounted) {
+        MekaarSnackbar.error(context, 'Tidak dapat membuka halaman rilis.');
+      }
+    }
+  }
+
   Future<void> _openFallbackBrowser() async {
     final target = widget.info.downloadUrl.isNotEmpty
         ? widget.info.downloadUrl
@@ -648,15 +662,19 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
           ),
           onPressed: () {
             HapticService.trigger(MekaarHapticIntent.selection);
-            if (widget.onUpdate != null) {
+            if (!widget.info.isInAppInstallSupported) {
+              _openReleasePage();
+            } else if (widget.onUpdate != null) {
               widget.onUpdate!();
             } else {
               ref.read(updateDownloadProvider.notifier).startDownload(widget.info);
             }
           },
-          child: const Text(
-            'Perbarui Sekarang',
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+          child: Text(
+            widget.info.isInAppInstallSupported
+                ? 'Perbarui Sekarang'
+                : 'Lihat Halaman Rilis',
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
           ),
         ),
         const SizedBox(height: 6),

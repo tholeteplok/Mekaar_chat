@@ -23,6 +23,7 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
     private companion object {
@@ -338,20 +339,104 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun getPackageSigningSha256Set(pkgInfo: android.content.pm.PackageInfo): Set<String> {
+        val signatures: List<android.content.pm.Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo
+            if (signingInfo != null) {
+                signingInfo.apkContentsSigners?.toList().orEmpty() +
+                    signingInfo.signingCertificateHistory?.toList().orEmpty()
+            } else {
+                emptyList()
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures?.toList().orEmpty()
+        }
+
+        if (signatures.isEmpty()) return emptySet()
+        val md = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            md.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
+    }
+
+    private fun getPackageLongVersionCode(pkgInfo: android.content.pm.PackageInfo): Long {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.versionCode.toLong()
+        }
+    }
+
+    private fun verifyApkSignatureAndIdentity(filePath: String): Pair<Boolean, String?> {
+        val file = File(filePath)
+        if (!file.exists() || file.length() < 1024 * 1024) {
+            return Pair(false, "Berkas APK tidak ditemukan atau ukurannya tidak valid")
+        }
+
+        val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageArchiveInfo(
+                filePath,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageArchiveInfo(filePath, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageArchiveInfo(filePath, PackageManager.GET_SIGNATURES)
+        }
+
+        if (archiveInfo == null) {
+            return Pair(false, "Berkas APK korup atau tidak dapat diparsing oleh Android")
+        }
+
+        if (archiveInfo.packageName != applicationContext.packageName) {
+            return Pair(
+                false,
+                "ID paket APK (${archiveInfo.packageName}) tidak cocok dengan aplikasi terpasang (${applicationContext.packageName})"
+            )
+        }
+
+        val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.getPackageInfo(
+                applicationContext.packageName,
+                PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            )
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(applicationContext.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(applicationContext.packageName, PackageManager.GET_SIGNATURES)
+        }
+
+        val archiveVersionCode = getPackageLongVersionCode(archiveInfo)
+        val installedVersionCode = getPackageLongVersionCode(installedInfo)
+        if (archiveVersionCode < installedVersionCode) {
+            return Pair(
+                false,
+                "Versi kode APK ($archiveVersionCode) lebih rendah dari aplikasi terpasang ($installedVersionCode)"
+            )
+        }
+
+        val archiveCerts = getPackageSigningSha256Set(archiveInfo)
+        val installedCerts = getPackageSigningSha256Set(installedInfo)
+        if (archiveCerts.isEmpty() || installedCerts.isEmpty() || archiveCerts.intersect(installedCerts).isEmpty()) {
+            return Pair(false, "Sertifikat penanda tangan APK tidak cocok dengan aplikasi MEKAAR terpasang")
+        }
+
+        return Pair(true, null)
+    }
+
     private fun verifyApk(filePath: String, result: MethodChannel.Result) {
         try {
-            val file = File(filePath)
-            if (!file.exists() || file.length() < 1024 * 1024) {
-                result.success(false)
-                return
+            val (isValid, reason) = verifyApkSignatureAndIdentity(filePath)
+            if (!isValid && reason != null) {
+                Log.w(TAG, "verifyApk menolak $filePath: $reason")
             }
-            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getPackageArchiveInfo(filePath, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getPackageArchiveInfo(filePath, 0)
-            }
-            result.success(pkgInfo != null)
+            result.success(isValid)
         } catch (e: Exception) {
             Log.w(TAG, "Gagal memverifikasi APK di $filePath", e)
             result.success(false)
@@ -366,16 +451,12 @@ class MainActivity : FlutterActivity() {
                 return
             }
 
-            // Validasi integritas APK sebelum memicu installer sistem
-            val pkgInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getPackageArchiveInfo(filePath, PackageManager.PackageInfoFlags.of(0))
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getPackageArchiveInfo(filePath, 0)
-            }
-            if (pkgInfo == null) {
-                Log.e(TAG, "Berkas APK korup atau tidak dapat diparsing oleh Android: $filePath")
-                result.error("PARSE_ERROR", "Berkas APK korup atau tidak lengkap (gagal diparsing Android)", null)
+            // Validasi identitas paket, versionCode, dan sertifikat penanda tangan sebelum installer dibuka (U-01)
+            val (isValid, reason) = verifyApkSignatureAndIdentity(filePath)
+            if (!isValid) {
+                val msg = reason ?: "Berkas APK gagal lolos verifikasi integritas/sertifikat"
+                Log.e(TAG, "installApk menolak $filePath: $msg")
+                result.error("SIGNATURE_MISMATCH", msg, null)
                 return
             }
 

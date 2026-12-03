@@ -163,6 +163,9 @@ jobs:
       - name: Configure Android Release Signing Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           mkdir -p android/app
           if [ -n "$KEYSTORE_BASE64" ]; then
@@ -171,11 +174,15 @@ jobs:
             echo "::error ::KEYSTORE_BASE64 secret belum diatur di GitHub Secrets. Build release dihentikan demi keamanan."
             exit 1
           fi
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error ::KEYSTORE_PASSWORD, KEY_PASSWORD, atau KEY_ALIAS secret belum diatur di GitHub Secrets. Fallback password hardcoded sudah dihapus (U-03)."
+            exit 1
+          fi
 
       - name: Verify Firebase & Release Keystore Parity
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'mekaar_secure_key_2026' }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'mekaar' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           KEYSTORE_SHA1=$(keytool -list -v -keystore android/app/mekaar_release.jks -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" \
             | sed -n 's/^[[:space:]]*SHA1:[[:space:]]*//p' | head -n 1 | tr -d ':' | tr '[:upper:]' '[:lower:]')
@@ -222,9 +229,9 @@ jobs:
         env:
           BUILD_NAME: ${{ steps.semver.outputs.clean_version }}
           BUILD_NUMBER: ${{ steps.semver.outputs.build_number }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'mekaar_secure_key_2026' }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'mekaar_secure_key_2026' }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'mekaar' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
           mkdir -p symbols
           flutter build apk --release --split-per-abi --obfuscate --split-debug-info=./symbols --build-name="$BUILD_NAME" --build-number="$BUILD_NUMBER" --dart-define-from-file=.env

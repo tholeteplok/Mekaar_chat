@@ -99,16 +99,27 @@ class UpdateDownloadController extends StateNotifier<UpdateDownloadState> {
 
   /// Memulai atau melanjutkan proses unduhan APK pembaruan
   Future<void> startDownload(AppUpdateInfo updateInfo) async {
+    if (!updateInfo.isInAppInstallSupported) {
+      state = state.copyWith(
+        status: UpdateDownloadStatus.error,
+        info: updateInfo,
+        statusMessage: 'Tidak didukung',
+        errorMessage:
+            'Pemasangan APK dalam aplikasi hanya tersedia pada build produksi Android.',
+      );
+      return;
+    }
     if (state.isDownloading) return;
     _pauseRequested = false;
 
     final targetVersion = updateInfo.latestVersion;
     final expectedBytes = updateInfo.downloadSizeBytes;
 
-    // Cek apakah file sudah 100% tersimpan sebelumnya
+    // Cek apakah file sudah 100% tersimpan sebelumnya dan lolos verifikasi SHA-256 + sertifikat
     final isAlreadyComplete = await _updateService.isApkFullyDownloaded(
       targetVersion,
       expectedBytes,
+      expectedSha256: updateInfo.expectedSha256,
     );
 
     if (isAlreadyComplete) {
@@ -149,6 +160,7 @@ class UpdateDownloadController extends StateNotifier<UpdateDownloadState> {
         downloadUrl: updateInfo.downloadUrl,
         version: targetVersion,
         expectedTotalBytes: expectedBytes,
+        expectedSha256: updateInfo.expectedSha256,
         onProgress: (prog, received, total) {
           if (_pauseRequested) {
             throw Exception('PAUSED_BY_USER');
@@ -241,10 +253,11 @@ class UpdateDownloadController extends StateNotifier<UpdateDownloadState> {
 
     final ver = state.info?.latestVersion ?? '';
 
-    // Verifikasi integritas berkas APK sebelum menjalankan installer native
+    // Verifikasi integritas berkas APK (ZIP, SHA-256 & sertifikat native) sebelum installer
     final isValid = await _updateService.verifyApkFile(
       file,
       expectedBytes: state.totalBytes > 0 ? state.totalBytes : null,
+      expectedSha256: state.info?.expectedSha256,
     );
     if (!isValid) {
       if (ver.isNotEmpty) {
@@ -273,7 +286,10 @@ class UpdateDownloadController extends StateNotifier<UpdateDownloadState> {
     }
 
     // Periksa kembali apakah gagal karena verifikasi Android menolak paket
-    final isValidAfterFail = await _updateService.verifyApkFile(file);
+    final isValidAfterFail = await _updateService.verifyApkFile(
+      file,
+      expectedSha256: state.info?.expectedSha256,
+    );
     if (!isValidAfterFail) {
       if (ver.isNotEmpty) {
         await _updateService.deleteDownloadedApk(ver);

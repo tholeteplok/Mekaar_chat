@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'package:crypto/crypto.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -25,6 +26,8 @@ class AppUpdateInfo {
   final int downloadSizeBytes;
   final String formattedSize;
   final DateTime? publishedAt;
+  final String? expectedSha256;
+  final bool isInAppInstallSupported;
   final String? errorMessage;
 
   const AppUpdateInfo({
@@ -39,6 +42,8 @@ class AppUpdateInfo {
     this.downloadSizeBytes = 0,
     this.formattedSize = '',
     this.publishedAt,
+    this.expectedSha256,
+    this.isInAppInstallSupported = true,
     this.errorMessage,
   });
 
@@ -71,10 +76,63 @@ class AppUpdateInfo {
 class UpdateService {
   static const String _repoOwner = 'tholeteplok';
   static const String _repoName = 'Mekaar_chat';
+  static const String productionPackageName = 'com.mekaar.app';
   static const String _githubApiUrl =
       'https://api.github.com/repos/$_repoOwner/$_repoName/releases/latest';
   static const MethodChannel _installerChannel =
       MethodChannel('com.mekaar.mekaar_chat/installer');
+
+  static final RegExp _sha256HexPattern = RegExp(r'^[a-f0-9]{64}$');
+
+  /// Mengekstrak dan menormalisasi digest SHA-256 dari format API GitHub (`sha256:<hex>`).
+  static String? parseSha256Digest(String? rawDigest) {
+    if (rawDigest == null) return null;
+    var normalized = rawDigest.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+    if (normalized.startsWith('sha256:')) {
+      normalized = normalized.substring('sha256:'.length).trim();
+    }
+    return _sha256HexPattern.hasMatch(normalized) ? normalized : null;
+  }
+
+  /// Menegakkan skema HTTPS dan allowlist domain resmi GitHub Releases / CDN S3.
+  static bool isAllowedDownloadUrl(String rawUrl) {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.scheme.toLowerCase() != 'https') {
+      return false;
+    }
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty) return false;
+    if (host == 'github.com' ||
+        host == 'api.github.com' ||
+        host.endsWith('.github.com') ||
+        host.endsWith('.githubusercontent.com')) {
+      return true;
+    }
+    if (host.endsWith('.amazonaws.com') &&
+        host.contains('github-production-release-asset')) {
+      return true;
+    }
+    return false;
+  }
+
+  /// Menghitung hash SHA-256 berkas secara streaming (hemat memori).
+  static Future<String> computeFileSha256(File file) async {
+    final digest = await sha256.bind(file.openRead()).first;
+    return digest.toString().toLowerCase();
+  }
+
+  /// Mendapatkan applicationId / packageName saat ini.
+  Future<String> getCurrentPackageName() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      return info.packageName;
+    } catch (_) {
+      return '';
+    }
+  }
 
   /// Mendapatkan versi aplikasi saat ini dari metadata package info
   Future<String> getCurrentVersion() async {
@@ -158,9 +216,15 @@ class UpdateService {
   Future<AppUpdateInfo> checkForUpdate({
     String? currentVersionOverride,
     List<String>? supportedAbisOverride,
+    String? packageNameOverride,
+    bool? isAndroidOverride,
   }) async {
     final currentVersion = currentVersionOverride ?? await getCurrentVersion();
     final supportedAbis = supportedAbisOverride ?? await getSupportedAbis();
+    final isAndroid = isAndroidOverride ?? (!kIsWeb && Platform.isAndroid);
+    final packageName = packageNameOverride ?? await getCurrentPackageName();
+    final isInAppInstallSupported =
+        isAndroid && (packageName.isEmpty || packageName == productionPackageName);
 
     final client = HttpClient();
     client.connectionTimeout = const Duration(seconds: 10);
@@ -193,9 +257,10 @@ class UpdateService {
         String matchedAbi = 'universal';
         int downloadSizeBytes = 0;
         String formattedSize = '';
+        String? expectedSha256;
 
         final assets = json['assets'] as List<dynamic>?;
-        if (assets != null && assets.isNotEmpty) {
+        if (isAndroid && assets != null && assets.isNotEmpty) {
           final matched = matchBestApkAsset(
             assets: assets,
             supportedAbis: supportedAbis,
@@ -210,6 +275,7 @@ class UpdateService {
               downloadSizeBytes,
               isSplitAbi: matchedAbi != 'universal',
             );
+            expectedSha256 = parseSha256Digest(asset['digest'] as String?);
           }
         }
 
@@ -230,6 +296,8 @@ class UpdateService {
           downloadSizeBytes: downloadSizeBytes,
           formattedSize: formattedSize,
           publishedAt: publishedAt,
+          expectedSha256: expectedSha256,
+          isInAppInstallSupported: isInAppInstallSupported,
         );
       } else if (response.statusCode == 404) {
         // Belum ada rilis publik di GitHub
@@ -383,8 +451,13 @@ class UpdateService {
     }
   }
 
-  /// Memverifikasi integritas berkas APK (ZIP Magic Header, EOCD Footer, dan Android PackageParser)
-  Future<bool> verifyApkFile(File file, {int? expectedBytes}) async {
+  /// Memverifikasi integritas berkas APK (ukuran, ZIP Header/EOCD, SHA-256 opsional,
+  /// serta identitas paket & sertifikat penanda tangan native fail-closed di Android).
+  Future<bool> verifyApkFile(
+    File file, {
+    int? expectedBytes,
+    String? expectedSha256,
+  }) async {
     try {
       if (!await file.exists()) return false;
       final len = await file.length();
@@ -425,17 +498,35 @@ class UpdateService {
         await raf.close();
       }
 
-      // 3. Verifikasi Android PackageParser via native method channel
-      if (Platform.isAndroid) {
+      // 3. Verifikasi digest SHA-256 terhadap metadata rilis (jika tersedia)
+      final normalizedExpectedSha = parseSha256Digest(expectedSha256);
+      if (expectedSha256 != null &&
+          expectedSha256.trim().isNotEmpty &&
+          normalizedExpectedSha == null) {
+        return false;
+      }
+      if (normalizedExpectedSha != null) {
+        final actualSha = await computeFileSha256(file);
+        if (actualSha != normalizedExpectedSha) {
+          debugPrint('[UpdateService] SHA-256 APK tidak cocok ($actualSha != $normalizedExpectedSha)');
+          return false;
+        }
+      }
+
+      // 4. Verifikasi Android PackageParser + identitas paket + sertifikat (fail-closed)
+      if (!kIsWeb && Platform.isAndroid) {
         try {
           final isNativeValid = await _installerChannel.invokeMethod<bool>(
             'verifyApk',
             {'filePath': file.path},
           );
-          if (isNativeValid == false) {
+          if (isNativeValid != true) {
             return false;
           }
-        } catch (_) {}
+        } catch (e) {
+          debugPrint('[UpdateService] Verifikasi native APK gagal (fail-closed): $e');
+          return false;
+        }
       }
 
       return true;
@@ -458,7 +549,11 @@ class UpdateService {
   }
 
   /// Memeriksa apakah file APK untuk versi tertentu sudah selesai diunduh 100% dan terverifikasi valid
-  Future<bool> isApkFullyDownloaded(String version, int expectedBytes) async {
+  Future<bool> isApkFullyDownloaded(
+    String version,
+    int expectedBytes, {
+    String? expectedSha256,
+  }) async {
     try {
       final saveFile = await getUpdateFile(version);
       if (!await saveFile.exists()) return false;
@@ -471,12 +566,15 @@ class UpdateService {
         return false;
       }
 
-      // Verifikasi integritas berkas APK
-      final isValid =
-          await verifyApkFile(saveFile, expectedBytes: expectedBytes);
+      // Verifikasi integritas berkas APK (termasuk SHA-256 & sertifikat native bila tersedia)
+      final isValid = await verifyApkFile(
+        saveFile,
+        expectedBytes: expectedBytes,
+        expectedSha256: expectedSha256,
+      );
       if (!isValid) {
         debugPrint(
-            '[UpdateService] Berkas APK $version corrupt, otomatis menghapus cache...');
+            '[UpdateService] Berkas APK $version gagal verifikasi, otomatis menghapus cache...');
         await deleteDownloadedApk(version);
         return false;
       }
@@ -494,7 +592,12 @@ class UpdateService {
     required void Function(double progress, int receivedBytes, int totalBytes)
         onProgress,
     int? expectedTotalBytes,
+    String? expectedSha256,
   }) async {
+    if (!isAllowedDownloadUrl(downloadUrl)) {
+      throw Exception('URL unduhan pembaruan tidak valid atau tidak diizinkan.');
+    }
+
     await cleanupOldApkFiles(version);
     final saveFile = await getUpdateFile(version);
 
@@ -505,14 +608,17 @@ class UpdateService {
       if (expectedTotalBytes != null &&
           expectedTotalBytes > 0 &&
           len >= expectedTotalBytes) {
-        final isValid =
-            await verifyApkFile(saveFile, expectedBytes: expectedTotalBytes);
+        final isValid = await verifyApkFile(
+          saveFile,
+          expectedBytes: expectedTotalBytes,
+          expectedSha256: expectedSha256,
+        );
         if (isValid) {
           // File sudah lengkap 100% dan valid di penyimpanan
           onProgress(1.0, len, expectedTotalBytes);
           return saveFile;
         } else {
-          // Berkas lama corrupt, hapus dan mulai baru dari byte 0
+          // Berkas lama corrupt/tidak terverifikasi, hapus dan mulai baru dari byte 0
           await deleteDownloadedApk(version);
           existingBytes = 0;
         }
@@ -552,9 +658,14 @@ class UpdateService {
         var currentUrl = downloadUrl;
         HttpClientResponse? response;
 
-        // Tangani redirect chain (301, 302, 307, 308) seperti GitHub S3 AWS CDN
+        // Tangani redirect chain (301, 302, 303, 307, 308) seperti GitHub S3 AWS CDN
+        // sambil memastikan setiap hop tetap HTTPS pada domain yang diizinkan (U-06).
         for (int i = 0; i < 6; i++) {
-          final request = await client.getUrl(Uri.parse(currentUrl));
+          if (!isAllowedDownloadUrl(currentUrl)) {
+            throw Exception('Redirect unduhan ditolak karena skema atau host tidak aman.');
+          }
+          final currentUri = Uri.parse(currentUrl);
+          final request = await client.getUrl(currentUri);
           request.headers.set(HttpHeaders.userAgentHeader, 'Mekaar-Chat-App');
           request.headers.set(HttpHeaders.acceptHeader, '*/*');
           request.followRedirects = false;
@@ -570,10 +681,16 @@ class UpdateService {
               res.statusCode == HttpStatus.movedPermanently ||
               res.statusCode == HttpStatus.found ||
               res.statusCode == HttpStatus.seeOther ||
-              res.statusCode == HttpStatus.temporaryRedirect) {
+              res.statusCode == HttpStatus.temporaryRedirect ||
+              res.statusCode == HttpStatus.permanentRedirect) {
             final location = res.headers.value(HttpHeaders.locationHeader);
+            await res.drain<void>();
             if (location != null && location.isNotEmpty) {
-              currentUrl = location;
+              final nextUrl = currentUri.resolve(location).toString();
+              if (!isAllowedDownloadUrl(nextUrl)) {
+                throw Exception('Redirect unduhan ditolak karena skema atau host tidak aman.');
+              }
+              currentUrl = nextUrl;
               continue;
             }
           }
@@ -653,6 +770,7 @@ class UpdateService {
         final isValid = await verifyApkFile(
           saveFile,
           expectedBytes: expectedTotalBytes ?? effectiveTotalBytes,
+          expectedSha256: expectedSha256,
         );
         if (!isValid) {
           await deleteDownloadedApk(version);
@@ -727,13 +845,13 @@ class UpdateService {
 
   /// Memeriksa apakah aplikasi memiliki izin memasang APK tidak dikenal (Android 8.0+)
   Future<bool> canRequestPackageInstalls() async {
-    if (!Platform.isAndroid) return true;
+    if (kIsWeb || !Platform.isAndroid) return false;
     try {
       final result =
           await _installerChannel.invokeMethod<bool>('canRequestPackageInstalls');
-      return result ?? true;
+      return result ?? false;
     } catch (_) {
-      return true;
+      return false;
     }
   }
 
