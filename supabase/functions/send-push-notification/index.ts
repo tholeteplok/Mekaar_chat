@@ -36,6 +36,38 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+// Sliding-window rate limiter in-memory per isolate untuk pemanggil JWT (S-07)
+const jwtRateBuckets = new Map<string, number[]>();
+const JWT_RATE_WINDOW_MS = 60_000;
+
+function checkJwtPushRateLimit(userId: string, table: string): boolean {
+  const maxRequests = table === "calls" ? 10 : 30;
+  const now = Date.now();
+  const key = `${table}:${userId}`;
+
+  if (jwtRateBuckets.size > 500) {
+    for (const [bucketKey, timestamps] of jwtRateBuckets.entries()) {
+      const fresh = timestamps.filter((ts) => now - ts < JWT_RATE_WINDOW_MS);
+      if (fresh.length === 0) {
+        jwtRateBuckets.delete(bucketKey);
+      } else {
+        jwtRateBuckets.set(bucketKey, fresh);
+      }
+    }
+  }
+
+  const recent = (jwtRateBuckets.get(key) ?? []).filter(
+    (ts) => now - ts < JWT_RATE_WINDOW_MS,
+  );
+  if (recent.length >= maxRequests) {
+    jwtRateBuckets.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  jwtRateBuckets.set(key, recent);
+  return true;
+}
+
 // Firebase app singleton (di-initialize sekali per cold start)
 let firebaseApp: App | null = null;
 
@@ -266,12 +298,23 @@ Deno.serve(async (req: Request) => {
     }
 
     // Jika dipanggil via JWT Client Token (bukan webhook secret database),
-    // batasi HANYA untuk messages dan calls milik authenticated user (anti-spoofing).
+    // batasi HANYA untuk messages dan calls milik authenticated user (anti-spoofing),
+    // terapkan rate limit per pengguna, dan verifikasi bahwa record benar-benar ada di DB (S-07).
     // Tabel sos_sessions dan device_commands WAJIB hanya lewat pg_net webhook internal (Remediasi H1).
     if (authenticatedUserId) {
+      if (!checkJwtPushRateLimit(authenticatedUserId, payload.table)) {
+        return new Response(
+          JSON.stringify({ error: "Too Many Requests: Push rate limit exceeded" }),
+          {
+            status: 429,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          },
+        );
+      }
+
       if (payload.table === "messages") {
         const msg = payload.record as MessageRecord;
-        if (msg.sender_id !== authenticatedUserId) {
+        if (!msg.id || !msg.room_id || msg.sender_id !== authenticatedUserId) {
           return new Response(
             JSON.stringify({ error: "Forbidden: Sender ID does not match authenticated user" }),
             {
@@ -280,11 +323,64 @@ Deno.serve(async (req: Request) => {
             },
           );
         }
+
+        const [{ data: existingMsg, error: msgErr }, { data: membership, error: memErr }] =
+          await Promise.all([
+            supabaseClient
+              .from("messages")
+              .select("id")
+              .eq("id", msg.id)
+              .eq("room_id", msg.room_id)
+              .eq("sender_id", authenticatedUserId)
+              .eq("is_deleted", false)
+              .maybeSingle(),
+            supabaseClient
+              .from("room_participants")
+              .select("profile_id")
+              .eq("room_id", msg.room_id)
+              .eq("profile_id", authenticatedUserId)
+              .is("deleted_at", null)
+              .maybeSingle(),
+          ]);
+
+        if (msgErr || memErr || !existingMsg || !membership) {
+          return new Response(
+            JSON.stringify({ error: "Forbidden: Message record or room membership not verified" }),
+            {
+              status: 403,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            },
+          );
+        }
       } else if (payload.table === "calls") {
         const call = payload.record as CallRecord;
-        if (call.caller_id !== authenticatedUserId) {
+        if (
+          !call.id ||
+          !call.room_id ||
+          !call.receiver_id ||
+          call.caller_id !== authenticatedUserId
+        ) {
           return new Response(
             JSON.stringify({ error: "Forbidden: Caller ID does not match authenticated user" }),
+            {
+              status: 403,
+              headers: { ...corsHeaders, "Content-Type": "application/json" },
+            },
+          );
+        }
+
+        const { data: existingCall, error: callErr } = await supabaseClient
+          .from("calls")
+          .select("id")
+          .eq("id", call.id)
+          .eq("room_id", call.room_id)
+          .eq("caller_id", authenticatedUserId)
+          .eq("receiver_id", call.receiver_id)
+          .maybeSingle();
+
+        if (callErr || !existingCall) {
+          return new Response(
+            JSON.stringify({ error: "Forbidden: Call record not verified" }),
             {
               status: 403,
               headers: { ...corsHeaders, "Content-Type": "application/json" },
