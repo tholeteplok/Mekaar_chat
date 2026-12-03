@@ -1,14 +1,18 @@
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/constants/media_attachment_limits.dart';
 import 'e2ee_service.dart';
+import 'supabase_service.dart';
 
 /// Service for uploading chat media to Supabase Storage.
 /// Bucket name: 'chat-media' — must be created in Supabase dashboard (or via migration).
 class MediaUploadService {
   final SupabaseClient _client;
+
+  static const String chatMediaBucket = 'chat-media';
 
   /// Batas ukuran maksimal berkas keras di bucket Supabase Storage: 15 MB
   /// (untuk foto/dokumen batch, validator UI memakai batas ketat 10 MB/file & 20 MB/batch).
@@ -19,6 +23,9 @@ class MediaUploadService {
 
   /// Uploads [file] to chat-media bucket under [roomId] folder.
   /// Returns the public URL of the uploaded file.
+  @Deprecated(
+    'Gunakan uploadEncryptedChatMedia agar tidak ada byte plaintext di bucket chat-media (S-05).',
+  )
   Future<String> uploadChatMedia(File file, String roomId) async {
     final length = await file.length();
     if (length > maxFileSizeBytes) {
@@ -73,8 +80,62 @@ class MediaUploadService {
     int expiresInSeconds = 604800,
   }) async {
     return await _client.storage
-        .from('chat-media')
+        .from(chatMediaBucket)
         .createSignedUrl(storagePath, expiresInSeconds);
+  }
+
+  /// Mengekstrak path objek relatif di bucket `chat-media` dari URL publik,
+  /// signed URL, atau URL authenticated storage. Mengembalikan `null` bila URL
+  /// bukan berasal dari bucket `chat-media`.
+  static String? extractChatMediaStoragePath(String url) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null) return null;
+    final segments = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    final bucketIdx = segments.indexOf(chatMediaBucket);
+    if (bucketIdx == -1 || bucketIdx >= segments.length - 1) {
+      return null;
+    }
+    final storagePath = segments.sublist(bucketIdx + 1).join('/');
+    return storagePath.isEmpty ? null : storagePath;
+  }
+
+  /// Mengunduh byte media secara terautentikasi via SDK Supabase Storage bila
+  /// URL menunjuk bucket `chat-media` (aman untuk bucket private maupun public),
+  /// dengan fallback `HttpClient` untuk URL eksternal lain.
+  static Future<Uint8List?> downloadChatMediaBytes(
+    String url, {
+    SupabaseClient? client,
+    Duration timeout = const Duration(seconds: 45),
+  }) async {
+    final storagePath = extractChatMediaStoragePath(url);
+    if (storagePath != null) {
+      final effectiveClient =
+          client ?? (SupabaseService.isInitialized ? Supabase.instance.client : null);
+      if (effectiveClient != null) {
+        final bytes = await effectiveClient.storage
+            .from(chatMediaBucket)
+            .download(storagePath)
+            .timeout(timeout);
+        return bytes;
+      }
+    }
+
+    final uri = Uri.tryParse(url.trim());
+    if (uri == null || !uri.hasScheme) return null;
+
+    final httpClient = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 30);
+    try {
+      final request = await httpClient.getUrl(uri);
+      final response = await request.close().timeout(timeout);
+      if (response.statusCode != 200) return null;
+      final chunks = await response.fold<List<int>>([], (a, b) => a..addAll(b));
+      return Uint8List.fromList(chunks);
+    } finally {
+      httpClient.close(force: false);
+    }
   }
 
   String _extensionFromFileOrMime(String filePath, String mimeType) {

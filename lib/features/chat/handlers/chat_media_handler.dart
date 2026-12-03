@@ -17,7 +17,6 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../../../data/models/location_payload.dart';
-import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/media_upload_service.dart';
 import '../../settings/providers/chat_theme_provider.dart';
@@ -239,30 +238,12 @@ class ChatMediaHandler {
     final uploader = MediaUploadService(Supabase.instance.client);
 
     try {
-      String? fileKeyB64;
-      String url;
-
-      // Periksa apakah kamar mendukung E2EE (grup v1 atau 1:1 dengan peer key)
-      bool shouldEncryptMedia = false;
-      if (isGroup) {
-        final encVer = await ref
-            .read(chatRepositoryProvider)
-            .getRoomEncryptionVersion(chatId);
-        shouldEncryptMedia = encVer >= 1;
-      } else if (otherUserId != null) {
-        final peerKey = await E2eeService.instance.getPeerPublicKey(otherUserId);
-        shouldEncryptMedia = peerKey != null && peerKey.isNotEmpty;
-      }
-
-      if (shouldEncryptMedia) {
-        // Kamar chat mendukung E2EE, enkripsi & unggah media
-        final result = await uploader.uploadEncryptedChatMedia(file, chatId);
-        url = result.url;
-        fileKeyB64 = result.keyB64;
-      } else {
-        // Fallback: unggah biasa
-        url = await uploader.uploadChatMedia(file, chatId);
-      }
+      // S-05: Semua media chat wajib dienkripsi di klien (AES-256-GCM + padding)
+      // ke blobs/<uuid>.bin sebelum diunggah ke bucket chat-media, baik pada room E2EE
+      // maupun room warisan non-E2EE agar tidak ada byte plaintext yang tersimpan di server.
+      final result = await uploader.uploadEncryptedChatMedia(file, chatId);
+      final url = result.url;
+      final fileKeyB64 = result.keyB64;
 
       uploadedUrl = url;
       final effectiveMediaKind = type == MessageType.image

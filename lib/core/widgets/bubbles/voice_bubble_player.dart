@@ -87,11 +87,12 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
         await _player.pause();
       } else {
         setState(() => _isLoading = true);
+        final payload = parseMediaPayload(widget.message);
         final file = await getOrDecryptMedia(
           messageId: widget.message.id,
           url: url,
           isEncrypted: widget.message.isEncrypted,
-          fileKeyB64: widget.message.content,
+          fileKeyB64: payload.fileKeyB64,
         );
         if (file != null) {
           _downloadedFile = file;

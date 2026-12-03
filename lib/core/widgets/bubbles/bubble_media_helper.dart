@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/models/vault_item.dart';
 import '../../../data/services/e2ee_service.dart';
+import '../../../data/services/media_upload_service.dart';
 import '../../constants/media_attachment_limits.dart';
 import '../../constants/typography.dart';
 
@@ -495,15 +496,10 @@ Future<File?> _doGetOrDecryptMedia({
       return cachedFile;
     }
 
-    final client = HttpClient()
-      ..connectionTimeout = const Duration(seconds: 30);
-    final request = await client.getUrl(uri);
-    final response = await request.close().timeout(const Duration(seconds: 45));
-    if (response.statusCode != 200) return null;
+    final bytes = await MediaUploadService.downloadChatMediaBytes(url);
+    if (bytes == null || bytes.isEmpty) return null;
 
-    final bytes = await response.fold<List<int>>([], (a, b) => a..addAll(b));
-
-    if (isEncrypted && effectiveKey.isNotEmpty) {
+    if (effectiveKey.isNotEmpty) {
       final decryptedBytes = await E2eeService.instance.decryptMedia(
         bytes,
         effectiveKey,

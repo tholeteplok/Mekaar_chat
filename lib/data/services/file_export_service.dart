@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import '../models/message_model.dart';
 import 'e2ee_service.dart';
+import 'media_upload_service.dart';
 
 /// Service untuk menangani pengunduhan, dekripsi E2EE, ekspor ke folder
 /// publik 'Download/Mekaar/', dan peluncuran viewer dokumen eksternal.
@@ -29,13 +30,11 @@ class FileExportService {
     }
 
     try {
-      final client = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 30);
-      final request = await client.getUrl(Uri.parse(mediaUrl));
-      final response = await request.close().timeout(const Duration(seconds: 60));
-      if (response.statusCode != 200) return null;
-
-      final bytes = await response.fold<List<int>>([], (a, b) => a..addAll(b));
+      final bytes = await MediaUploadService.downloadChatMediaBytes(
+        mediaUrl,
+        timeout: const Duration(seconds: 60),
+      );
+      if (bytes == null || bytes.isEmpty) return null;
 
       if (keyB64.isNotEmpty) {
         final decryptedBytes = await E2eeService.instance.decryptMedia(bytes, keyB64);
