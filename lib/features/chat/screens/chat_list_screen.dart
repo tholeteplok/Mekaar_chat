@@ -153,6 +153,12 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
 
       if (!mounted || _updatePromptShownThisSession) return;
       if (info.hasUpdate && info.isInAppInstallSupported) {
+        final isSnoozed = await updateService.isUpdateSnoozed(
+          releaseVersion: info.latestVersion,
+          isMandatory: info.isMandatory,
+        );
+        if (!mounted || _updatePromptShownThisSession || isSnoozed) return;
+
         _updatePromptShownThisSession = true;
         if (mounted) {
           MekaarUpdateBottomSheet.show(

@@ -8,10 +8,38 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import 'supabase_service.dart';
 
 final updateServiceProvider = Provider<UpdateService>((ref) {
   return UpdateService();
 });
+
+/// Kebijakan versi minimum didukung dari backend (U-04)
+class AppUpdatePolicy {
+  final String minSupportedVersion;
+  final DateTime? gracePeriodUntil;
+  final String? mandatoryNotice;
+
+  const AppUpdatePolicy({
+    required this.minSupportedVersion,
+    this.gracePeriodUntil,
+    this.mandatoryNotice,
+  });
+
+  factory AppUpdatePolicy.fromJson(Map<String, dynamic> json) {
+    final minVer = (json['min_supported_version'] as String? ?? '').trim();
+    final graceRaw = (json['grace_period_until'] as String? ?? '').trim();
+    final noticeRaw = (json['mandatory_notice'] as String? ?? '').trim();
+    return AppUpdatePolicy(
+      minSupportedVersion: minVer.isNotEmpty ? minVer : '1.0.0+1',
+      gracePeriodUntil:
+          graceRaw.isNotEmpty ? DateTime.tryParse(graceRaw)?.toUtc() : null,
+      mandatoryNotice: noticeRaw.isNotEmpty ? noticeRaw : null,
+    );
+  }
+}
 
 /// Model data status pembaruan aplikasi
 class AppUpdateInfo {
@@ -28,6 +56,10 @@ class AppUpdateInfo {
   final DateTime? publishedAt;
   final String? expectedSha256;
   final bool isInAppInstallSupported;
+  final bool isMandatory;
+  final String? minSupportedVersion;
+  final DateTime? gracePeriodUntil;
+  final String? mandatoryNotice;
   final String? errorMessage;
 
   const AppUpdateInfo({
@@ -44,6 +76,10 @@ class AppUpdateInfo {
     this.publishedAt,
     this.expectedSha256,
     this.isInAppInstallSupported = true,
+    this.isMandatory = false,
+    this.minSupportedVersion,
+    this.gracePeriodUntil,
+    this.mandatoryNotice,
     this.errorMessage,
   });
 
@@ -82,7 +118,197 @@ class UpdateService {
   static const MethodChannel _installerChannel =
       MethodChannel('com.mekaar.mekaar_chat/installer');
 
+  static const String prefHighestSeenVersionKey =
+      'mekaar_update_highest_seen_version';
+  static const String prefLastReleasePublishedAtKey =
+      'mekaar_update_last_published_at';
+  static const String prefLastReleaseCheckedAtKey =
+      'mekaar_update_last_checked_at';
+  static const String prefSnoozeUntilKey = 'mekaar_update_snooze_until';
+  static const String prefSnoozedVersionKey = 'mekaar_update_snoozed_version';
+
+  static const Duration defaultSnoozeDuration = Duration(hours: 48);
+  static const Duration defaultMaxMetadataAge = Duration(days: 180);
+
   static final RegExp _sha256HexPattern = RegExp(r'^[a-f0-9]{64}$');
+
+  /// Mengambil kebijakan versi minimum didukung dari Supabase (`get_app_update_policy`).
+  /// Mengembalikan null jika Supabase belum diinisialisasi atau panggilan gagal (fail-open).
+  Future<AppUpdatePolicy?> fetchServerUpdatePolicy() async {
+    if (!SupabaseService.isInitialized) return null;
+    try {
+      final raw = await Supabase.instance.client.rpc('get_app_update_policy');
+      if (raw is Map<String, dynamic>) {
+        return AppUpdatePolicy.fromJson(raw);
+      }
+      if (raw is Map) {
+        return AppUpdatePolicy.fromJson(Map<String, dynamic>.from(raw));
+      }
+    } catch (_) {
+      // Abaikan jika offline / RPC belum terpasang di lingkungan dev
+    }
+    return null;
+  }
+
+  /// Mengevaluasi apakah pembaruan bersifat wajib berdasarkan floor `minSupportedVersion`
+  /// dan opsional `gracePeriodUntil` (U-04).
+  bool evaluateIsMandatory({
+    required String currentVersion,
+    required AppUpdatePolicy? policy,
+    DateTime? nowOverride,
+  }) {
+    if (policy == null) return false;
+    final cleanMin = _sanitizeVersion(policy.minSupportedVersion);
+    if (cleanMin.isEmpty) return false;
+
+    final isBelowFloor = isNewerVersion(cleanMin, currentVersion);
+    if (!isBelowFloor) return false;
+
+    final graceUntil = policy.gracePeriodUntil;
+    if (graceUntil != null) {
+      final now = (nowOverride ?? DateTime.now()).toUtc();
+      if (now.isBefore(graceUntil.toUtc())) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /// Memvalidasi kebaruan dan monotonisitas metadata rilis GitHub (U-05 Anti-Freeze & Anti-Replay).
+  /// Mengembalikan `null` jika valid, atau pesan kesalahan bahasa Indonesia jika terindikasi
+  /// rollback metadata rilis, freeze terhadap kebijakan server, maupun metadata terlalu usang.
+  Future<String?> validateAndRecordReleaseMetadata({
+    required String releaseVersion,
+    required DateTime? publishedAt,
+    String? minSupportedVersion,
+    DateTime? nowOverride,
+    SharedPreferences? prefsOverride,
+    Duration? maxMetadataAge = defaultMaxMetadataAge,
+  }) async {
+    final cleanRelease = _sanitizeVersion(releaseVersion);
+    final now = (nowOverride ?? DateTime.now()).toUtc();
+    final publishedUtc = publishedAt?.toUtc();
+
+    if (cleanRelease.isEmpty) {
+      return 'Metadata rilis tidak memiliki nomor versi yang valid.';
+    }
+
+    // 1. Konsistensi terhadap ambang batas minimum server (mencegah CDN/MITM membekukan versi usang)
+    if (minSupportedVersion != null && minSupportedVersion.trim().isNotEmpty) {
+      final cleanMin = _sanitizeVersion(minSupportedVersion);
+      if (cleanMin.isNotEmpty && isNewerVersion(cleanMin, cleanRelease)) {
+        return 'Metadata rilis v$cleanRelease lebih rendah dari batas minimum server v$cleanMin '
+            '(terindikasi freeze attack).';
+      }
+    }
+
+    // 2. Tolak timestamp terbit yang terlalu usang atau berada di masa depan
+    if (publishedUtc != null) {
+      if (publishedUtc.isAfter(now.add(const Duration(hours: 24)))) {
+        return 'Waktu terbit metadata rilis tidak valid (berada di masa depan).';
+      }
+      if (maxMetadataAge != null && now.difference(publishedUtc) > maxMetadataAge) {
+        return 'Metadata rilis terlalu lama tidak diperbarui (melebihi batas '
+            '${maxMetadataAge.inDays} hari). Silakan periksa halaman rilis resmi.';
+      }
+    }
+
+    // 3. Monotonisitas terhadap rekam jejak perangkat (Anti-Replay / Anti-Rollback)
+    try {
+      final prefs = prefsOverride ?? await SharedPreferences.getInstance();
+      final highestSeen = prefs.getString(prefHighestSeenVersionKey);
+      if (highestSeen != null &&
+          highestSeen.trim().isNotEmpty &&
+          isNewerVersion(highestSeen, cleanRelease)) {
+        return 'Metadata rilis v$cleanRelease mengalami rollback dari versi v$highestSeen '
+            'yang sebelumnya pernah terdeteksi.';
+      }
+
+      final lastPublishedRaw = prefs.getString(prefLastReleasePublishedAtKey);
+      if (lastPublishedRaw != null && publishedUtc != null) {
+        final lastPublished = DateTime.tryParse(lastPublishedRaw)?.toUtc();
+        if (lastPublished != null && publishedUtc.isBefore(lastPublished)) {
+          return 'Timestamp terbit metadata rilis mengalami rollback dari rilis sebelumnya.';
+        }
+      }
+
+      // Metadata lolos seluruh validasi — perbarui batas monotonic perangkat
+      if (highestSeen == null ||
+          highestSeen.trim().isEmpty ||
+          isNewerVersion(cleanRelease, highestSeen)) {
+        await prefs.setString(prefHighestSeenVersionKey, cleanRelease);
+      }
+      if (publishedUtc != null) {
+        await prefs.setString(
+          prefLastReleasePublishedAtKey,
+          publishedUtc.toIso8601String(),
+        );
+      }
+      await prefs.setString(
+        prefLastReleaseCheckedAtKey,
+        now.toIso8601String(),
+      );
+    } catch (_) {
+      // Abaikan kegagalan persistence lokal agar tidak memutus alur test tanpa plugin SharedPreferences
+    }
+
+    return null;
+  }
+
+  /// Menyimpan penundaan ("Ingatkan Nanti") selama 48 jam untuk versi rilis tertentu (U-08).
+  Future<void> snoozeUpdatePrompt({
+    required String releaseVersion,
+    Duration duration = defaultSnoozeDuration,
+    DateTime? nowOverride,
+    SharedPreferences? prefsOverride,
+  }) async {
+    final cleanVersion = _sanitizeVersion(releaseVersion);
+    if (cleanVersion.isEmpty) return;
+    try {
+      final prefs = prefsOverride ?? await SharedPreferences.getInstance();
+      final now = (nowOverride ?? DateTime.now()).toUtc();
+      final until = now.add(duration);
+      await prefs.setString(prefSnoozeUntilKey, until.toIso8601String());
+      await prefs.setString(prefSnoozedVersionKey, cleanVersion);
+    } catch (_) {
+      // Abaikan jika penyimpanan lokal belum tersedia
+    }
+  }
+
+  /// Mengembalikan true jika prompt auto-check masih berada dalam masa tunda untuk versi [releaseVersion].
+  /// Jika [isMandatory] bernilai true atau ada versi lebih baru dari versi yang ditunda, snooze otomatis gugur.
+  Future<bool> isUpdateSnoozed({
+    required String releaseVersion,
+    bool isMandatory = false,
+    DateTime? nowOverride,
+    SharedPreferences? prefsOverride,
+  }) async {
+    if (isMandatory) return false;
+    final cleanRelease = _sanitizeVersion(releaseVersion);
+    if (cleanRelease.isEmpty) return false;
+    try {
+      final prefs = prefsOverride ?? await SharedPreferences.getInstance();
+      final untilRaw = prefs.getString(prefSnoozeUntilKey);
+      final snoozedVersion = prefs.getString(prefSnoozedVersionKey);
+      if (untilRaw == null || snoozedVersion == null) return false;
+
+      final until = DateTime.tryParse(untilRaw)?.toUtc();
+      if (until == null) return false;
+
+      final now = (nowOverride ?? DateTime.now()).toUtc();
+      if (!now.isBefore(until)) {
+        return false;
+      }
+
+      if (isNewerVersion(cleanRelease, snoozedVersion)) {
+        return false;
+      }
+
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// Mengekstrak dan menormalisasi digest SHA-256 dari format API GitHub (`sha256:<hex>`).
   static String? parseSha256Digest(String? rawDigest) {
@@ -218,6 +444,9 @@ class UpdateService {
     List<String>? supportedAbisOverride,
     String? packageNameOverride,
     bool? isAndroidOverride,
+    Future<AppUpdatePolicy?> Function()? policyFetcherOverride,
+    SharedPreferences? prefsOverride,
+    DateTime? nowOverride,
   }) async {
     final currentVersion = currentVersionOverride ?? await getCurrentVersion();
     final supportedAbis = supportedAbisOverride ?? await getSupportedAbis();
@@ -230,6 +459,9 @@ class UpdateService {
     client.connectionTimeout = const Duration(seconds: 10);
 
     try {
+      final policyFuture = policyFetcherOverride != null
+          ? policyFetcherOverride()
+          : fetchServerUpdatePolicy();
       final uri = Uri.parse(_githubApiUrl);
       final request = await client.getUrl(uri);
       request.headers.set(HttpHeaders.userAgentHeader, 'Mekaar-Chat-App');
@@ -251,6 +483,8 @@ class UpdateService {
         final publishedAt = publishedAtStr != null
             ? DateTime.tryParse(publishedAtStr)
             : null;
+
+        final policy = await policyFuture;
 
         // Cari URL unduhan APK terbaik sesuai arsitektur CPU (Smart ABI Match)
         String downloadUrl = htmlUrl;
@@ -280,7 +514,24 @@ class UpdateService {
         }
 
         final latestVersionClean = _sanitizeVersion(tagName);
+        final freezeError = await validateAndRecordReleaseMetadata(
+          releaseVersion: latestVersionClean,
+          publishedAt: publishedAt,
+          minSupportedVersion: policy?.minSupportedVersion,
+          nowOverride: nowOverride,
+          prefsOverride: prefsOverride,
+        );
+        if (freezeError != null) {
+          return AppUpdateInfo.error(currentVersion, freezeError);
+        }
+
         final hasUpdate = isNewerVersion(latestVersionClean, currentVersion);
+        final isMandatory = hasUpdate &&
+            evaluateIsMandatory(
+              currentVersion: currentVersion,
+              policy: policy,
+              nowOverride: nowOverride,
+            );
 
         return AppUpdateInfo(
           hasUpdate: hasUpdate,
@@ -298,6 +549,10 @@ class UpdateService {
           publishedAt: publishedAt,
           expectedSha256: expectedSha256,
           isInAppInstallSupported: isInAppInstallSupported,
+          isMandatory: isMandatory,
+          minSupportedVersion: policy?.minSupportedVersion,
+          gracePeriodUntil: policy?.gracePeriodUntil,
+          mandatoryNotice: policy?.mandatoryNotice,
         );
       } else if (response.statusCode == 404) {
         // Belum ada rilis publik di GitHub

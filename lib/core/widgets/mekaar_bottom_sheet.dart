@@ -38,6 +38,8 @@ class MekaarBottomSheet extends StatelessWidget {
     Widget? leading,
     bool showDragHandle = true,
     bool isScrollControlled = true,
+    bool isDismissible = true,
+    bool enableDrag = true,
     EdgeInsetsGeometry? padding,
     Color? backgroundColor,
     ShapeBorder? shape,
@@ -45,6 +47,8 @@ class MekaarBottomSheet extends StatelessWidget {
     return showModalBottomSheet<T>(
       context: context,
       isScrollControlled: isScrollControlled,
+      isDismissible: isDismissible,
+      enableDrag: enableDrag,
       backgroundColor: Colors.transparent,
       builder: (ctx) => MekaarBottomSheet(
         title: title,

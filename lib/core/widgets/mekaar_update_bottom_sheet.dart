@@ -33,7 +33,9 @@ class MekaarUpdateBottomSheet {
 
     await MekaarBottomSheet.show<void>(
       context: context,
-      showDragHandle: true,
+      showDragHandle: !info.isMandatory,
+      isDismissible: !info.isMandatory,
+      enableDrag: !info.isMandatory,
       builder: (sheetContext) => _UnifiedUpdateSheet(
         info: info,
         onUpdate: onUpdate,
@@ -41,10 +43,12 @@ class MekaarUpdateBottomSheet {
       ),
     );
 
-    if (context.mounted) {
-      _checkAndAutoMinimize(context);
-    } else {
-      _checkAndAutoMinimize();
+    if (!info.isMandatory) {
+      if (context.mounted) {
+        _checkAndAutoMinimize(context);
+      } else {
+        _checkAndAutoMinimize();
+      }
     }
   }
 
@@ -57,17 +61,21 @@ class MekaarUpdateBottomSheet {
 
     await MekaarBottomSheet.show<void>(
       context: context,
-      showDragHandle: true,
+      showDragHandle: !info.isMandatory,
+      isDismissible: !info.isMandatory,
+      enableDrag: !info.isMandatory,
       builder: (sheetContext) => _UnifiedUpdateSheet(
         info: info,
         autoStartDownload: true,
       ),
     );
 
-    if (context.mounted) {
-      _checkAndAutoMinimize(context);
-    } else {
-      _checkAndAutoMinimize();
+    if (!info.isMandatory) {
+      if (context.mounted) {
+        _checkAndAutoMinimize(context);
+      } else {
+        _checkAndAutoMinimize();
+      }
     }
   }
 
@@ -80,17 +88,21 @@ class MekaarUpdateBottomSheet {
 
     await MekaarBottomSheet.show<void>(
       context: context,
-      showDragHandle: true,
+      showDragHandle: !info.isMandatory,
+      isDismissible: !info.isMandatory,
+      enableDrag: !info.isMandatory,
       builder: (sheetContext) => _UnifiedUpdateSheet(
         info: info,
         forceInstallMode: true,
       ),
     );
 
-    if (context.mounted) {
-      _checkAndAutoMinimize(context);
-    } else {
-      _checkAndAutoMinimize();
+    if (!info.isMandatory) {
+      if (context.mounted) {
+        _checkAndAutoMinimize(context);
+      } else {
+        _checkAndAutoMinimize();
+      }
     }
   }
 
@@ -189,14 +201,18 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
     if (!mounted) return;
 
     if (result == InstallResult.success) {
-      Navigator.pop(context);
+      if (!widget.info.isMandatory) {
+        Navigator.pop(context);
+      }
     } else if (result == InstallResult.permissionRequired) {
       MekaarSnackbar.info(
         context,
         'Silakan izinkan pemasangan aplikasi dari sumber ini pada pengaturan perangkat.',
       );
     } else if (result == InstallResult.corruptApk) {
-      Navigator.pop(context);
+      if (!widget.info.isMandatory) {
+        Navigator.pop(context);
+      }
       MekaarSnackbar.error(
         context,
         'Berkas unduhan rusak atau tidak kompatibel. Cache telah dibersihkan, silakan unduh ulang.',
@@ -219,7 +235,7 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
     final rootNav = Navigator.of(context, rootNavigator: true);
     final scaffoldCtx = rootNav.context;
     await ref.read(updateDownloadProvider.notifier).deleteCacheAndReset();
-    if (mounted) {
+    if (mounted && !widget.info.isMandatory) {
       Navigator.pop(context);
     }
     if (scaffoldCtx.mounted) {
@@ -267,22 +283,30 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
             ? MekaarColors.sosCoral
             : (isPaused ? MekaarColors.warning : accentColor));
 
+    final isMandatory = widget.info.isMandatory;
+
     // Judul Header adaptif
     final String sheetTitle;
     if (isCompleted) {
-      sheetTitle = 'Pembaruan Siap Dipasang!';
+      sheetTitle = isMandatory
+          ? 'Pembaruan Wajib Siap Dipasang!'
+          : 'Pembaruan Siap Dipasang!';
     } else if (isDownloading || isPaused) {
       sheetTitle = 'Mengunduh Pembaruan';
     } else if (hasError) {
       sheetTitle = 'Unduhan Terkendala';
     } else {
-      sheetTitle = 'Pembaruan Tersedia';
+      sheetTitle = isMandatory
+          ? 'Pembaruan Wajib Diperlukan'
+          : 'Pembaruan Tersedia';
     }
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    return PopScope(
+      canPop: !isMandatory,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
         // 1. Judul Header Terpusat
         Center(
           child: Text(
@@ -355,6 +379,43 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
             ),
           ),
         ),
+        if (isMandatory) ...[
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: MekaarColors.sosCoral.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(MekaarRadius.md),
+              border: Border.all(
+                color: MekaarColors.sosCoral.withValues(alpha: 0.35),
+              ),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Icon(
+                  SolarIconsBold.shieldWarning,
+                  color: MekaarColors.sosCoral,
+                  size: 18,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    (widget.info.mandatoryNotice != null &&
+                            widget.info.mandatoryNotice!.trim().isNotEmpty)
+                        ? widget.info.mandatoryNotice!.trim()
+                        : 'Versi aplikasi Anda (${widget.info.currentVersion}) sudah berada di bawah batas minimum didukung (${widget.info.minSupportedVersion ?? widget.info.latestVersion}). Perbarui sekarang untuk melanjutkan.',
+                    style: MekaarTypography.caption.copyWith(
+                      color: MekaarColors.sosCoral,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
 
         // 4. Catatan Rilis Terstruktur (Opsi 1.A: Tetap Tampil)
@@ -443,12 +504,14 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
 
         // 7. Tombol Aksi Bertumpuk Penuh (Stacked Full-Width, Teks Murni Tanpa Ikon/Emoji)
         _buildActionButtons(context, accentColor: accentColor),
-      ],
+        ],
+      ),
     );
   }
 
   Widget _buildActionButtons(BuildContext context, {required Color accentColor}) {
     final downloadState = ref.watch(updateDownloadProvider);
+    final isMandatory = widget.info.isMandatory;
     final isCompleted = downloadState.isCompleted || widget.forceInstallMode;
     final hasError = downloadState.errorMessage != null && !widget.forceInstallMode;
     final isDownloading = downloadState.isDownloading ||
@@ -582,27 +645,29 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
             ),
           ),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: () {
-              HapticService.trigger(MekaarHapticIntent.selection);
-              ref.read(updateDownloadProvider.notifier).minimize();
-              Navigator.pop(context);
-            },
-            child: Text(
-              'Minimalkan',
-              style: MekaarTypography.bodyMD.copyWith(
-                color: MekaarColors.textSecondaryOf(context),
-                fontWeight: FontWeight.w600,
+          if (!isMandatory) ...[
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                ref.read(updateDownloadProvider.notifier).minimize();
+                Navigator.pop(context);
+              },
+              child: Text(
+                'Minimalkan',
+                style: MekaarTypography.bodyMD.copyWith(
+                  color: MekaarColors.textSecondaryOf(context),
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
+          ],
         ],
       );
     }
 
     if (isPaused) {
-      // Status Dijeda: Lanjutkan Unduhan (Full-Width) + Minimalkan
+      // Status Dijeda: Lanjutkan Unduhan (Full-Width) + Minimalkan (kecuali wajib)
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -626,26 +691,28 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
             ),
           ),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: () {
-              HapticService.trigger(MekaarHapticIntent.selection);
-              ref.read(updateDownloadProvider.notifier).minimize();
-              Navigator.pop(context);
-            },
-            child: Text(
-              'Minimalkan',
-              style: MekaarTypography.bodyMD.copyWith(
-                color: MekaarColors.textSecondaryOf(context),
-                fontWeight: FontWeight.w600,
+          if (!isMandatory) ...[
+            const SizedBox(height: 6),
+            TextButton(
+              onPressed: () {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                ref.read(updateDownloadProvider.notifier).minimize();
+                Navigator.pop(context);
+              },
+              child: Text(
+                'Minimalkan',
+                style: MekaarTypography.bodyMD.copyWith(
+                  color: MekaarColors.textSecondaryOf(context),
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
-          ),
+          ],
         ],
       );
     }
 
-    // Status Belum Mengunduh (Idle): Perbarui Sekarang (Full-Width) + Ingatkan Nanti
+    // Status Belum Mengunduh (Idle): Perbarui Sekarang (Full-Width) + Ingatkan Nanti (jika opsional)
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -677,20 +744,26 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
           ),
         ),
-        const SizedBox(height: 6),
-        TextButton(
-          onPressed: () {
-            widget.onLater?.call();
-            Navigator.pop(context);
-          },
-          child: Text(
-            'Ingatkan Nanti',
-            style: MekaarTypography.bodyMD.copyWith(
-              color: MekaarColors.textSecondaryOf(context),
-              fontWeight: FontWeight.w600,
+        if (!isMandatory) ...[
+          const SizedBox(height: 6),
+          TextButton(
+            onPressed: () {
+              HapticService.trigger(MekaarHapticIntent.selection);
+              ref
+                  .read(updateServiceProvider)
+                  .snoozeUpdatePrompt(releaseVersion: widget.info.latestVersion);
+              widget.onLater?.call();
+              Navigator.pop(context);
+            },
+            child: Text(
+              'Ingatkan Nanti',
+              style: MekaarTypography.bodyMD.copyWith(
+                color: MekaarColors.textSecondaryOf(context),
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
-        ),
+        ],
       ],
     );
   }
