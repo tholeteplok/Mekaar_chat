@@ -20,8 +20,18 @@ class WebRtcSignalingService {
   bool _remoteDescriptionSet = false;
   bool _hasCreatedOffer = false;
   bool _hasReceivedAnswer = false;
+  bool _tracksAttached = false;
   bool _isCleaningUp = false;
   bool _isCleanedUp = false;
+
+  Map<String, dynamic>? _deferredOffer;
+  String? _deferredOfferUserId;
+  int _localHostCandidates = 0;
+  int _localSrflxCandidates = 0;
+  int _localRelayCandidates = 0;
+
+  @visibleForTesting
+  bool get hasDeferredOffer => _deferredOffer != null;
 
   /// Cache offer SDP agar bisa dikirim ulang saat penerima mengirim sinyal 'joined'
   /// setelah inisialisasi media selesai (mencegah deadlock signaling).
@@ -67,9 +77,49 @@ class WebRtcSignalingService {
       if (onLocalStream != null && localStream != null) {
         onLocalStream!(localStream!);
       }
+      await _attachLocalTracksIfReady();
+      await _processDeferredOfferIfReady();
     } catch (error) {
       _emitError(error);
       rethrow;
+    }
+  }
+
+  Future<void> _attachLocalTracksIfReady() async {
+    final connection = _peerConnection;
+    final stream = localStream;
+    if (connection == null ||
+        stream == null ||
+        _tracksAttached ||
+        _isCleaningUp ||
+        _isCleanedUp) {
+      return;
+    }
+    _tracksAttached = true;
+    for (final track in stream.getTracks()) {
+      await connection.addTrack(track, stream);
+    }
+  }
+
+  Future<void> _processDeferredOfferIfReady() async {
+    final offer = _deferredOffer;
+    final uid = _deferredOfferUserId;
+    final connection = _peerConnection;
+    if (offer == null ||
+        uid == null ||
+        connection == null ||
+        localStream == null ||
+        _isCleaningUp ||
+        _isCleanedUp) {
+      return;
+    }
+    _deferredOffer = null;
+    _deferredOfferUserId = null;
+    debugPrint('📩 [WEBRTC_SIGNAL] Media siap, memproses deferred offer tertunda.');
+    try {
+      await _processOfferData(connection, uid, offer);
+    } catch (error) {
+      _emitError(error);
     }
   }
 
@@ -81,13 +131,13 @@ class WebRtcSignalingService {
     required bool isVideo,
   }) async {
     try {
+      debugPrint(
+        '📡 [WebRTC ICE] Mulai signaling callId=$callId '
+        '(hasCustomTurn=${WebRtcConfig.hasTurnServer}, '
+        'relayPolicy=${_configuration['iceTransportPolicy'] ?? 'all'})',
+      );
       _peerConnection = await createPeerConnection(_configuration);
-
-      if (localStream != null) {
-        for (final track in localStream!.getTracks()) {
-          await _peerConnection!.addTrack(track, localStream!);
-        }
-      }
+      await _attachLocalTracksIfReady();
 
       _peerConnection!.onIceCandidate = (RTCIceCandidate candidate) {
         if (candidate.candidate != null) {
@@ -95,10 +145,13 @@ class WebRtcSignalingService {
           String candType = 'unknown';
           if (candStr.contains('typ host')) {
             candType = 'host (lokal)';
+            _localHostCandidates++;
           } else if (candStr.contains('typ srflx')) {
             candType = 'srflx (STUN NAT)';
+            _localSrflxCandidates++;
           } else if (candStr.contains('typ relay')) {
             candType = 'relay (TURN server)';
+            _localRelayCandidates++;
           }
           debugPrint('📡 [WebRTC ICE] Kandidat ditemukan: $candType');
 
@@ -405,31 +458,15 @@ class WebRtcSignalingService {
         case 'offer':
           if (!isCaller && data != null) {
             _retryTimer?.cancel();
-
-            // Guard duplikat offer: jika answer sudah di-cache, kirim ulang
-            // tanpa memanggil setRemoteDescription lagi (mencegah InvalidStateError).
-            if (_cachedAnswer != null && _remoteDescriptionSet) {
-              await _sendSignal(myUserId, 'answer', _cachedAnswer!);
-              _retransmitLocalCandidates(myUserId);
+            if (localStream == null) {
+              _deferredOffer = data;
+              _deferredOfferUserId = myUserId;
+              debugPrint(
+                '⏳ [WEBRTC_SIGNAL] Offer diterima sebelum media siap; ditahan sampai initMedia selesai.',
+              );
               break;
             }
-
-            await connection.setRemoteDescription(
-              RTCSessionDescription(data['sdp'], data['type']),
-            );
-            _remoteDescriptionSet = true;
-            await _flushPendingCandidates();
-
-            final answer = await connection.createAnswer();
-            await connection.setLocalDescription(answer);
-
-            final answerData = {'sdp': answer.sdp, 'type': answer.type};
-
-            // Cache answer untuk retransmisi saat menerima duplikat offer
-            _cachedAnswer = answerData;
-
-            await _sendSignal(myUserId, 'answer', answerData);
-            _retransmitLocalCandidates(myUserId);
+            await _processOfferData(connection, myUserId, data);
           }
           break;
 
@@ -470,6 +507,35 @@ class WebRtcSignalingService {
     } catch (error) {
       _emitError(error);
     }
+  }
+
+  Future<void> _processOfferData(
+    RTCPeerConnection connection,
+    String myUserId,
+    Map<String, dynamic> data,
+  ) async {
+    // Guard duplikat offer: jika answer sudah di-cache, kirim ulang
+    // tanpa memanggil setRemoteDescription lagi (mencegah InvalidStateError).
+    if (_cachedAnswer != null && _remoteDescriptionSet) {
+      await _sendSignal(myUserId, 'answer', _cachedAnswer!);
+      _retransmitLocalCandidates(myUserId);
+      return;
+    }
+
+    await connection.setRemoteDescription(
+      RTCSessionDescription(data['sdp'], data['type']),
+    );
+    _remoteDescriptionSet = true;
+    await _flushPendingCandidates();
+
+    final answer = await connection.createAnswer();
+    await connection.setLocalDescription(answer);
+
+    final answerData = {'sdp': answer.sdp, 'type': answer.type};
+    _cachedAnswer = answerData;
+
+    await _sendSignal(myUserId, 'answer', answerData);
+    _retransmitLocalCandidates(myUserId);
   }
 
   Future<void> _flushPendingCandidates() async {
@@ -514,7 +580,11 @@ class WebRtcSignalingService {
   }
 
   void _handleIceConnectionState(RTCIceConnectionState state) {
-    debugPrint('📡 [WebRTC IceConnectionState] state=${state.name}');
+    debugPrint(
+      '📡 [WebRTC IceConnectionState] state=${state.name} '
+      '(kandidat host=$_localHostCandidates, srflx=$_localSrflxCandidates, '
+      'relay=$_localRelayCandidates, hasCustomTurn=${WebRtcConfig.hasTurnServer})',
+    );
     if (onCallStateChange == null) {
       return;
     }
@@ -583,9 +653,15 @@ class WebRtcSignalingService {
     _myLocalCandidates.clear();
     _cachedOffer = null;
     _cachedAnswer = null;
+    _deferredOffer = null;
+    _deferredOfferUserId = null;
     _remoteDescriptionSet = false;
     _hasCreatedOffer = false;
     _hasReceivedAnswer = false;
+    _tracksAttached = false;
+    _localHostCandidates = 0;
+    _localSrflxCandidates = 0;
+    _localRelayCandidates = 0;
 
     final channel = _channel;
     _channel = null;

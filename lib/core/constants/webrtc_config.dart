@@ -10,6 +10,12 @@ class WebRtcConfig {
   /// Memeriksa apakah server TURN terkonfigurasi saat build.
   static bool get hasTurnServer => _turnUrl.isNotEmpty;
 
+  /// Menentukan apakah kebijakan `relay`-only aman diaktifkan saat runtime
+  /// (hanya aktif jika TURN privat terkonfigurasi, agar tidak memaksa
+  /// relay publik fallback pada preferensi lama yang tersimpan).
+  static bool resolveEffectiveRelayOnly({required bool userRequestedRelay}) =>
+      userRequestedRelay && hasTurnServer;
+
   /// Membangun konfigurasi ICE servers terpusat.
   /// Jika [relayOnly] bernilai true, hanya jalur TURN relay yang diizinkan
   /// guna mencegah kebocoran alamat IP publik/lokal ke peer (Anti-IP Leak).
@@ -34,6 +40,26 @@ class WebRtcConfig {
         'username': _turnUsername,
         'credential': _turnCredential,
       });
+    } else {
+      // Fallback relay publik sementara bila server TURN privat belum tersedia di --dart-define
+      // agar panggilan lintas jaringan seluler (CGNAT / Symmetric NAT) tetap dapat tersambung.
+      iceServers.addAll(const [
+        {
+          'urls': 'turn:openrelay.metered.ca:80',
+          'username': 'openrelayproject',
+          'credential': 'openrelayproject',
+        },
+        {
+          'urls': 'turn:openrelay.metered.ca:443',
+          'username': 'openrelayproject',
+          'credential': 'openrelayproject',
+        },
+        {
+          'urls': 'turn:openrelay.metered.ca:443?transport=tcp',
+          'username': 'openrelayproject',
+          'credential': 'openrelayproject',
+        },
+      ]);
     }
 
     final config = <String, dynamic>{

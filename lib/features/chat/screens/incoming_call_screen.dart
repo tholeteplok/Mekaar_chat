@@ -8,6 +8,7 @@ import '../../../core/constants/motion.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/avatar.dart';
+import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/repositories/call_repository.dart';
 import '../../../data/services/notification_service.dart';
 import '../../../data/services/wakelock_service.dart';
@@ -160,17 +161,36 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     // Set active call ID in Riverpod so collision guard protects ongoing call
     ref.read(activeCallIdProvider.notifier).state = widget.callId;
 
-    try {
-      await ref
-          .read(callRepositoryProvider)
-          .updateCallStatus(widget.callId, 'answered');
-    } catch (e) {
-      debugPrint(
-        '[CALL_ACCEPT] Peringatan: Gagal memperbarui status DB saat terima panggilan ($e). '
-        'Tetap melanjutkan ke CallScreen untuk inisialisasi WebRTC.',
-      );
+    bool markedAnswered = false;
+    Object? lastError;
+    for (int attempt = 0; attempt < 2; attempt++) {
+      try {
+        await ref
+            .read(callRepositoryProvider)
+            .updateCallStatus(widget.callId, 'answered');
+        markedAnswered = true;
+        break;
+      } catch (e) {
+        lastError = e;
+        if (attempt == 0) {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+        }
+      }
     }
-    unawaited(NotificationService.cancelIncomingCallNotification());
+
+    if (!markedAnswered) {
+      debugPrint('[CALL_ACCEPT] Gagal memperbarui status answered: $lastError');
+      ref.read(activeCallIdProvider.notifier).state = null;
+      if (mounted) {
+        setState(() => _isResponding = false);
+        MekaarSnackbar.error(
+          context,
+          'Gagal menerima panggilan. Periksa koneksi Anda.',
+        );
+      }
+      return;
+    }
+    unawaited(NotificationService.cancelIncomingCallNotification(callId: widget.callId));
 
     if (!mounted) return;
     final myUserId = ref.read(authProvider).user?.id ?? '';

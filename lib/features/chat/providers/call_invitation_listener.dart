@@ -169,19 +169,37 @@ class CallInvitationListener {
       '🔔 [CALL_INVITE] Validasi lolos: Memproses panggilan masuk $callId dari $callerId',
     );
 
-    // Call Collision Guard: Jika user sedang aktif dalam panggilan lain, otomatis tolak dengan status 'busy'
+    // Call Collision Guard: Jika user sedang aktif dalam panggilan lain yang masih hidup (bukan zombie),
+    // otomatis tolak panggilan baru dengan status 'busy'.
     final activeCallId = _ref.read(activeCallIdProvider);
     if (activeCallId != null && activeCallId != callId) {
-      _log.w(
-        '[CALL_INVITE] User sedang sibuk dalam panggilan $activeCallId. '
-        'Menolak panggilan masuk $callId (busy).',
-      );
+      bool isActivelyBusy = false;
       try {
-        await _ref.read(callRepositoryProvider).updateCallStatus(callId, 'busy');
-      } catch (e) {
-        _log.e('[CALL_INVITE] Gagal memperbarui status panggilan ke busy: $e');
+        final activeRow = await _ref.read(callRepositoryProvider).getCall(activeCallId);
+        isActivelyBusy = CallRepository.isCallRecordActivelyBusy(activeRow);
+      } catch (_) {
+        // Jika gagal memeriksa DB karena jaringan buruk, tahan conservatively agar panggilan aktif tidak tertimpa
+        isActivelyBusy = true;
       }
-      return;
+
+      if (isActivelyBusy) {
+        _log.w(
+          '[CALL_INVITE] User sedang sibuk dalam panggilan $activeCallId. '
+          'Menolak panggilan masuk $callId (busy).',
+        );
+        try {
+          await _ref.read(callRepositoryProvider).updateCallStatus(callId, 'busy');
+        } catch (e) {
+          _log.e('[CALL_INVITE] Gagal memperbarui status panggilan ke busy: $e');
+        }
+        return;
+      }
+
+      _log.w(
+        '[CALL_INVITE] activeCallId $activeCallId sudah terminal/basi (zombie); '
+        'membersihkan state dan memproses panggilan masuk $callId.',
+      );
+      _ref.read(activeCallIdProvider.notifier).state = null;
     }
 
     final repo = _ref.read(chatRepositoryProvider);

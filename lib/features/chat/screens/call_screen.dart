@@ -334,8 +334,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
         throw StateError('Pengguna tidak tersedia');
       }
 
-      // Anti-IP Leak: jika saklar relay aktif, paksa seluruh trafik via TURN Relay (iceTransportPolicy: relay)
-      final isRelayOnly = ref.read(relayCallsProvider);
+      // Anti-IP Leak: jika saklar relay aktif dan TURN privat tersedia,
+      // paksa seluruh trafik via TURN Relay (iceTransportPolicy: relay).
+      final isRelayOnly = WebRtcConfig.resolveEffectiveRelayOnly(
+        userRequestedRelay: ref.read(relayCallsProvider),
+      );
       final rtcConfiguration = WebRtcConfig.buildIceConfiguration(relayOnly: isRelayOnly);
       final signaling = WebRtcSignalingService(
         Supabase.instance.client,
@@ -344,9 +347,37 @@ class _CallScreenState extends ConsumerState<CallScreen>
       _signaling = signaling;
       _configureSignaling(signaling);
 
+      // Penerima harus berlangganan kanal sinyal SEBELUM izin/initMedia selesai
+      // agar sinyal offer dari penelepon tidak pernah terlewat (#14 Butir A).
+      if (!widget.isCaller) {
+        if (_currentCallId != null) {
+          _watchCallStatus();
+        }
+        _startCallTimeoutTimer();
+        await signaling.startSignaling(
+          roomId: widget.roomId,
+          callId: _currentCallId ?? widget.roomId,
+          myUserId: userId,
+          isCaller: false,
+          isVideo: _isVideoCall,
+        );
+        if (_isDisposed || _isEnding) {
+          _cleanUp();
+          return;
+        }
+      }
+
       // Cek & minta izin mikrofon (dan kamera untuk video call) sebelum initMedia
       final hasPermission = await _requestCallPermissions();
       if (!hasPermission) {
+        if (_currentCallId != null) {
+          unawaited(
+            ref
+                .read(callRepositoryProvider)
+                .updateCallStatus(_currentCallId!, 'failed')
+                .catchError((_) {}),
+          );
+        }
         _finishCall('Izin mikrofon diperlukan untuk panggilan');
         return;
       }
@@ -355,7 +386,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
         return;
       }
 
-      await signaling.initMedia(_isVideoCall);
+      await signaling
+          .initMedia(_isVideoCall)
+          .timeout(const Duration(seconds: 10));
       if (_isDisposed || _isEnding) {
         _cleanUp();
         return;
@@ -396,18 +429,20 @@ class _CallScreenState extends ConsumerState<CallScreen>
         }
       }
 
-      if (_currentCallId != null) {
-        _watchCallStatus();
-      }
-      _startCallTimeoutTimer();
+      if (widget.isCaller) {
+        if (_currentCallId != null) {
+          _watchCallStatus();
+        }
+        _startCallTimeoutTimer();
 
-      await signaling.startSignaling(
-        roomId: widget.roomId,
-        callId: _currentCallId ?? widget.roomId,
-        myUserId: userId,
-        isCaller: widget.isCaller,
-        isVideo: _isVideoCall,
-      );
+        await signaling.startSignaling(
+          roomId: widget.roomId,
+          callId: _currentCallId ?? widget.roomId,
+          myUserId: userId,
+          isCaller: true,
+          isVideo: _isVideoCall,
+        );
+      }
 
       if (mounted && !_isConnected) {
         setState(() {
@@ -418,19 +453,29 @@ class _CallScreenState extends ConsumerState<CallScreen>
       if (_isDisposed || _isEnding) {
         _cleanUp();
       }
-    } catch (_) {
+    } catch (error) {
       if (_isDisposed || _isEnding) {
         _cleanUp();
         return;
       }
-      _cleanUp();
-      if (mounted) {
-        setState(() {
-          _mediaReady = false;
-          _statusIsError = true;
-          _callStatus = 'Panggilan gagal disiapkan';
-        });
+      final failureMessage = error is TimeoutException
+          ? 'Gagal mengaktifkan kamera/mikrofon'
+          : 'Panggilan gagal disiapkan';
+      if (_currentCallId != null) {
+        unawaited(
+          ref
+              .read(callRepositoryProvider)
+              .updateCallStatus(_currentCallId!, 'failed')
+              .catchError((_) {}),
+        );
       }
+      final signaling = _signaling;
+      final userId = _myUserId;
+      if (signaling != null && userId != null && userId.isNotEmpty) {
+        signaling.onHangup = null;
+        unawaited(signaling.hangup(userId).catchError((_) {}));
+      }
+      _finishCall(failureMessage);
     }
   }
 
@@ -701,12 +746,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _durationTimer?.cancel();
     if (_currentCallId != null) {
       try {
-        if (_connectedAt != null) {
+        if (_connectedAt != null || _isConnected) {
           await ref
               .read(callRepositoryProvider)
               .endCall(_currentCallId!, startedAt: _connectedAt);
         } else {
-          final endStatus = _isConnected ? 'ended' : 'missed';
+          final endStatus = widget.isCaller ? 'missed' : 'failed';
           await ref
               .read(callRepositoryProvider)
               .updateCallStatus(_currentCallId!, endStatus);

@@ -155,7 +155,49 @@ class CallRepository {
     }
   }
 
+  static const Set<String> terminalStatuses = {
+    'ended',
+    'missed',
+    'failed',
+    'declined',
+    'busy',
+  };
+
+  /// Memeriksa apakah record panggilan aktif di DB masih benar-benar hidup (bukan zombie).
+  /// - Status terminal selalu `false`.
+  /// - `calling`/`ringing` basi > 60 detik diperlakukan sebagai zombie (`false`).
+  /// - `answered` yang belum pernah `connected` (`started_at == null`) dan > 60 detik
+  ///   juga diperlakukan sebagai zombie (`false`).
+  /// - `answered` dengan `started_at != null` dan `ended_at == null` tetap aktif.
+  static bool isCallRecordActivelyBusy(
+    Map<String, dynamic>? row, {
+    DateTime? now,
+    Duration handshakeStaleThreshold = const Duration(seconds: 60),
+  }) {
+    if (row == null) return false;
+    final status = (row['status'] as String?)?.toLowerCase().trim() ?? '';
+    if (terminalStatuses.contains(status)) return false;
+    if (status != 'calling' && status != 'ringing' && status != 'answered') {
+      return false;
+    }
+    if (row['ended_at'] != null) return false;
+
+    final refNow = (now ?? DateTime.now()).toUtc();
+    if (status == 'answered' && row['started_at'] != null) {
+      final startedAt = DateTime.tryParse(row['started_at'].toString())?.toUtc();
+      if (startedAt == null) return true;
+      return refNow.difference(startedAt) <= const Duration(hours: 4);
+    }
+
+    final tsRaw = (row['updated_at'] ?? row['created_at'])?.toString();
+    final updatedAt = tsRaw != null ? DateTime.tryParse(tsRaw)?.toUtc() : null;
+    if (updatedAt == null) return false;
+    return refNow.difference(updatedAt) <= handshakeStaleThreshold;
+  }
+
   /// Perbarui status panggilan ('answered', 'declined', 'busy', 'missed', 'ended', 'failed')
+  /// secara monoton lewat RPC server `transition_call_status` (fallback ke UPDATE
+  /// hanya jika RPC belum tersedia di basis data).
   Future<void> updateCallStatus(
     String callId,
     String status, {
@@ -163,12 +205,40 @@ class CallRepository {
     DateTime? endedAt,
     int? durationSeconds,
   }) async {
+    final rpcParams = <String, dynamic>{
+      'p_call_id': callId,
+      'p_new_status': status,
+    };
+    if (startedAt != null) {
+      rpcParams['p_started_at'] = startedAt.toUtc().toIso8601String();
+    }
+    if (endedAt != null) {
+      rpcParams['p_ended_at'] = endedAt.toUtc().toIso8601String();
+    }
+    if (durationSeconds != null) {
+      rpcParams['p_duration_seconds'] = durationSeconds;
+    }
+
+    try {
+      await _client.rpc('transition_call_status', params: rpcParams);
+      return;
+    } on PostgrestException catch (e) {
+      final msg = e.message.toLowerCase();
+      final missingRpc =
+          e.code == '42883' ||
+          e.code == 'PGRST202' ||
+          msg.contains('could not find the function');
+      if (!missingRpc) {
+        rethrow;
+      }
+    }
+
     final Map<String, dynamic> updates = {
       'status': status,
-      'updated_at': DateTime.now().toIso8601String(),
+      'updated_at': DateTime.now().toUtc().toIso8601String(),
     };
-    if (startedAt != null) updates['started_at'] = startedAt.toIso8601String();
-    if (endedAt != null) updates['ended_at'] = endedAt.toIso8601String();
+    if (startedAt != null) updates['started_at'] = startedAt.toUtc().toIso8601String();
+    if (endedAt != null) updates['ended_at'] = endedAt.toUtc().toIso8601String();
     if (durationSeconds != null) updates['duration_seconds'] = durationSeconds;
 
     await _client.from('calls').update(updates).eq('id', callId);
