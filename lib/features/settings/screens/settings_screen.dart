@@ -9,6 +9,7 @@ import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/mekaar_elastic_pull_scope.dart';
 import '../../../core/widgets/mekaar_tab_header.dart';
 import '../../../core/widgets/mekaar_header_search_button.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
@@ -53,6 +54,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   bool _isSearchActive = false;
+  double _pullProgress = 0.0;
   String _searchQuery = '';
   late final TextEditingController _searchController;
   late final FocusNode _searchFocusNode;
@@ -447,6 +449,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               title: MekaarCopy.settingsTitle,
               isSearchActive: _isSearchActive,
               isSubHeaderSearch: true,
+              pullProgress: _pullProgress,
               searchController: _searchController,
               searchFocusNode: _searchFocusNode,
               searchHint: MekaarCopy.settingsSearchHint,
@@ -460,6 +463,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               action: MekaarHeaderSearchButton(
                 key: const ValueKey('settings_search_btn'),
                 isSearchActive: _isSearchActive,
+                pullProgress: _pullProgress,
                 onPressed: () {
                   setState(() {
                     _isSearchActive = !_isSearchActive;
@@ -474,10 +478,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
             Expanded(
-              child: trimmedQuery.isNotEmpty
-                  ? _buildSearchResults(context, ref, trimmedQuery, isDecoy)
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.only(top: 8, bottom: 20),
+              child: MekaarElasticPullScope(
+                isSearchActive: _isSearchActive,
+                onSearchActiveChanged: (val) {
+                  setState(() {
+                    _isSearchActive = val;
+                    if (!val) {
+                      _searchQuery = '';
+                      _searchController.clear();
+                    }
+                  });
+                },
+                searchController: _searchController,
+                searchFocusNode: _searchFocusNode,
+                onPullProgressChanged: (p) {
+                  if (mounted && _pullProgress != p) {
+                    setState(() => _pullProgress = p);
+                  }
+                },
+                child: trimmedQuery.isNotEmpty
+                    ? _buildSearchResults(context, ref, trimmedQuery, isDecoy)
+                    : SingleChildScrollView(
+                        physics: const BouncingScrollPhysics(
+                          parent: AlwaysScrollableScrollPhysics(),
+                        ),
+                        padding: const EdgeInsets.only(top: 8, bottom: 20),
                       child: Column(
                         children: [
                           // ── Header Profil (tanpa header 'Akun') ──
@@ -505,6 +530,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ],
                       ),
                     ),
+              ),
             ),
           ],
         ),

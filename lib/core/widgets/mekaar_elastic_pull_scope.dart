@@ -44,6 +44,7 @@ class MekaarElasticPullScope extends StatefulWidget {
 class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
   double _dragDistance = 0.0;
   bool _isUserDragging = false;
+  bool _isPullRebound = false;
   bool _hasTriggeredHaptic1 = false;
   bool _hasTriggeredHaptic2 = false;
   bool _isRefreshing = false;
@@ -59,10 +60,12 @@ class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
       _hasTriggeredHaptic1 = false;
     }
 
-    if (distance >= widget.threshold2 && !_hasTriggeredHaptic2) {
+    if (widget.onRefresh != null &&
+        distance >= widget.threshold2 &&
+        !_hasTriggeredHaptic2) {
       _hasTriggeredHaptic2 = true;
       HapticService.trigger(MekaarHapticIntent.warning);
-    } else if (distance < widget.threshold2) {
+    } else if (distance < widget.threshold2 || widget.onRefresh == null) {
       _hasTriggeredHaptic2 = false;
     }
   }
@@ -76,12 +79,14 @@ class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
     _hasTriggeredHaptic1 = false;
     _hasTriggeredHaptic2 = false;
 
-    if (releasedDistance >= widget.threshold2) {
+    if (widget.onRefresh != null && releasedDistance >= widget.threshold2) {
+      _isPullRebound = true;
       if (!widget.isSearchActive) {
         widget.onSearchActiveChanged(true);
       }
       unawaited(_handleRefresh());
     } else if (releasedDistance >= widget.threshold1) {
+      _isPullRebound = true;
       if (!widget.isSearchActive) {
         widget.onSearchActiveChanged(true);
       }
@@ -132,6 +137,7 @@ class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
     if (notification is ScrollStartNotification) {
       if (notification.dragDetails != null) {
         _isUserDragging = true;
+        _isPullRebound = false;
         _dragDistance = 0.0;
       }
     }
@@ -140,6 +146,7 @@ class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
     if (notification is ScrollUpdateNotification) {
       if (notification.dragDetails != null) {
         _isUserDragging = true;
+        _isPullRebound = false;
         final pixels = notification.metrics.pixels;
         if (pixels < 0) {
           _dragDistance = -pixels;
@@ -155,8 +162,10 @@ class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
         _onUserRelease();
       }
 
-      // Deteksi scroll konten ke bawah untuk melipat search bar (auto-collapse)
-      if (notification.metrics.pixels > 20 &&
+      // Deteksi scroll konten ke bawah untuk melipat search bar (auto-collapse),
+      // abaikan selama fase balistik pegas rebound setelah tarikan dilepas.
+      if (!_isPullRebound &&
+          notification.metrics.pixels > 20 &&
           (notification.scrollDelta ?? 0) > 0) {
         final hasQuery =
             widget.searchController?.text.trim().isNotEmpty ?? false;
@@ -168,6 +177,7 @@ class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
     } else if (notification is OverscrollNotification) {
       if (notification.dragDetails != null) {
         _isUserDragging = true;
+        _isPullRebound = false;
         if (notification.overscroll < 0) {
           _dragDistance += -notification.overscroll;
           _updateProgress(_dragDistance);
@@ -181,6 +191,7 @@ class _MekaarElasticPullScopeState extends State<MekaarElasticPullScope> {
         _onUserRelease();
       }
     } else if (notification is ScrollEndNotification) {
+      _isPullRebound = false;
       if (_isUserDragging) {
         _onUserRelease();
       }

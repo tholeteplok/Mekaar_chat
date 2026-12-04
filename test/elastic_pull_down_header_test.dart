@@ -388,5 +388,78 @@ void main() {
       );
       expect(ignorePointer.ignoring, isTrue);
     });
+
+    testWidgets('Elastic pull scope with onRefresh == null activates Tier 1 search on deep pull without refreshing and collapses on scroll down', (tester) async {
+      final searchCtrl = TextEditingController();
+      final focusNode = FocusNode();
+      addTearDown(() {
+        searchCtrl.dispose();
+        focusNode.dispose();
+      });
+
+      bool isSearchActive = false;
+      bool refreshingTriggered = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                return Column(
+                  children: [
+                    MekaarTabHeader(
+                      title: 'Pengaturan',
+                      isSearchActive: isSearchActive,
+                      isSubHeaderSearch: true,
+                      searchController: searchCtrl,
+                      searchFocusNode: focusNode,
+                    ),
+                    Expanded(
+                      child: MekaarElasticPullScope(
+                        isSearchActive: isSearchActive,
+                        onSearchActiveChanged: (val) {
+                          setState(() => isSearchActive = val);
+                        },
+                        searchController: searchCtrl,
+                        searchFocusNode: focusNode,
+                        onRefreshingChanged: (r) {
+                          if (r) refreshingTriggered = true;
+                        },
+                        child: SingleChildScrollView(
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
+                          child: Column(
+                            children: List.generate(
+                              20,
+                              (i) => ListTile(title: Text('Setting $i')),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      final firstItem = find.text('Setting 0');
+      final gesture = await tester.startGesture(tester.getCenter(firstItem));
+      await gesture.moveBy(const Offset(0, 260));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+
+      expect(isSearchActive, isTrue);
+      expect(refreshingTriggered, isFalse);
+
+      await tester.drag(find.byType(SingleChildScrollView), const Offset(0, -180));
+      await tester.pumpAndSettle();
+
+      expect(isSearchActive, isFalse);
+    });
   });
 }
