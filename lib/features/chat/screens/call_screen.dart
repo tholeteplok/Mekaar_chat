@@ -22,6 +22,72 @@ import '../../auth/providers/auth_provider.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/constants/icons.dart';
 
+/// Pengelola penempelan stream remote untuk [CallScreen] (Temuan #16).
+/// Menyimpan stream tertunda saat renderer belum siap dan menempelkan ulang
+/// saat panggilan mencapai status `connected`.
+class CallRemoteStreamAttachment {
+  MediaStream? pendingRemoteStream;
+
+  bool handleRemoteStream(
+    MediaStream stream, {
+    required bool canAttach,
+    required void Function(MediaStream) attach,
+  }) {
+    if (stream.getAudioTracks().isEmpty && stream.getVideoTracks().isEmpty) {
+      return false;
+    }
+    if (!canAttach) {
+      pendingRemoteStream = stream;
+      return false;
+    }
+    pendingRemoteStream = null;
+    attach(stream);
+    return true;
+  }
+
+  bool flushPendingIfReady({
+    required bool canAttach,
+    required void Function(MediaStream) attach,
+  }) {
+    final stream = pendingRemoteStream;
+    if (!canAttach || stream == null) {
+      return false;
+    }
+    pendingRemoteStream = null;
+    attach(stream);
+    return true;
+  }
+
+  bool reattachOnConnected({
+    required bool isVideoCall,
+    required bool remoteRendererInitialized,
+    required MediaStream? signalingRemoteStream,
+    required void Function(MediaStream) attach,
+    void Function(String message)? log,
+  }) {
+    if (!isVideoCall || !remoteRendererInitialized) {
+      return false;
+    }
+    final stream = pendingRemoteStream ?? signalingRemoteStream;
+    if (stream == null) {
+      return false;
+    }
+    if (stream.getVideoTracks().isEmpty) {
+      (log ?? debugPrint)(
+        '[CALL_CONNECT] Penempelan ulang renderer remote ditunda: belum ada trek video pada stream.',
+      );
+      return false;
+    }
+    pendingRemoteStream = null;
+    attach(stream);
+    return true;
+  }
+
+  void clear() {
+    pendingRemoteStream = null;
+  }
+}
+
 class CallScreen extends ConsumerStatefulWidget {
   final String? callId;
   final String roomId;
@@ -52,6 +118,8 @@ class _CallScreenState extends ConsumerState<CallScreen>
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
 
   WebRtcSignalingService? _signaling;
+  final CallRemoteStreamAttachment _remoteStreamAttachment =
+      CallRemoteStreamAttachment();
   bool _localRendererInitialized = false;
   bool _remoteRendererInitialized = false;
   bool _mediaReady = false;
@@ -328,6 +396,15 @@ class _CallScreenState extends ConsumerState<CallScreen>
         _remoteRendererInitialized = false;
         return;
       }
+      _remoteStreamAttachment.flushPendingIfReady(
+        canAttach: mounted && !_isDisposed && _remoteRendererInitialized,
+        attach: (stream) {
+          if (!mounted || _isDisposed) return;
+          setState(() {
+            _remoteRenderer.srcObject = stream;
+          });
+        },
+      );
 
       final userId = _myUserId;
       if (userId == null || userId.isEmpty) {
@@ -541,15 +618,16 @@ class _CallScreenState extends ConsumerState<CallScreen>
     };
 
     signaling.onRemoteStream = (stream) {
-      if (!mounted || _isDisposed || !_remoteRendererInitialized) {
-        return;
-      }
-      if (stream.getAudioTracks().isEmpty && stream.getVideoTracks().isEmpty) {
-        return;
-      }
-      setState(() {
-        _remoteRenderer.srcObject = stream;
-      });
+      _remoteStreamAttachment.handleRemoteStream(
+        stream,
+        canAttach: mounted && !_isDisposed && _remoteRendererInitialized,
+        attach: (target) {
+          if (!mounted || _isDisposed) return;
+          setState(() {
+            _remoteRenderer.srcObject = target;
+          });
+        },
+      );
     };
 
     signaling.onCallStateChange = (state) {
@@ -594,6 +672,17 @@ class _CallScreenState extends ConsumerState<CallScreen>
           callId: _currentCallId ?? widget.callId,
         );
         HapticService.trigger(MekaarHapticIntent.success);
+        _remoteStreamAttachment.reattachOnConnected(
+          isVideoCall: _isVideoCall,
+          remoteRendererInitialized: _remoteRendererInitialized,
+          signalingRemoteStream: _signaling?.remoteStream,
+          attach: (stream) {
+            if (!mounted || _isDisposed) return;
+            setState(() {
+              _remoteRenderer.srcObject = stream;
+            });
+          },
+        );
       } else if (isDisconnected) {
         NotificationService.cancelIncomingCallNotification(
           callId: _currentCallId ?? widget.callId,
@@ -860,6 +949,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     if (_remoteRendererInitialized) {
       _remoteRenderer.srcObject = null;
     }
+    _remoteStreamAttachment.clear();
   }
 
   @override

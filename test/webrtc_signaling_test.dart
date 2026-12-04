@@ -1,6 +1,35 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:mekaar_chat/data/services/webrtc_signaling_service.dart';
+import 'package:mekaar_chat/features/chat/screens/call_screen.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _FakeMediaStreamTrack extends Fake implements MediaStreamTrack {
+  @override
+  final String? id;
+
+  @override
+  final String? kind;
+
+  _FakeMediaStreamTrack({this.id = 'track-1', this.kind = 'audio'});
+}
+
+class _FakeMediaStream extends Fake implements MediaStream {
+  final List<MediaStreamTrack> audioTracks;
+  final List<MediaStreamTrack> videoTracks;
+
+  _FakeMediaStream({
+    List<MediaStreamTrack>? audioTracks,
+    List<MediaStreamTrack>? videoTracks,
+  }) : audioTracks = audioTracks ?? <MediaStreamTrack>[],
+       videoTracks = videoTracks ?? <MediaStreamTrack>[];
+
+  @override
+  List<MediaStreamTrack> getAudioTracks() => audioTracks;
+
+  @override
+  List<MediaStreamTrack> getVideoTracks() => videoTracks;
+}
 
 class FakeRealtimeChannel extends RealtimeChannel {
   Function(Map<String, dynamic>)? onBroadcastCallback;
@@ -209,6 +238,164 @@ void main() {
         isNull,
       );
     });
+  });
+
+  group('Temuan #16 — Penempelan ulang stream video remote saat connected', () {
+    test(
+      'handleTrackEvent menyimpan remoteStream pada service dan meneruskannya ke onRemoteStream',
+      () {
+        final client = FakeSupabaseClient();
+        final service = WebRtcSignalingService(client);
+        final remoteTrack = _FakeMediaStreamTrack(id: 'v1', kind: 'video');
+        final remoteStream = _FakeMediaStream(videoTracks: [remoteTrack]);
+        MediaStream? received;
+        service.onRemoteStream = (stream) => received = stream;
+
+        service.handleTrackEvent(
+          RTCTrackEvent(streams: [remoteStream], track: remoteTrack),
+        );
+
+        expect(service.remoteStream, same(remoteStream));
+        expect(received, same(remoteStream));
+      },
+    );
+
+    test(
+      'reattachOnConnected menempelkan ulang renderer meski srcObject sudah terisi saat trek audio datang lebih dulu (Item A)',
+      () {
+        final attachment = CallRemoteStreamAttachment();
+        final audioTrack = _FakeMediaStreamTrack(id: 'a1', kind: 'audio');
+        final videoTrack = _FakeMediaStreamTrack(id: 'v1', kind: 'video');
+        final stream = _FakeMediaStream(audioTracks: [audioTrack]);
+        MediaStream? currentSrcObject;
+        var attachCount = 0;
+
+        void attach(MediaStream target) {
+          attachCount++;
+          currentSrcObject = target;
+        }
+
+        // Simulasikan onTrack audio tiba lebih awal ketika videoTracks masih kosong.
+        final attachedInitially = attachment.handleRemoteStream(
+          stream,
+          canAttach: true,
+          attach: attach,
+        );
+        expect(attachedInitially, isTrue);
+        expect(attachCount, 1);
+        expect(currentSrcObject, same(stream));
+
+        // Simulasikan trek video bergabung ke stream yang sama sebelum/saat connected.
+        stream.videoTracks.add(videoTrack);
+
+        // Saat connected, renderer tetap ditempel ulang walau srcObject sudah non-null.
+        final reattached = attachment.reattachOnConnected(
+          isVideoCall: true,
+          remoteRendererInitialized: true,
+          signalingRemoteStream: stream,
+          attach: attach,
+        );
+        expect(reattached, isTrue);
+        expect(attachCount, 2);
+        expect(currentSrcObject, same(stream));
+      },
+    );
+
+    test(
+      'handleRemoteStream menyimpan stream tertunda saat renderer belum siap dan menolak stream tanpa trek (Item B)',
+      () {
+        final attachment = CallRemoteStreamAttachment();
+        final emptyStream = _FakeMediaStream();
+        MediaStream? currentSrcObject;
+        var attachCount = 0;
+
+        void attach(MediaStream target) {
+          attachCount++;
+          currentSrcObject = target;
+        }
+
+        // Stream tanpa trek audio maupun video tetap ditolak.
+        expect(
+          attachment.handleRemoteStream(
+            emptyStream,
+            canAttach: true,
+            attach: attach,
+          ),
+          isFalse,
+        );
+        expect(attachment.pendingRemoteStream, isNull);
+        expect(attachCount, 0);
+
+        // Saat renderer belum siap, stream valid disimpan (tidak dibuang).
+        final videoTrack = _FakeMediaStreamTrack(id: 'v1', kind: 'video');
+        final delayedStream = _FakeMediaStream(videoTracks: [videoTrack]);
+        expect(
+          attachment.handleRemoteStream(
+            delayedStream,
+            canAttach: false,
+            attach: attach,
+          ),
+          isFalse,
+        );
+        expect(attachment.pendingRemoteStream, same(delayedStream));
+        expect(attachCount, 0);
+
+        // Flush saat siap menempel stream dan mengosongkan pendingRemoteStream.
+        expect(
+          attachment.flushPendingIfReady(canAttach: true, attach: attach),
+          isTrue,
+        );
+        expect(attachCount, 1);
+        expect(currentSrcObject, same(delayedStream));
+        expect(attachment.pendingRemoteStream, isNull);
+
+        // Simpan ulang tertunda lalu biarkan reattachOnConnected yang menempelkan.
+        expect(
+          attachment.handleRemoteStream(
+            delayedStream,
+            canAttach: false,
+            attach: attach,
+          ),
+          isFalse,
+        );
+        expect(
+          attachment.reattachOnConnected(
+            isVideoCall: true,
+            remoteRendererInitialized: true,
+            signalingRemoteStream: null,
+            attach: attach,
+          ),
+          isTrue,
+        );
+        expect(attachCount, 2);
+        expect(attachment.pendingRemoteStream, isNull);
+      },
+    );
+
+    test(
+      'reattachOnConnected menunda dan mencatat log [CALL_CONNECT] bila stream belum punya trek video',
+      () {
+        final attachment = CallRemoteStreamAttachment();
+        final audioOnlyStream = _FakeMediaStream(
+          audioTracks: [_FakeMediaStreamTrack(id: 'a1', kind: 'audio')],
+        );
+        final logs = <String>[];
+        var attachCount = 0;
+
+        final reattached = attachment.reattachOnConnected(
+          isVideoCall: true,
+          remoteRendererInitialized: true,
+          signalingRemoteStream: audioOnlyStream,
+          attach: (_) => attachCount++,
+          log: logs.add,
+        );
+
+        expect(reattached, isFalse);
+        expect(attachCount, 0);
+        expect(logs, hasLength(1));
+        expect(logs.single, contains('[CALL_CONNECT]'));
+      },
+    );
   });
 }
 

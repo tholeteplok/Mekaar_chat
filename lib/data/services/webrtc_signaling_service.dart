@@ -123,6 +123,16 @@ class WebRtcSignalingService {
     }
   }
 
+  @visibleForTesting
+  void handleTrackEvent(RTCTrackEvent event) {
+    if (event.streams.isNotEmpty) {
+      remoteStream = event.streams[0];
+      if (onRemoteStream != null) {
+        onRemoteStream!(remoteStream!);
+      }
+    }
+  }
+
   Future<void> startSignaling({
     required String roomId,
     required String callId,
@@ -165,14 +175,7 @@ class WebRtcSignalingService {
         }
       };
 
-      _peerConnection!.onTrack = (RTCTrackEvent event) {
-        if (event.streams.isNotEmpty) {
-          remoteStream = event.streams[0];
-          if (onRemoteStream != null) {
-            onRemoteStream!(remoteStream!);
-          }
-        }
-      };
+      _peerConnection!.onTrack = handleTrackEvent;
 
       _peerConnection!.onConnectionState = (RTCPeerConnectionState state) {
         _handleConnectionState(state);
