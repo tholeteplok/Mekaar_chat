@@ -1,15 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/widgets/mekaar_qr_code.dart';
 import '../../../core/widgets/mekaar_top_bar.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
-import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../providers/guardian_provider.dart';
 
@@ -98,17 +97,11 @@ class _QrInviteScreenState extends ConsumerState<QrInviteScreen> {
                 semanticLabel: 'Memuat kode QR undangan',
               )
             else if (_token != null)
-              // QR wajib latar putih solid demi scannability — warna eksplisit.
-              CustomCard(
-                margin: EdgeInsets.zero,
+              // QR wajib latar putih solid demi scannability — terpusat via MekaarQrCode.
+              MekaarQrCode(
+                data: QrInviteScreen.payloadFor(_token!),
+                size: 240,
                 padding: const EdgeInsets.all(20),
-                color: Colors.white,
-                child: QrImageView(
-                  data: QrInviteScreen.payloadFor(_token!),
-                  version: QrVersions.auto,
-                  size: 240,
-                  backgroundColor: Colors.white,
-                ),
               )
             else
               const Padding(

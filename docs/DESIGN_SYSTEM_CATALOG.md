@@ -78,6 +78,7 @@ Dilarang keras menggunakan widget bawaan Flutter jika padanan sentralnya sudah t
 | **Loading Skeleton** | `CircularProgressIndicator` acak | `MekaarSkeleton(...)` | `import 'package:mekaar_chat/core/widgets/skeletons.dart';` |
 | **Empty / Error / Loading State**| Teks kosong manual di tengah layar | `MekaarStateView(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_state_view.dart';` |
 | **Maskot / Ilustrasi Kontekstual**| Aset gambar acak | `MikaIllustration(...)` atau `MikaAnimated(...)` | `import 'package:mekaar_chat/core/widgets/mika_illustration.dart';` |
+| **Kode QR (Profil / Undangan)** | `QrImageView(...)` ad-hoc | `MekaarQrCode(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_qr_code.dart';` |
 
 ---
 

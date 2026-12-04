@@ -6,7 +6,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:solar_icons/solar_icons.dart';
 
@@ -19,6 +18,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/custom_card.dart';
+import '../../../core/widgets/mekaar_qr_code.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
@@ -226,38 +226,11 @@ class _MyQrScreenState extends ConsumerState<MyQrScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              // QR Image Container (tetap 210px terpusat)
-                              Container(
-                                padding: const EdgeInsets.all(14),
-                                decoration: BoxDecoration(
-                                  color: Colors.white,
-                                  borderRadius: BorderRadius.circular(
-                                    MekaarRadius.lg,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.06,
-                                      ),
-                                      blurRadius: 12,
-                                      offset: const Offset(0, 4),
-                                    ),
-                                  ],
-                                ),
-                                child: QrImageView(
-                                  data: MyQrScreen.payloadFor(userId),
-                                  version: QrVersions.auto,
-                                  size: 210,
-                                  eyeStyle: QrEyeStyle(
-                                    eyeShape: QrEyeShape.square,
-                                    color: qrForegroundColor,
-                                  ),
-                                  dataModuleStyle: QrDataModuleStyle(
-                                    dataModuleShape: QrDataModuleShape.square,
-                                    color: qrForegroundColor,
-                                  ),
-                                  backgroundColor: Colors.white,
-                                ),
+                              // QR Image Container (terpusat via MekaarQrCode + logo Mekaar)
+                              MekaarQrCode(
+                                data: MyQrScreen.payloadFor(userId),
+                                size: 210,
+                                foregroundColor: qrForegroundColor,
                               ),
                               const SizedBox(height: 12),
                               Text(

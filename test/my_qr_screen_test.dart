@@ -6,11 +6,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:mekaar_chat/core/constants/strings.dart';
+import 'package:mekaar_chat/core/widgets/mekaar_qr_code.dart';
 import 'package:mekaar_chat/data/models/user_model.dart';
 import 'package:mekaar_chat/data/repositories/auth_repository.dart';
 import 'package:mekaar_chat/data/services/supabase_service.dart';
 import 'package:mekaar_chat/features/auth/providers/auth_provider.dart';
 import 'package:mekaar_chat/features/chat/screens/my_qr_screen.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _FakeAuthRepository extends Fake implements AuthRepository {}
@@ -189,6 +191,38 @@ void main() {
       expect(sharedFile, isNotNull);
       expect(sharedFile!.existsSync(), isTrue);
       expect(sharedFile!.lengthSync(), 8);
+    });
+
+    testWidgets('merender MekaarQrCode dengan modul bulat, EC Level H, dan logo Mekaar di tengah', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        buildMyQrApp(
+          fullName: 'Andi Wijaya',
+          username: 'andi_w',
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.byType(MekaarQrCode), findsOneWidget);
+
+      final qrWidget = tester.widget<QrImageView>(find.byType(QrImageView));
+      expect(qrWidget.errorCorrectionLevel, QrErrorCorrectLevel.H);
+      expect(qrWidget.gapless, isTrue);
+      expect(qrWidget.eyeStyle.eyeShape, QrEyeShape.circle);
+      expect(qrWidget.dataModuleStyle.dataModuleShape, QrDataModuleShape.circle);
+
+      final centerLogoFinder = find.byKey(const ValueKey('mekaar_qr_center_logo'));
+      expect(centerLogoFinder, findsOneWidget);
+
+      final logoImage = tester.widget<Image>(
+        find.descendant(of: centerLogoFinder, matching: find.byType(Image)),
+      );
+      expect(
+        logoImage.image,
+        equals(const AssetImage('assets/logo/app_icon.webp')),
+      );
     });
   });
 }
