@@ -654,12 +654,18 @@ class AuthRepository {
   }
 
   /// Menyimpan profil pengguna ke disk lokal untuk startup cepat dan akses offline.
+  /// Bidang kredensial sensitif dilucuti agar tidak tertulis sebagai plaintext di SharedPreferences (K-04).
   Future<void> cacheProfile(Profile profile) async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final safeProfileMap = Map<String, dynamic>.from(profile.toJson())
+        ..['pin_hash'] = ''
+        ..remove('duress_pin_hash')
+        ..remove('two_fa_secret')
+        ..remove('e2ee_key_backup');
       await prefs.setString(
         '$_kProfileCachePrefix${profile.id}',
-        jsonEncode(profile.toJson()),
+        jsonEncode(safeProfileMap),
       );
       if (profile.pinHash.isNotEmpty) {
         unawaited(_setFastPinCache(profile.id, true));
@@ -822,8 +828,10 @@ class AuthRepository {
         final bytes = utf8.encode(pin);
         final legacyHash = crypto.sha256.convert(bytes).toString();
         if (storedHash == legacyHash) {
-          // Transparently upgrade to Argon2id in background
-          setPIN(pin);
+          // Sinkronkan upgrade ke Argon2id sebelum mengembalikan true (K-04 Fase 1)
+          try {
+            await setPIN(pin);
+          } catch (_) {}
           return true;
         }
         return false;
@@ -978,8 +986,10 @@ class AuthRepository {
         final bytes = utf8.encode(pin);
         final legacyHash = crypto.sha256.convert(bytes).toString();
         if (storedHash == legacyHash) {
-          // Transparently upgrade to Argon2id in background
-          setDuressPIN(pin);
+          // Sinkronkan upgrade duress PIN ke Argon2id sebelum mengembalikan true (K-04 Fase 1)
+          try {
+            await setDuressPIN(pin);
+          } catch (_) {}
           return true;
         }
         return false;

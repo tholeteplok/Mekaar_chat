@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:logger/logger.dart';
 
 import 'package:cryptography/cryptography.dart';
@@ -41,8 +42,9 @@ class E2eeUnavailableException implements Exception {
 ///   {"v":1,"a":"xchacha20poly1305","ct":base64(nonce||cipher||mac)}.
 /// - Media: kunci file acak per lampiran; ciphertext yang di-upload; kunci file
 ///   dikirim di dalam envelope pesan (ikut terenkripsi E2EE).
-/// - Backup: private key di-wrap dengan kunci PBKDF2-SHA256(PIN) dan disimpan di
-///   profiles.e2ee_key_backup agar riwayat dapat dipulihkan di perangkat baru.
+/// - Backup: private key di-wrap dengan kunci Argon2id(PIN) v3 (dengan dukungan
+///   migrasi backup PBKDF2 legacy) dan disimpan di profiles.e2ee_key_backup
+///   agar riwayat dapat dipulihkan di perangkat baru.
 class E2eeService {
   E2eeService._();
 
@@ -52,6 +54,18 @@ class E2eeService {
   static const String _privStorageKeyPrefix = 'e2ee_identity_private_v1_';
   static const int _pbkdf2Iterations = 100000;
   static const String algorithmName = 'xchacha20poly1305';
+
+  /// Memeriksa secara constant-time apakah seluruh byte [bytes] bernilai nol
+  /// (mis. shared secret X25519 dari titik small-order Curve25519).
+  @visibleForTesting
+  static bool isAllZeroSharedSecret(List<int> bytes) {
+    if (bytes.isEmpty) return true;
+    var acc = 0;
+    for (final b in bytes) {
+      acc |= b;
+    }
+    return acc == 0;
+  }
 
   /// Sentinel internal bila dekripsi gagal (mis. kunci belum ada di perangkat ini / MAC mismatch).
   /// Pesan dengan isi ini akan disaring keluar dari UI sehingga tidak mengotori riwayat obrolan.
@@ -435,6 +449,12 @@ class E2eeService {
             type: KeyPairType.x25519,
           ),
         );
+        final sharedBytes = await shared.extractBytes();
+        if (isAllZeroSharedSecret(sharedBytes)) {
+          throw E2eeUnavailableException(
+            'Kunci publik lawan tidak valid (shared secret nol).',
+          );
+        }
 
         final hkdf = Hkdf(hmac: Hmac(Sha256()), outputLength: 32);
         final roomKey = await hkdf.deriveKey(
@@ -445,6 +465,7 @@ class E2eeService {
         completer.complete(roomKey);
         return roomKey;
       } catch (e) {
+        if (e is E2eeUnavailableException) rethrow;
         // Kunci publik lawan ada tapi proses kriptografi gagal (format
         // korup dsb) — ini kegagalan nyata, bukan "tidak ada kunci".
         throw E2eeUnavailableException('Gagal menurunkan kunci room', e);

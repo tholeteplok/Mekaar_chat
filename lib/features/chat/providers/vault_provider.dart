@@ -129,29 +129,25 @@ class VaultRepository {
     final uniquePrefix = DateTime.now().millisecondsSinceEpoch;
 
     final effectiveSlotId = keySlotId ?? DatabaseKeyService.instance.activeVaultKeySlotId;
-    final String targetPath;
-    final int size;
-
-    if (effectiveSlotId != null) {
-      // Modus Aman Aegis: Enkripsi Streaming per-chunk 64KB ke wadah biner .aegis
-      targetPath = '${vaultDir.path}/${uniquePrefix}_$sanitizedName.aegis';
-      final encWritten = await AegisStreamCipherService.instance.encryptFileStream(
-        srcPath: sourceFile.path,
-        dstPath: targetPath,
-        keySlotId: effectiveSlotId,
+    if (effectiveSlotId == null) {
+      throw StateError(
+        'Kunci enkripsi brankas tidak aktif. Buka kembali brankas dengan PIN Anda.',
       );
-      size = encWritten.toInt();
+    }
 
-      if (deleteSource) {
-        try {
-          await AegisShredderService.instance.shredFile(sourceFile.path);
-        } catch (_) {}
-      }
-    } else {
-      // Modus Fallback: Salin fisik langsung jika belum ada kunci aktif di RAM
-      targetPath = '${vaultDir.path}/${uniquePrefix}_$sanitizedName';
-      final copiedFile = await sourceFile.copy(targetPath);
-      size = await copiedFile.length();
+    // Modus Aman Aegis: Enkripsi Streaming per-chunk 64KB ke wadah biner .aegis
+    final targetPath = '${vaultDir.path}/${uniquePrefix}_$sanitizedName.aegis';
+    final encWritten = await AegisStreamCipherService.instance.encryptFileStream(
+      srcPath: sourceFile.path,
+      dstPath: targetPath,
+      keySlotId: effectiveSlotId,
+    );
+    final size = encWritten.toInt();
+
+    if (deleteSource) {
+      try {
+        await AegisShredderService.instance.shredFile(sourceFile.path);
+      } catch (_) {}
     }
 
     final resolvedType = fileType ??

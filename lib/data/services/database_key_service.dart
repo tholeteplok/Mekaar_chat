@@ -192,29 +192,23 @@ class DatabaseKeyService {
     required VaultSpace space,
     required bool assignActiveSlot,
   }) async {
+    final salt = await getOrCreateVaultSalt(space: space);
+    BigInt? slotId;
     try {
-      final salt = await getOrCreateVaultSalt(space: space);
-      BigInt? slotId;
-      try {
-        slotId = await AegisMemoryGuardService.instance.deriveVaultKey(
-          passcode: pin,
-          salt: salt,
-        );
-        if (assignActiveSlot) {
-          _activeVaultKeySlotId = slotId;
-        }
-      } catch (e) {
-        _logger.w('Gagal mengisolasi kunci di AegisMemoryGuard: $e');
-      }
-      final hexKey = await Isolate.run(
-        () => _deriveArgon2idHexSync(pin, salt),
+      slotId = await AegisMemoryGuardService.instance.deriveVaultKey(
+        passcode: pin,
+        salt: salt,
       );
-      return (key: hexKey, slotId: slotId);
+      if (assignActiveSlot) {
+        _activeVaultKeySlotId = slotId;
+      }
     } catch (e) {
-      _logger.w('Argon2id derivation gagal, fallback ke legacy: $e');
-      final legacyKey = await deriveLegacyVaultKey(pin, space: space);
-      return (key: legacyKey, slotId: null);
+      _logger.w('Gagal mengisolasi kunci di AegisMemoryGuard: $e');
     }
+    final hexKey = await Isolate.run(
+      () => _deriveArgon2idHexSync(pin, salt),
+    );
+    return (key: hexKey, slotId: slotId);
   }
 
   static Future<String> _deriveArgon2idHexSync(

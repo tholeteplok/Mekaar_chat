@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode, visibleForTesting;
 import 'package:logger/logger.dart';
 import '../../src/rust/api/memory_guard.dart' as rust_memory;
 import 'aegis_shredder_service.dart';
@@ -17,6 +18,9 @@ class AegisMemoryGuardService {
   static final Logger _logger = Logger();
   static final Map<BigInt, Uint8List> _fallbackKeyRegistry = {};
   static BigInt _nextFallbackId = BigInt.one;
+
+  @visibleForTesting
+  bool? forceReleaseModeForTest;
 
   /// Menyimpan kunci 32-byte ke dalam slot memori terisolasi
   Future<BigInt> storeKey(List<int> rawKey) async {
@@ -58,6 +62,9 @@ class AegisMemoryGuardService {
         salt: salt,
       );
     } catch (e) {
+      if (forceReleaseModeForTest ?? kReleaseMode) {
+        rethrow;
+      }
       _logger.d('Argon2id native tidak aktif, menggunakan Pure-Dart KDF Fallback: $e');
       final pbkdf2 = Pbkdf2(
         macAlgorithm: Hmac(Sha256()),

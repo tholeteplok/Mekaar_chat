@@ -480,8 +480,11 @@ class GroupE2eeService {
       );
     }
 
-    // 3. Resolusi Message Key berdasarkan counter pengirim
+    // 3. Resolusi Message Key berdasarkan counter pengirim.
+    // State ratchet & skipped keys ditahan di memori sampai MAC AEAD tervalidasi (K-08).
     List<int> targetMessageKeyBytes;
+    SenderKeyState? pendingUpdatedState;
+    final pendingSkippedKeys = <SkippedMessageKey>[];
 
     if (effectiveEnvelope.counter == state.counter) {
       // Skenario A: Pesan tiba berurutan (in-order)
@@ -498,13 +501,12 @@ class GroupE2eeService {
       );
       final nextChainKeyBytes = await nextChainSecretKey.extractBytes();
 
-      // Perbarui state pengirim
-      final updatedState = state.copyWith(
+      // Tunda penyimpanan state pengirim hingga AEAD berhasil mendekripsi
+      pendingUpdatedState = state.copyWith(
         chainKey: nextChainKeyBytes,
         counter: state.counter + 1,
         updatedAt: DateTime.now().toUtc(),
       );
-      await _store.saveSenderState(updatedState);
     } else if (effectiveEnvelope.counter < state.counter) {
       // Skenario B: Pesan tiba terlambat (counter lebih kecil)
       // Ambil dan SEKETIKA HAPUS dari skipped message keys
@@ -539,7 +541,7 @@ class GroupE2eeService {
       var tempChainKey = state.chainKey;
       final expiresAt = DateTime.now().toUtc().add(const Duration(days: 30));
 
-      // Simpan seluruh kunci yang terlewati dari state.counter sampai (effectiveEnvelope.counter - 1)
+      // Kumpulkan seluruh kunci yang terlewati dari state.counter sampai (effectiveEnvelope.counter - 1)
       for (int c = state.counter; c < effectiveEnvelope.counter; c++) {
         final skippedMsgKey = await _hkdf.deriveKey(
           secretKey: SecretKey(tempChainKey),
@@ -547,7 +549,7 @@ class GroupE2eeService {
         );
         final skippedMsgKeyBytes = await skippedMsgKey.extractBytes();
 
-        await _store.saveSkippedKey(SkippedMessageKey(
+        pendingSkippedKeys.add(SkippedMessageKey(
           groupId: groupId,
           senderId: senderId,
           keyId: effectiveEnvelope.keyId,
@@ -577,12 +579,11 @@ class GroupE2eeService {
       );
       final finalChainKeyBytes = await finalChainKey.extractBytes();
 
-      final updatedState = state.copyWith(
+      pendingUpdatedState = state.copyWith(
         chainKey: finalChainKeyBytes,
         counter: effectiveEnvelope.counter + 1,
         updatedAt: DateTime.now().toUtc(),
       );
-      await _store.saveSenderState(updatedState);
     }
 
     // 4. Dekripsi Ciphertext menggunakan XChaCha20-Poly1305 + AAD
@@ -610,6 +611,13 @@ class GroupE2eeService {
         secretKey: SecretKey(targetMessageKeyBytes),
         aad: utf8.encode(effectiveEnvelope.canonicalAad),
       );
+
+      for (final skipped in pendingSkippedKeys) {
+        await _store.saveSkippedKey(skipped);
+      }
+      if (pendingUpdatedState != null) {
+        await _store.saveSenderState(pendingUpdatedState);
+      }
 
       return utf8.decode(decryptedBytes, allowMalformed: true);
     } catch (e) {

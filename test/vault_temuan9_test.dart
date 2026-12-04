@@ -7,6 +7,7 @@ import 'package:mekaar_chat/core/widgets/bubbles/bubble_media_helper.dart';
 import 'package:mekaar_chat/core/widgets/bubbles/message_context_menu.dart';
 import 'package:mekaar_chat/data/models/message_model.dart';
 import 'package:mekaar_chat/data/models/vault_item.dart';
+import 'package:mekaar_chat/data/services/aegis_memory_guard_service.dart';
 import 'package:mekaar_chat/data/services/local_vault_database.dart';
 import 'package:mekaar_chat/features/chat/providers/vault_provider.dart';
 
@@ -231,6 +232,7 @@ void main() {
     late Directory sourceCacheDir;
     late _InMemoryVaultDatabase fakeDb;
     late VaultRepository repo;
+    late BigInt vaultKeySlotId;
 
     setUp(() async {
       tempVaultDir = await Directory.systemTemp.createTemp('mekaar_vault_t9_');
@@ -238,9 +240,13 @@ void main() {
           await Directory.systemTemp.createTemp('mekaar_cache_t9_');
       fakeDb = _InMemoryVaultDatabase();
       repo = VaultRepository(fakeDb, vaultDir: tempVaultDir);
+      vaultKeySlotId = await AegisMemoryGuardService.instance.storeKey(
+        List<int>.filled(32, 7),
+      );
     });
 
     tearDown(() async {
+      await AegisMemoryGuardService.instance.zeroizeKey(vaultKeySlotId);
       if (await tempVaultDir.exists()) {
         await tempVaultDir.delete(recursive: true);
       }
@@ -273,6 +279,7 @@ void main() {
         fileType: photoMeta.fileType,
         mimeType: photoMeta.mimeType,
         senderName: 'Mika',
+        keySlotId: vaultKeySlotId,
       );
       expect(photoItem.fileType, VaultFileType.image);
       expect(photoItem.mimeType, 'image/jpeg');
@@ -293,6 +300,7 @@ void main() {
         fileType: videoMeta.fileType,
         mimeType: videoMeta.mimeType,
         senderName: 'Mika',
+        keySlotId: vaultKeySlotId,
       );
       expect(videoItem.fileType, VaultFileType.video);
       expect(videoItem.mimeType, 'video/mp4');
@@ -312,6 +320,7 @@ void main() {
         fileType: voiceMeta.fileType,
         mimeType: voiceMeta.mimeType,
         senderName: 'Mika',
+        keySlotId: vaultKeySlotId,
       );
       expect(voiceItem.fileType, VaultFileType.audio);
       expect(voiceItem.mimeType, 'audio/mp4');
@@ -338,6 +347,7 @@ void main() {
         fileType: pdfMeta.fileType,
         mimeType: pdfMeta.mimeType,
         senderName: 'Mika',
+        keySlotId: vaultKeySlotId,
       );
       expect(pdfItem.fileType, VaultFileType.document);
       expect(pdfItem.mimeType, 'application/pdf');
