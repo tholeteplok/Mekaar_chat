@@ -63,7 +63,7 @@ void main() {
 
   group('Gelombang 2 Kebocoran Platform Android & iOS (P-01, P-06)', () {
     testWidgets(
-      'P-01: MekaarApp menampilkan tirai privasi app switcher saat inactive/paused dan menutupnya saat resumed',
+      'P-01: MekaarApp mengabaikan inactive (anti-flicker) dan menampilkan tirai blur polos tanpa kotak hijau saat paused/hidden',
       (tester) async {
         await tester.pumpWidget(const ProviderScope(child: MekaarApp()));
         await tester.pump();
@@ -73,8 +73,18 @@ void main() {
         );
         expect(overlay.visible, isFalse);
 
-        // Simulasikan transisi ke App Switcher / Recent Apps (inactive)
+        // Transisi sesaat inactive (notifikasi/dialog) tidak boleh memicu tirai/flicker
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        await tester.pump();
+
+        overlay = tester.widget<ScreenCaptureProtectionOverlay>(
+          find.byType(ScreenCaptureProtectionOverlay),
+        );
+        expect(overlay.visible, isFalse);
+        expect(find.text('Privasi Terlindungi'), findsNothing);
+
+        // Simulasikan pindah ke background (paused) -> tirai blur polos tampil tanpa kotak hijau
+        tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
         await tester.pump();
 
         overlay = tester.widget<ScreenCaptureProtectionOverlay>(
@@ -82,7 +92,7 @@ void main() {
         );
         expect(overlay.visible, isTrue);
         expect(overlay.isAppSwitcherMode, isTrue);
-        expect(find.text('Privasi Terlindungi'), findsOneWidget);
+        expect(find.text('Privasi Terlindungi'), findsNothing);
 
         // Kembali ke foreground (resumed) -> tirai menghilang
         tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
