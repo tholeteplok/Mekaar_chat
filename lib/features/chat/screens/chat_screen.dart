@@ -13,6 +13,7 @@ import '../../../core/constants/motion.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
 import '../../../core/services/guest_session_guard.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/services/mekaar_clipboard_service.dart';
 import '../../../core/utils/chat_text_formatter.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mekaar_banner.dart';
@@ -1473,6 +1474,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           (m) =>
               m.type == MessageType.text &&
               !m.isDeleted &&
+              !m.isViewOnce &&
               m.content.trim().isNotEmpty,
         )
         .map((m) => m.content)
@@ -1484,13 +1486,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       return;
     }
 
-    Clipboard.setData(ClipboardData(text: textPieces.join('\n\n')));
+    unawaited(MekaarClipboardService.copySensitive(textPieces.join('\n\n')));
     HapticService.trigger(MekaarHapticIntent.selection);
     MekaarSnackbar.success(
       context,
       textPieces.length == 1
-          ? 'Pesan disalin'
-          : '${textPieces.length} pesan disalin',
+          ? 'Pesan disalin (otomatis terhapus dalam 45 dtk)'
+          : '${textPieces.length} pesan disalin (otomatis terhapus dalam 45 dtk)',
     );
     _clearSelection();
   }

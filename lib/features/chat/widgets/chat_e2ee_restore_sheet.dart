@@ -154,6 +154,8 @@ class _ChatE2eeRestoreSheetBodyState extends State<_ChatE2eeRestoreSheetBody> {
                   keyboardType: TextInputType.number,
                   maxLength: 6,
                   obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   textAlign: TextAlign.center,
                   style: MekaarTypography.monoLG.copyWith(
                     letterSpacing: 12,

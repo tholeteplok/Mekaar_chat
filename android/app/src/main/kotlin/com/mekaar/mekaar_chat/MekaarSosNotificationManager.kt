@@ -81,6 +81,7 @@ object MekaarSosNotificationManager {
             putExtra("senderName", victimName)
             putExtra("lat", lat)
             putExtra("lng", lng)
+            AegisNativeBridge.attachIntentNonce(context, this)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

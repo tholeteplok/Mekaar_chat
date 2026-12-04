@@ -1,9 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/services/mekaar_clipboard_service.dart';
 import '../../../core/widgets/mekaar_qr_code.dart';
 import '../../../core/widgets/mekaar_top_bar.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
@@ -116,8 +118,11 @@ class _QrInviteScreenState extends ConsumerState<QrInviteScreen> {
             if (_token != null)
               TextButton.icon(
                 onPressed: () {
-                  Clipboard.setData(ClipboardData(text: _token!));
-                  MekaarSnackbar.info(context, 'Kode disalin');
+                  unawaited(MekaarClipboardService.copySensitive(_token!));
+                  MekaarSnackbar.info(
+                    context,
+                    'Kode disalin (otomatis terhapus dalam 45 dtk)',
+                  );
                 },
                 icon: const Icon(SolarIconsOutline.copy, size: 18),
                 label: const Text('Salin Kode'),

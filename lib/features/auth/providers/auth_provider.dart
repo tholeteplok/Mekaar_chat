@@ -535,6 +535,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     unawaited(DatabaseKeyService.instance.clearPinlessMasterVaultUnlock());
     unawaited(DatabaseKeyService.instance.lockVault());
     unawaited(PushNotificationService.syncSessionUnlockMode('master'));
+    unawaited(PushNotificationService.clearNativeNotificationState());
     await _authRepository.signOut();
     state = AuthState(isLoading: false);
   }
@@ -546,6 +547,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
     unawaited(DatabaseKeyService.instance.clearPinlessMasterVaultUnlock());
     unawaited(DatabaseKeyService.instance.lockVault());
     unawaited(PushNotificationService.syncSessionUnlockMode('master'));
+    unawaited(PushNotificationService.clearNativeNotificationState());
     state = AuthState(isLoading: false);
   }
 

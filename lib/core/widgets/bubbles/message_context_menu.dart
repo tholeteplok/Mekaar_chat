@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/services/file_export_service.dart';
@@ -9,6 +9,7 @@ import '../../constants/icons.dart';
 import '../../constants/shadows.dart';
 import '../../constants/typography.dart';
 import '../../services/haptic_service.dart';
+import '../../services/mekaar_clipboard_service.dart';
 import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 
@@ -85,9 +86,10 @@ class MessageContextMenu extends StatelessWidget {
               height: 1,
             ),
           ],
-          // Action buttons
+          // Action buttons (salin pesan diblokir pada media sekali-lihat)
           if (message.type == MessageType.text &&
               !message.isDeleted &&
+              !message.isViewOnce &&
               message.content.isNotEmpty)
             _menuItem(
               context,
@@ -95,9 +97,12 @@ class MessageContextMenu extends StatelessWidget {
               label: 'Salin Teks',
               onTap: () {
                 Navigator.pop(context);
-                Clipboard.setData(ClipboardData(text: message.content));
+                unawaited(MekaarClipboardService.copySensitive(message.content));
                 HapticService.trigger(MekaarHapticIntent.selection);
-                MekaarSnackbar.success(context, 'Pesan disalin');
+                MekaarSnackbar.success(
+                  context,
+                  'Pesan disalin (otomatis terhapus dalam 45 dtk)',
+                );
               },
             ),
           if (!message.isDeleted &&

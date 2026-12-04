@@ -34,6 +34,7 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   Timer? _resumeSyncTimer;
   bool _wasOffline = false;
+  bool _isAppSwitcherHidden = false;
 
   @override
   void initState() {
@@ -113,6 +114,15 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      if (!_isAppSwitcherHidden && mounted) {
+        setState(() => _isAppSwitcherHidden = true);
+      }
+    }
+
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       _resumeSyncTimer?.cancel();
       try {
@@ -125,6 +135,9 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
       unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
       unawaited(DatabaseKeyService.instance.lockVault());
     } else if (state == AppLifecycleState.resumed) {
+      if (_isAppSwitcherHidden && mounted) {
+        setState(() => _isAppSwitcherHidden = false);
+      }
       // Evaluasi batas waktu Auto-Lock (jika timeout terlampaui, kunci ke PinScreen)
       unawaited(ref.read(autoLockControllerProvider).handleAppResumed(ref));
 
@@ -203,13 +216,17 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
               return StreamBuilder<Map<String, RoomScreenProtection>>(
                 stream: protectionController.states,
                 builder: (context, _) {
-                  final hideContent =
+                  final isCaptureActive =
                       (captureSnapshot.data ?? false) &&
                       protectionController.hasProtectedSurface;
+                  final hideContent = isCaptureActive || _isAppSwitcherHidden;
                   return Stack(
                     children: [
                       currentChild,
-                      ScreenCaptureProtectionOverlay(visible: hideContent),
+                      ScreenCaptureProtectionOverlay(
+                        visible: hideContent,
+                        isAppSwitcherMode: !isCaptureActive && _isAppSwitcherHidden,
+                      ),
                     ],
                   );
                 },

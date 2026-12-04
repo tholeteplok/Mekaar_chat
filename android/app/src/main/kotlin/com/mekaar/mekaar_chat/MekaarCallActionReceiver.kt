@@ -17,7 +17,7 @@ class MekaarCallActionReceiver : BroadcastReceiver() {
         val callId = intent.getStringExtra("callId")
         val notificationId = intent.getIntExtra("notificationId", -1)
 
-        Log.d(TAG, "MekaarCallActionReceiver received action: $action, callId: $callId")
+        AegisNativeBridge.debugLog(context, TAG, "Aksi notifikasi panggilan diproses")
 
         // 1. Cancel Notifikasi Segera
         val notificationManager =

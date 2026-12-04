@@ -70,13 +70,13 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
         @Suppress("DEPRECATION")
         val wrappedIntent: Parcelable? = intent.getParcelableExtra("wrapped_intent")
         if (wrappedIntent is Intent) {
-            Log.d(TAG, "Broadcast event notifikasi (${wrappedIntent.action}) diabaikan.")
+            AegisNativeBridge.debugLog(context, TAG, "Broadcast event notifikasi diabaikan.")
             super.onReceive(context, intent)
             return
         }
         val messageType = intent.getStringExtra("message_type")
         if (messageType != null && messageType != "gcm") {
-            Log.d(TAG, "Broadcast message_type '$messageType' bukan pesan FCM. Diabaikan.")
+            AegisNativeBridge.debugLog(context, TAG, "Broadcast non-FCM diabaikan.")
             super.onReceive(context, intent)
             return
         }
@@ -84,20 +84,20 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
         val remoteMessage = try {
             RemoteMessage(extras)
         } catch (e: Exception) {
-            Log.e(TAG, "Gagal mengurai RemoteMessage dari intent extras", e)
+            Log.e(TAG, "Gagal mengurai payload push", e)
             super.onReceive(context, intent)
             return
         }
 
         if (remoteMessage.notification == null && remoteMessage.data.isEmpty()) {
-            Log.d(TAG, "RemoteMessage kosong (tanpa notification & data). Diabaikan.")
+            AegisNativeBridge.debugLog(context, TAG, "Push kosong diabaikan.")
             return
         }
 
         val data = remoteMessage.data
 
         val type = data["type"] ?: "message"
-        Log.d(TAG, "MekaarFCMReceiver memproses push bertipe: $type")
+        AegisNativeBridge.debugLog(context, TAG, "Memproses push masuk")
 
         when (type) {
             "call" -> {
@@ -109,23 +109,23 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
                 when (status) {
                     "calling", "ringing" -> {
                         if (AegisNativeBridge.shouldSuppressPush(context, "call", roomId, callerId)) {
-                            Log.d(TAG, "Mode sesi membungkam notifikasi panggilan masuk (CallId: $callId).")
+                            AegisNativeBridge.debugLog(context, TAG, "Notifikasi panggilan dilewati sesuai kebijakan aktif.")
                             return
                         }
-                        Log.d(TAG, "Menampilkan notifikasi panggilan masuk native 0ms (CallId: $callId, Status: $status)")
+                        AegisNativeBridge.debugLog(context, TAG, "Menampilkan notifikasi panggilan masuk native")
                         MekaarCallNotificationManager.showIncomingCall(context, data)
                     }
                     "ended", "declined", "failed" -> {
-                        Log.d(TAG, "Membatalkan notifikasi panggilan native (CallId: $callId, Status: $status)")
+                        AegisNativeBridge.debugLog(context, TAG, "Membatalkan notifikasi panggilan native")
                         MekaarCallNotificationManager.cancelIncomingCall(context, callId)
                     }
                     "missed" -> {
                         MekaarCallNotificationManager.cancelIncomingCall(context, callId)
                         if (AegisNativeBridge.shouldSuppressPush(context, "call", roomId, callerId)) {
-                            Log.d(TAG, "Mode sesi membungkam notifikasi missed call (CallId: $callId).")
+                            AegisNativeBridge.debugLog(context, TAG, "Notifikasi missed call dilewati sesuai kebijakan aktif.")
                             return
                         }
-                        Log.d(TAG, "Menampilkan notifikasi missed call native (CallId: $callId)")
+                        AegisNativeBridge.debugLog(context, TAG, "Menampilkan notifikasi missed call native")
                         MekaarCallNotificationManager.showMissedCall(context, data)
                     }
                 }
@@ -138,20 +138,20 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
             "sos" -> {
                 val sessionId = data["sessionId"] ?: data["session_id"] ?: data["alertId"] ?: data["alert_id"]
                 if (AegisNativeBridge.shouldSuppressPush(context, "sos", null, null)) {
-                    Log.d(TAG, "Mode sesi membungkam notifikasi darurat SOS (sessionId: $sessionId).")
+                    AegisNativeBridge.debugLog(context, TAG, "Notifikasi darurat dilewati sesuai kebijakan aktif.")
                     return
                 }
                 if (AegisNativeBridge.isAppInForeground) {
                     // Saat di foreground, biarkan pipeline Flutter (SosAlertListener + AlarmService)
                     // yang menangani agar tidak memunculkan notifikasi & alarm ganda.
-                    Log.d(TAG, "SOS diterima saat foreground, delegasikan ke Flutter (sessionId: $sessionId)")
+                    AegisNativeBridge.debugLog(context, TAG, "Sinyal darurat didelegasikan ke foreground")
                     super.onReceive(context, intent)
                 } else {
                     if (isDuplicateSos(sessionId)) {
-                        Log.d(TAG, "Push SOS terdeteksi duplikat (sessionId: $sessionId). Drop push.")
+                        AegisNativeBridge.debugLog(context, TAG, "Sinyal darurat duplikat dilewati.")
                         return
                     }
-                    Log.d(TAG, "Menampilkan notifikasi darurat SOS native headless 0ms (sessionId: $sessionId)")
+                    AegisNativeBridge.debugLog(context, TAG, "Menampilkan notifikasi darurat native")
                     MekaarSosNotificationManager.showSosAlert(context, data)
                     return
                 }
@@ -162,28 +162,28 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
                 val roomId = data["roomId"] ?: data["room_id"]
                 val senderId = data["senderId"] ?: data["sender_id"]
                 if (AegisNativeBridge.shouldSuppressPush(context, "message", roomId, senderId)) {
-                    Log.d(TAG, "Mode sesi membungkam notifikasi pesan (RoomId: $roomId).")
+                    AegisNativeBridge.debugLog(context, TAG, "Notifikasi pesan dilewati sesuai kebijakan aktif.")
                     return
                 }
                 if (isDuplicateMessage(messageId)) {
-                    Log.d(TAG, "Pesan push FCM terdeteksi duplikat (messageId: $messageId). Drop push.")
+                    AegisNativeBridge.debugLog(context, TAG, "Push pesan duplikat dilewati.")
                     return
                 }
                 if (remoteMessage.notification != null) {
-                    Log.d(TAG, "Push FCM memiliki blok display notification dari server. Lewati pembuatan notifikasi manual.")
+                    AegisNativeBridge.debugLog(context, TAG, "Push memakai blok notifikasi server.")
                     return
                 }
 
                 if (AegisNativeBridge.isAppInForeground) {
                     // Jika aplikasi sedang aktif di foreground, delegasikan ke pipeline Flutter
                     // di mana MessageNotificationListener / UI room controller menanganinya secara realtime.
-                    Log.d(TAG, "Aplikasi sedang di foreground, delegasikan pesan ke Flutter")
+                    AegisNativeBridge.debugLog(context, TAG, "Pesan didelegasikan ke foreground")
                     super.onReceive(context, intent)
                 } else {
                     // Headless Native Execution (<10ms): Tampilkan notifikasi langsung via Android OS
                     // tanpa memicu inisialisasi Dart VM Isolate di background.
                     // Kebal LMK, hemat baterai, dan langsung menerapkan privacy vault masking.
-                    Log.d(TAG, "Menampilkan notifikasi pesan native 0ms headless (RoomId: $roomId)")
+                    AegisNativeBridge.debugLog(context, TAG, "Menampilkan notifikasi pesan native")
                     MekaarMessageNotificationManager.showMessageNotification(context, data)
                     return
                 }

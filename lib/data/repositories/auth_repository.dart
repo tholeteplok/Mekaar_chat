@@ -604,7 +604,9 @@ class AuthRepository {
         await prefs.remove('$_kHasPinSetPrefix$userId');
         for (final key in prefs.getKeys().toList()) {
           if (key.startsWith('e2ee_key_trust_${userId}_') ||
-              key.startsWith('pinned_rooms_${userId}_')) {
+              key.startsWith('pinned_rooms_${userId}_') ||
+              key.startsWith('pr_v2_') ||
+              key.startsWith('screen_protection_room_')) {
             await prefs.remove(key);
           }
         }

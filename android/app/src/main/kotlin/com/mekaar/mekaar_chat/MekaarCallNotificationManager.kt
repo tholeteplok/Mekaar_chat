@@ -82,7 +82,7 @@ object MekaarCallNotificationManager {
 
     fun showIncomingCall(context: Context, data: Map<String, String>) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            Log.d(TAG, "Notifikasi aplikasi dinonaktifkan di level OS. Drop incoming call notification.")
+            AegisNativeBridge.debugLog(context, TAG, "Notifikasi aplikasi dinonaktifkan di level OS.")
             return
         }
 
@@ -93,7 +93,7 @@ object MekaarCallNotificationManager {
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = notificationManager.getNotificationChannel(CALL_CHANNEL_ID)
             if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
-                Log.d(TAG, "Saluran panggilan dimatikan oleh pengguna di setelan OS.")
+                AegisNativeBridge.debugLog(context, TAG, "Saluran panggilan dimatikan di setelan OS.")
                 return
             }
         }
@@ -127,6 +127,7 @@ object MekaarCallNotificationManager {
             putExtra("callerName", callerName)
             putExtra("callType", callType)
             putExtra("isIncomingCall", true)
+            AegisNativeBridge.attachIntentNonce(context, this)
         }
         val fullScreenPendingIntent = PendingIntent.getActivity(
             context,
@@ -145,6 +146,7 @@ object MekaarCallNotificationManager {
             putExtra("callerName", callerName)
             putExtra("callType", callType)
             putExtra("callAction", "answer")
+            AegisNativeBridge.attachIntentNonce(context, this)
         }
         val answerPendingIntent = PendingIntent.getActivity(
             context,
@@ -160,6 +162,7 @@ object MekaarCallNotificationManager {
             putExtra("roomId", roomId)
             putExtra("callerId", callerId)
             putExtra("notificationId", notificationId)
+            AegisNativeBridge.attachIntentNonce(context, this)
         }
         val declinePendingIntent = PendingIntent.getBroadcast(
             context,
@@ -231,7 +234,7 @@ object MekaarCallNotificationManager {
 
     fun showMissedCall(context: Context, data: Map<String, String>) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            Log.d(TAG, "Notifikasi aplikasi dinonaktifkan di level OS. Drop missed call notification.")
+            AegisNativeBridge.debugLog(context, TAG, "Notifikasi aplikasi dinonaktifkan di level OS.")
             return
         }
 
@@ -242,7 +245,7 @@ object MekaarCallNotificationManager {
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = notificationManager.getNotificationChannel(MISSED_CALL_CHANNEL_ID)
             if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
-                Log.d(TAG, "Saluran panggilan tak terjawab dimatikan oleh pengguna di setelan OS.")
+                AegisNativeBridge.debugLog(context, TAG, "Saluran panggilan tak terjawab dimatikan di setelan OS.")
                 return
             }
         }
@@ -269,6 +272,7 @@ object MekaarCallNotificationManager {
             action = "com.mekaar.mekaar_chat.ACTION_VIEW_ROOM"
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("roomId", roomId)
+            AegisNativeBridge.attachIntentNonce(context, this)
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

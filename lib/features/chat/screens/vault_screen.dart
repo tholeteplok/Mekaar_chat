@@ -21,11 +21,13 @@ import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/models/vault_item.dart';
+import '../../../data/repositories/screen_protection_repository.dart';
 import '../../../data/services/aegis_shredder_service.dart';
 import '../../../data/services/database_key_service.dart';
 import '../../../data/services/file_export_service.dart';
 import '../../../data/services/local_vault_database.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../providers/screen_protection_provider.dart';
 import '../providers/vault_provider.dart';
 
 /// Layar antarmuka Brankas Berkas Mekaar.
@@ -51,11 +53,14 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
   bool _isPlayingAudio = false;
   String? _currentTempAudioPath;
   final Set<String> _pendingShredTempPaths = <String>{};
+  late final ScreenProtectionController _screenProtection;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _screenProtection = ref.read(screenProtectionControllerProvider);
+    unawaited(_screenProtection.enterMandatorySurface('vault_screen'));
     _searchFocusNode = FocusNode();
     _searchController.addListener(_onSearchChanged);
   }
@@ -105,6 +110,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
     _searchController.dispose();
     LocalVaultDatabase.instance.close();
     DatabaseKeyService.instance.lockVault();
+    unawaited(_screenProtection.leaveMandatorySurface('vault_screen'));
     super.dispose();
   }
 

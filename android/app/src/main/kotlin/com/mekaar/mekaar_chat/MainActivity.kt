@@ -2,6 +2,9 @@ package com.mekaar.mekaar_chat
 
 import android.app.Activity
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -11,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.os.PersistableBundle
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
@@ -65,6 +69,15 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "enableSecureFlag" -> updateSecureFlag(enabled = true, result)
                 "disableSecureFlag" -> updateSecureFlag(enabled = false, result)
+                "copySensitiveText" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    copySensitiveTextToClipboard(text)
+                    result.success(true)
+                }
+                "clearClipboard" -> {
+                    clearPrimaryClipboard()
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -143,6 +156,10 @@ class MainActivity : FlutterActivity() {
                     "syncSessionMode" -> {
                         val mode = call.argument<String>("mode")
                         AegisNativeBridge.syncSessionMode(this@MainActivity, mode)
+                        result.success(true)
+                    }
+                    "clearNativeNotificationState" -> {
+                        AegisNativeBridge.clearAllNativeState(this@MainActivity)
                         result.success(true)
                     }
                     "cancelAllNotifications" -> {
@@ -326,6 +343,31 @@ class MainActivity : FlutterActivity() {
             }
             result.success(null)
         }
+    }
+
+    private fun copySensitiveTextToClipboard(text: String) {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        val clip = ClipData.newPlainText("Mekaar", text)
+        val extras = PersistableBundle().apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            } else {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        clip.description.extras = extras
+        clipboard.setPrimaryClip(clip)
+    }
+
+    private fun clearPrimaryClipboard() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                clipboard.clearPrimaryClip()
+                return
+            } catch (_: Exception) {}
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
     }
 
     private fun updateWakelock(enabled: Boolean, result: MethodChannel.Result) {
@@ -800,6 +842,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        }
         handleCallIntent(intent)
     }
 
@@ -822,6 +867,13 @@ class MainActivity : FlutterActivity() {
     private fun handleCallIntent(incomingIntent: Intent?) {
         val intentToProcess = incomingIntent ?: return
         val action = intentToProcess.action ?: return
+
+        if (action.startsWith("com.mekaar.mekaar_chat.ACTION_") &&
+            !AegisNativeBridge.verifyIntentNonce(this, intentToProcess)
+        ) {
+            AegisNativeBridge.debugLog(this, TAG, "Intent aksi kustom tanpa nonce valid ditolak")
+            return
+        }
 
         if (action == "com.mekaar.mekaar_chat.ACTION_VIEW_ROOM") {
             val roomId = intentToProcess.getStringExtra("roomId")

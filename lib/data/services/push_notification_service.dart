@@ -867,6 +867,20 @@ class PushNotificationService {
     }
   }
 
+  /// Menghapus seluruh state native (prefs vault & peta nama) saat logout/hapus akun (P-05).
+  static Future<void> clearNativeNotificationState() async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _callIntentChannel.invokeMethod('clearNativeNotificationState');
+      } catch (e) {
+        if (e is! MissingPluginException &&
+            !e.toString().contains('MissingPluginException')) {
+          _logger.w('Gagal membersihkan state notifikasi native: $e');
+        }
+      }
+    }
+  }
+
   /// Mengirim push notifikasi cadangan via Supabase Edge Function 'send-push-notification'.
   /// Dipanggil dari client saat mengirim pesan / panggilan agar penerima tetap
   /// menerima notifikasi meskipun webhook database belum/tidak terkonfigurasi.

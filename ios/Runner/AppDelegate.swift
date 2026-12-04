@@ -1,6 +1,28 @@
 import Flutter
 import UIKit
 
+enum MekaarPrivacyShield {
+  private static let overlayTag = 994_201
+
+  static func show(in window: UIWindow?) {
+    guard let window else { return }
+    if window.viewWithTag(overlayTag) != nil { return }
+
+    let blurEffect = UIBlurEffect(style: .systemMaterial)
+    let overlayView = UIVisualEffectView(effect: blurEffect)
+    overlayView.frame = window.bounds
+    overlayView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    overlayView.tag = overlayTag
+    overlayView.isAccessibilityElement = true
+    overlayView.accessibilityLabel = "Pratinjau aplikasi disembunyikan demi privasi"
+    window.addSubview(overlayView)
+  }
+
+  static func hide(in window: UIWindow?) {
+    window?.viewWithTag(overlayTag)?.removeFromSuperview()
+  }
+}
+
 private final class ScreenCaptureStreamHandler: NSObject, FlutterStreamHandler {
   private var eventSink: FlutterEventSink?
   private var observer: NSObjectProtocol?
@@ -34,6 +56,7 @@ private final class ScreenCaptureStreamHandler: NSObject, FlutterStreamHandler {
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let captureHandler = ScreenCaptureStreamHandler()
+  private var isSecureFlagEnabled = false
 
   override func application(
     _ application: UIApplication,
@@ -42,15 +65,45 @@ private final class ScreenCaptureStreamHandler: NSObject, FlutterStreamHandler {
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
+  override func applicationWillResignActive(_ application: UIApplication) {
+    MekaarPrivacyShield.show(in: window)
+    super.applicationWillResignActive(application)
+  }
+
+  override func applicationDidBecomeActive(_ application: UIApplication) {
+    MekaarPrivacyShield.hide(in: window)
+    super.applicationDidBecomeActive(application)
+  }
+
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    let registrar = engineBridge.pluginRegistry.registrar(
+    let captureRegistrar = engineBridge.pluginRegistry.registrar(
       forPlugin: "MekaarScreenCapture"
     )
-    let channel = FlutterEventChannel(
+    let captureChannel = FlutterEventChannel(
       name: "com.mekaar.mekaar_chat/screen_capture",
-      binaryMessenger: registrar.messenger()
+      binaryMessenger: captureRegistrar.messenger()
     )
-    channel.setStreamHandler(captureHandler)
+    captureChannel.setStreamHandler(captureHandler)
+
+    let securityRegistrar = engineBridge.pluginRegistry.registrar(
+      forPlugin: "MekaarScreenSecurity"
+    )
+    let securityChannel = FlutterMethodChannel(
+      name: "com.mekaar.mekaar_chat/security",
+      binaryMessenger: securityRegistrar.messenger()
+    )
+    securityChannel.setMethodCallHandler { [weak self] call, result in
+      switch call.method {
+      case "enableSecureFlag":
+        self?.isSecureFlagEnabled = true
+        result(true)
+      case "disableSecureFlag":
+        self?.isSecureFlagEnabled = false
+        result(true)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
   }
 }

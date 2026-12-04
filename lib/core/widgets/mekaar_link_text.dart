@@ -1,11 +1,11 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:solar_icons/solar_icons.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/colors.dart';
 import '../constants/typography.dart';
 import '../services/haptic_service.dart';
+import '../services/mekaar_clipboard_service.dart';
 import '../utils/chat_text_formatter.dart';
 import '../utils/link_risk.dart';
 import '../utils/mekaar_text_encoding.dart';
@@ -155,8 +155,8 @@ Future<void> showMekaarLinkConfirmationDialog(
                       tooltip: 'Salin Tautan',
                       color: primary,
                       onPressed: () async {
-                        await Clipboard.setData(
-                          ClipboardData(text: assessment.normalizedUrl),
+                        await MekaarClipboardService.copySensitive(
+                          assessment.normalizedUrl,
                         );
                         if (context.mounted) {
                           MekaarSnackbar.success(context, 'Tautan disalin');

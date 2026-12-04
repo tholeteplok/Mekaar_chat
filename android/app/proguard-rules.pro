@@ -30,6 +30,14 @@
 # MEKAAR Native Receivers, Notification Managers & JNI Bridge
 -keep class com.mekaar.mekaar_chat.** { *; }
 
+# P-03: Pangkas seluruh log verbose/debug/info native pada build produksi (R8/ProGuard)
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
 # Firebase Cloud Messaging
 -keep class com.google.firebase.messaging.** { *; }
 

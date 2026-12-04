@@ -1,5 +1,5 @@
 import 'dart:io';
-import 'dart:typed_data';
+import 'package:flutter/foundation.dart';
 import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -184,8 +184,7 @@ class MediaUploadService {
       }
     } catch (e) {
       // Log: file orphan di storage jika deletion gagal
-      // ignore: avoid_print
-      print('[MediaUploadService] deleteMediaByUrl gagal: $e');
+      debugPrint('[MediaUploadService] deleteMediaByUrl gagal: $e');
     }
   }
 }

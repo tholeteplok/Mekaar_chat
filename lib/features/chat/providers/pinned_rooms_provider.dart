@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,7 +27,21 @@ class PinnedRoomsNotifier extends StateNotifier<List<String>> {
     _initialLoadFuture = _load();
   }
 
+  /// Menghasilkan kunci penyimpanan buram berbasis SHA-256 tanpa label persona plaintext (P-06).
+  static String opaqueStorageKey({
+    required String userId,
+    required bool isGuest,
+  }) {
+    final digest = sha256
+        .convert(utf8.encode('mekaar_pin_v2:$userId:${isGuest ? '1' : '0'}'))
+        .toString();
+    return 'pr_v2_${digest.substring(0, 16)}';
+  }
+
   String get _storageKey =>
+      opaqueStorageKey(userId: userId, isGuest: isGuest);
+
+  String get _legacyStorageKey =>
       'pinned_rooms_${userId}_${isGuest ? 'decoy' : 'master'}';
 
   @visibleForTesting
@@ -34,8 +50,18 @@ class PinnedRoomsNotifier extends StateNotifier<List<String>> {
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getStringList(_storageKey) ?? const <String>[];
-      final normalized = _normalize(saved);
+      var saved = prefs.getStringList(_storageKey);
+      final legacy = prefs.getStringList(_legacyStorageKey);
+      if ((saved == null || saved.isEmpty) &&
+          legacy != null &&
+          legacy.isNotEmpty) {
+        saved = _normalize(legacy);
+        await prefs.setStringList(_storageKey, saved);
+      }
+      if (legacy != null) {
+        await prefs.remove(_legacyStorageKey);
+      }
+      final normalized = _normalize(saved ?? const <String>[]);
       if (mounted) {
         state = normalized;
       }
@@ -61,6 +87,7 @@ class PinnedRoomsNotifier extends StateNotifier<List<String>> {
       } else {
         await prefs.setStringList(_storageKey, next);
       }
+      await prefs.remove(_legacyStorageKey);
     } catch (_) {}
   }
 

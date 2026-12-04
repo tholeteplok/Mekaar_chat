@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/utils/error_resolver.dart';
 import '../../core/utils/message_preview_resolver.dart';
+import '../../core/widgets/bubbles/bubble_media_helper.dart';
 import '../services/supabase_service.dart';
 import '../models/message_model.dart';
 import '../models/group_sender_key_models.dart';
@@ -266,6 +267,7 @@ class ChatRepository {
     _decryptedContentCache.remove(messageId);
     _decryptedUpdatedAtCache.remove(messageId);
     unawaited(LocalMessageDatabase.instance.deleteMessage(messageId));
+    unawaited(BubbleMediaHelper.shredDecryptedCacheForMessage(messageId));
 
     final pool = _activeRoomMessagePools[roomId];
     final controller = _activeRoomControllers[roomId];
@@ -1896,6 +1898,7 @@ class ChatRepository {
 
   /// Menandai pesan media sekali lihat (View Once) sebagai sudah dibuka di database Supabase
   Future<void> markViewOnceOpened(String messageId) async {
+    unawaited(BubbleMediaHelper.shredDecryptedCacheForMessage(messageId));
     try {
       await _supabaseService.client.rpc(
         'mark_view_once_opened',
@@ -1903,8 +1906,7 @@ class ChatRepository {
       );
     } catch (e) {
       // Log error — jika gagal, pesan view-once mungkin bisa dibuka berkali-kali
-      // ignore: avoid_print
-      print('[ChatRepository] markViewOnceOpened gagal: $e');
+      debugPrint('[ChatRepository] markViewOnceOpened gagal: $e');
     }
   }
 
@@ -1922,6 +1924,7 @@ class ChatRepository {
     } else {
       _decryptedContentCache.remove(messageId);
       unawaited(LocalMessageDatabase.instance.deleteMessage(messageId));
+      unawaited(BubbleMediaHelper.shredDecryptedCacheForMessage(messageId));
     }
   }
 
@@ -2355,6 +2358,7 @@ class ChatRepository {
             pool.remove(id);
             _decryptedContentCache.remove(id);
             unawaited(LocalMessageDatabase.instance.deleteMessage(id));
+            unawaited(BubbleMediaHelper.shredDecryptedCacheForMessage(id));
           }
           if (controller != null && !controller.isClosed) {
             final sorted = pool.values.toList()
@@ -2372,6 +2376,7 @@ class ChatRepository {
       if (pool != null && pool.isNotEmpty) {
         for (final msgId in pool.keys) {
           _decryptedContentCache.remove(msgId);
+          unawaited(BubbleMediaHelper.shredDecryptedCacheForMessage(msgId));
         }
         pool.clear();
         if (controller != null && !controller.isClosed) {

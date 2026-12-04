@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:path_provider/path_provider.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/models/vault_item.dart';
+import '../../../data/services/aegis_shredder_service.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/media_upload_service.dart';
 import '../../constants/media_attachment_limits.dart';
@@ -512,5 +513,48 @@ Future<File?> _doGetOrDecryptMedia({
     return cachedFile;
   } catch (_) {
     return null;
+  }
+}
+
+/// Utilitas pembersihan cache media terdekripsi per-pesan (`decrypted_<messageId>.*`) (P-10).
+class BubbleMediaHelper {
+  const BubbleMediaHelper._();
+
+  /// Memusnahkan seluruh berkas cache `decrypted_<messageId>.*` di direktori temp
+  /// melalui [AegisShredderService] segera saat pesan dihapus, kedaluwarsa, atau
+  /// selesai dibuka pada mode sekali-lihat (view-once).
+  static Future<int> shredDecryptedCacheForMessage(
+    String messageId, {
+    Directory? tempDirOverride,
+  }) async {
+    if (messageId.trim().isEmpty) return 0;
+    try {
+      final tempDir = tempDirOverride ?? await getTemporaryDirectory();
+      if (!await tempDir.exists()) return 0;
+
+      final exactName = 'decrypted_$messageId';
+      final prefix = 'decrypted_${messageId}.';
+      var shreddedCount = 0;
+
+      await for (final entity in tempDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.path.split(Platform.pathSeparator).last;
+        if (name == exactName || name.startsWith(prefix)) {
+          try {
+            await AegisShredderService.instance.shredFile(entity.path);
+          } catch (_) {
+            try {
+              if (await entity.exists()) {
+                await entity.delete();
+              }
+            } catch (_) {}
+          }
+          shreddedCount++;
+        }
+      }
+      return shreddedCount;
+    } catch (_) {
+      return 0;
+    }
   }
 }

@@ -85,7 +85,7 @@ object MekaarMessageNotificationManager {
 
     fun showMessageNotification(context: Context, data: Map<String, String>) {
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
-            Log.d(TAG, "Notifikasi aplikasi dinonaktifkan di level OS/Pengaturan Sistem. Drop notifikasi pesan.")
+            AegisNativeBridge.debugLog(context, TAG, "Notifikasi dinonaktifkan di setelan sistem.")
             return
         }
 
@@ -106,7 +106,7 @@ object MekaarMessageNotificationManager {
             val sharedPrefs = context.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             val groupEnabled = sharedPrefs.getBoolean("flutter.group_notifications_enabled", true)
             if (!groupEnabled) {
-                Log.d(TAG, "Notifikasi grup dinonaktifkan di setelan aplikasi. Drop notification.")
+                AegisNativeBridge.debugLog(context, TAG, "Notifikasi grup dinonaktifkan di setelan aplikasi.")
                 return
             }
         }
@@ -118,7 +118,7 @@ object MekaarMessageNotificationManager {
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = notificationManager.getNotificationChannel(targetChannelId)
             if (channel != null && channel.importance == NotificationManager.IMPORTANCE_NONE) {
-                Log.d(TAG, "Saluran pesan ($targetChannelId) dimatikan oleh pengguna di setelan OS.")
+                AegisNativeBridge.debugLog(context, TAG, "Saluran pesan dimatikan oleh pengguna di setelan OS.")
                 return
             }
         }
@@ -132,7 +132,7 @@ object MekaarMessageNotificationManager {
         val summaryText: String
 
         if (isVaultLocked) {
-            Log.d(TAG, "Pesan disamarkan (Vault Terkunci): roomId=$roomId")
+            AegisNativeBridge.debugLog(context, TAG, "Menyajikan notifikasi pesan dengan judul netral")
             displayTitle = "Mekaar"
             displayBody = "Pesan baru masuk"
             summaryText = "Mekaar"
@@ -165,6 +165,7 @@ object MekaarMessageNotificationManager {
             putExtra("senderName", if (isVaultLocked) null else localSenderName)
             putExtra("isGroup", isGroup)
             putExtra("groupName", if (isVaultLocked || !isGroup) null else localRoomName)
+            AegisNativeBridge.attachIntentNonce(context, this)
         }
 
         val pendingIntent = PendingIntent.getActivity(

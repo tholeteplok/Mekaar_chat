@@ -727,6 +727,8 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                 TextField(
                   controller: passwordController,
                   obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
                   decoration: InputDecoration(
                     labelText: 'Konfirmasi Password Akun',
                     errorText: errorMessage,
@@ -845,6 +847,8 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               TextField(
                 controller: pinController,
                 obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
                 keyboardType: TextInputType.number,
                 maxLength: 6,
                 decoration: InputDecoration(

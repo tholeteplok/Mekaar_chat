@@ -181,11 +181,13 @@ class ScreenProtectionStatusBadge extends StatelessWidget {
 
 class ScreenCaptureProtectionOverlay extends StatelessWidget {
   final bool visible;
+  final bool isAppSwitcherMode;
   final VoidCallback? onAcknowledged;
 
   const ScreenCaptureProtectionOverlay({
     super.key,
     required this.visible,
+    this.isAppSwitcherMode = false,
     this.onAcknowledged,
   });
 
@@ -193,11 +195,19 @@ class ScreenCaptureProtectionOverlay extends StatelessWidget {
   Widget build(BuildContext context) {
     if (!visible) return const SizedBox.shrink();
 
+    final semanticText = isAppSwitcherMode
+        ? 'Pratinjau aplikasi disembunyikan demi privasi'
+        : 'Konten disembunyikan karena perekaman layar terdeteksi';
+    final titleText = isAppSwitcherMode ? 'Privasi Terlindungi' : 'Konten disembunyikan';
+    final bodyText = isAppSwitcherMode
+        ? 'Pratinjau layar disembunyikan saat berpindah aplikasi.'
+        : 'Perekaman layar terdeteksi. Konten akan tampil kembali setelah perekaman dihentikan.';
+
     return Positioned.fill(
       child: Semantics(
         container: true,
         liveRegion: true,
-        label: 'Konten disembunyikan karena perekaman layar terdeteksi',
+        label: semanticText,
         child: ClipRect(
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
@@ -221,14 +231,16 @@ class ScreenCaptureProtectionOverlay extends StatelessWidget {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
-                              SolarIconsOutline.screenShare,
+                            Icon(
+                              isAppSwitcherMode
+                                  ? SolarIconsOutline.shieldKeyhole
+                                  : SolarIconsOutline.screenShare,
                               size: 52,
                               color: MekaarColors.safeTeal,
                             ),
                             const SizedBox(height: 18),
                             Text(
-                              'Konten disembunyikan',
+                              titleText,
                               textAlign: TextAlign.center,
                               style: MekaarTypography.headingMD.copyWith(
                                 color: MekaarColors.textPrimary,
@@ -236,7 +248,7 @@ class ScreenCaptureProtectionOverlay extends StatelessWidget {
                             ),
                             const SizedBox(height: 10),
                             Text(
-                              'Perekaman layar terdeteksi. Konten akan tampil kembali setelah perekaman dihentikan.',
+                              bodyText,
                               textAlign: TextAlign.center,
                               style: MekaarTypography.bodyMD.copyWith(
                                 color: MekaarColors.textSecondary,

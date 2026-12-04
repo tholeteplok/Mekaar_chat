@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/storage/mekaar_secure_storage.dart';
 import '../services/supabase_service.dart';
 
 class RoomScreenProtection {
@@ -127,6 +131,7 @@ class NativeScreenProtection {
 class ScreenProtectionController {
   final ScreenProtectionRepository repository;
   final NativeScreenProtection native;
+  final FlutterSecureStorage _secureStorage;
   final Map<String, RoomScreenProtection> _states = {};
   final Map<String, StreamSubscription<void>> _subscriptions = {};
   final Map<String, int> _activeRoomReferences = {};
@@ -134,7 +139,34 @@ class ScreenProtectionController {
   final StreamController<Map<String, RoomScreenProtection>> _stateController =
       StreamController.broadcast();
 
-  ScreenProtectionController({required this.repository, required this.native});
+  ScreenProtectionController({
+    required this.repository,
+    required this.native,
+    FlutterSecureStorage? secureStorage,
+  }) : _secureStorage = secureStorage ?? MekaarSecureStorage.instance;
+
+  /// Menghasilkan kunci terenkripsi buram berbasis SHA-256 per ruang (P-06).
+  static String opaqueRoomCacheKey(String roomId) {
+    final digest = sha256.convert(utf8.encode('mekaar_sp_v2:$roomId')).toString();
+    return 'sp_room_${digest.substring(0, 16)}';
+  }
+
+  Future<String?> _readCachedEffectiveFlag(String cacheKey) async {
+    try {
+      return await _secureStorage.read(key: cacheKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _writeCachedEffectiveFlag(String cacheKey, bool effective) async {
+    try {
+      await _secureStorage.write(
+        key: cacheKey,
+        value: effective ? '1' : '0',
+      );
+    } catch (_) {}
+  }
 
   Stream<Map<String, RoomScreenProtection>> get states =>
       _stateController.stream;
@@ -183,15 +215,32 @@ class ScreenProtectionController {
   }
 
   Future<void> refresh(String roomId) async {
+    final cacheKey = opaqueRoomCacheKey(roomId);
+    final legacyKey = 'screen_protection_room_$roomId';
     try {
       final state = await repository.getRoomState(roomId);
       _states[roomId] = state;
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setBool('screen_protection_room_$roomId', state.effective);
+      await _writeCachedEffectiveFlag(cacheKey, state.effective);
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        if (prefs.containsKey(legacyKey)) {
+          await prefs.remove(legacyKey);
+        }
+      } catch (_) {}
     } catch (_) {
-      final prefs = await SharedPreferences.getInstance();
-      final cached = prefs.getBool('screen_protection_room_$roomId');
-      _states[roomId] = cached == false
+      String? cachedFlag = await _readCachedEffectiveFlag(cacheKey);
+      if (cachedFlag == null) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          final legacyCached = prefs.getBool(legacyKey);
+          if (legacyCached != null) {
+            cachedFlag = legacyCached ? '1' : '0';
+            await _writeCachedEffectiveFlag(cacheKey, legacyCached);
+            await prefs.remove(legacyKey);
+          }
+        } catch (_) {}
+      }
+      _states[roomId] = cachedFlag == '0'
           ? const RoomScreenProtection(
               effective: false,
               callerEnabled: false,
