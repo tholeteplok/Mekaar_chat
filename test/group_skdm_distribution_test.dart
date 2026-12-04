@@ -114,16 +114,19 @@ void main() {
       groupE2eeService: aliceE2ee,
       chatRepository: fakeRepo,
       senderKeyStore: aliceStore,
+      membershipVerifier: (_, _, _) async => true,
     );
     bobDistributor = GroupKeyDistributionService(
       groupE2eeService: bobE2ee,
       chatRepository: fakeRepo,
       senderKeyStore: bobStore,
+      membershipVerifier: (_, _, _) async => true,
     );
     charlieDistributor = GroupKeyDistributionService(
       groupE2eeService: charlieE2ee,
       chatRepository: fakeRepo,
       senderKeyStore: charlieStore,
+      membershipVerifier: (_, _, _) async => true,
     );
 
     aliceDistributor.cacheUserIdentityKey(aliceId, aliceIdentityKeyB64);

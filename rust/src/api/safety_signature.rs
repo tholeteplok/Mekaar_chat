@@ -1,9 +1,10 @@
 use crate::api::memory_guard;
 use base64::prelude::BASE64_STANDARD;
 use base64::Engine;
-use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
+use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use rand::rngs::OsRng;
 use rand::RngCore;
+use zeroize::Zeroize;
 
 /// Pasangan kunci darurat SOS
 pub struct SosKeyPairResult {
@@ -23,7 +24,9 @@ pub fn generate_sos_keypair() -> Result<SosKeyPairResult, String> {
     let verifying_key = signing_key.verifying_key();
     let public_key_b64 = BASE64_STANDARD.encode(verifying_key.as_bytes());
 
-    let key_slot_id = memory_guard::store_secure_key(seed.to_vec())?;
+    let res = memory_guard::store_secure_key(seed.to_vec());
+    seed.zeroize();
+    let key_slot_id = res?;
 
     Ok(SosKeyPairResult {
         key_slot_id,
@@ -80,7 +83,7 @@ pub fn verify_sos_packet(
     sig_arr.copy_from_slice(&sig_bytes);
     let signature = Signature::from_bytes(&sig_arr);
 
-    match verifying_key.verify(canonical_payload.as_bytes(), &signature) {
+    match verifying_key.verify_strict(canonical_payload.as_bytes(), &signature) {
         Ok(_) => Ok(true),
         Err(_) => Ok(false),
     }

@@ -118,6 +118,12 @@ class GroupKeyDistributionService {
   /// Tipe payload kontrol sistem untuk permintaan kunci ulang (resync)
   static const String controlTypeSkRequest = 'group_sk_request';
 
+  /// Batas usia maksimum paket SKDM (selaras dengan batas rotasi berkala grup 30 hari)
+  static const Duration maxSkdmAge = Duration(days: 30);
+
+  /// Toleransi clock-skew ke masa depan untuk stempel waktu SKDM
+  static const Duration maxSkdmFutureSkew = Duration(minutes: 5);
+
   /// Membangun dan menandatangani paket SKDM dari sebuah SenderKeyRecord milik kita
   /// menggunakan Kunci Identitas Ed25519 pengirim (Brief §3.2, D1).
   Future<SenderKeyDistributionMessage> buildSignedSkdm(
@@ -165,6 +171,8 @@ class GroupKeyDistributionService {
     SenderKeyDistributionMessage skdm, {
     required String expectedSenderId,
     String? expectedSenderIdentityKeyB64,
+    String? currentUserId,
+    DateTime? now,
   }) async {
     if (skdm.version != SenderKeyDistributionMessage.currentVersion) {
       _logger.w(
@@ -176,6 +184,40 @@ class GroupKeyDistributionService {
     if (skdm.senderId != expectedSenderId) {
       _logger.w('SKDM senderId (${skdm.senderId}) tidak cocok dengan pengirim 1:1 ($expectedSenderId)');
       return false;
+    }
+
+    // Validasi kesegaran SKDM (anti-replay paket lama / clock-skew ekstrem) (K-07)
+    final referenceNow = (now ?? DateTime.now()).toUtc();
+    final skdmTime = skdm.createdAt.toUtc();
+    if (referenceNow.difference(skdmTime) > maxSkdmAge) {
+      _logger.w(
+        'Menolak SKDM kedaluwarsa dari ${skdm.senderId} untuk grup ${skdm.groupId} '
+        '(createdAt=${skdmTime.toIso8601String()})',
+      );
+      return false;
+    }
+    if (skdmTime.difference(referenceNow) > maxSkdmFutureSkew) {
+      _logger.w(
+        'Menolak SKDM dengan stempel waktu masa depan dari ${skdm.senderId} '
+        '(createdAt=${skdmTime.toIso8601String()})',
+      );
+      return false;
+    }
+
+    // PCS / Group-Membership Enforcement: pastikan pengirim & penerima anggota aktif grup (K-07)
+    if (currentUserId != null) {
+      final isMember = await _verifyBothActiveGroupMembers(
+        skdm.groupId,
+        skdm.senderId,
+        currentUserId,
+      );
+      if (!isMember) {
+        _logger.w(
+          'PCS BLOCK: Menolak SKDM dari ${skdm.senderId} untuk grup ${skdm.groupId} '
+          'karena pengirim atau penerima bukan anggota aktif grup.',
+        );
+        return false;
+      }
     }
 
     try {
@@ -493,7 +535,11 @@ class GroupKeyDistributionService {
           }
           return false;
         }
-        return await verifyAndProcessSkdm(skdm, expectedSenderId: senderId);
+        return await verifyAndProcessSkdm(
+          skdm,
+          expectedSenderId: senderId,
+          currentUserId: currentUserId,
+        );
       } else if (type == controlTypeSkRequest) {
         final req = SenderKeyRequest.tryParse(payload);
         if (req == null) return false;

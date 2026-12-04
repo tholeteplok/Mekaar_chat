@@ -34,6 +34,7 @@ pub fn store_secure_key(mut raw_key: Vec<u8>) -> Result<u64, String> {
         .map_err(|e| format!("Gagal mengunci registry kunci: {}", e))?;
 
     registry.insert(slot_id, Zeroizing::new(key_arr));
+    key_arr.zeroize();
     Ok(slot_id)
 }
 

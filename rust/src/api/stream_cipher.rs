@@ -125,115 +125,145 @@ pub fn decrypt_file_stream(
         let key = Key::from_slice(key_bytes);
         let cipher = XChaCha20Poly1305::new(key);
 
-        let mut src_file = File::open(&src_path)
-            .map_err(|e| format!("Gagal membuka file sumber terenkripsi '{}': {}", src_path, e))?;
-
-        let mut dst_file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(true)
-            .open(&dst_path)
-            .map_err(|e| format!("Gagal membuat file tujuan plaintext '{}': {}", dst_path, e))?;
-
-        // 1. Baca dan validasi Header
-        let mut header_magic = [0u8; 4];
-        src_file
-            .read_exact(&mut header_magic)
-            .map_err(|e| format!("Gagal membaca magic header: {}", e))?;
-
-        if &header_magic != MAGIC_HEADER {
-            return Err("Format berkas tidak valid: Magic header bukan MKST".to_string());
-        }
-
-        let mut version_byte = [0u8; 1];
-        src_file
-            .read_exact(&mut version_byte)
-            .map_err(|e| format!("Gagal membaca versi header: {}", e))?;
-
-        if version_byte[0] != VERSION {
-            return Err(format!("Versi format stream tidak didukung: {}", version_byte[0]));
-        }
-
-        let mut nonce_prefix = [0u8; 16];
-        src_file
-            .read_exact(&mut nonce_prefix)
-            .map_err(|e| format!("Gagal membaca nonce prefix: {}", e))?;
-
-        let mut chunk_index = 0u64;
-        let mut total_decrypted = 0u64;
-
-        loop {
-            // Baca chunk_data_len (4 bytes)
-            let mut len_buf = [0u8; 4];
-            match src_file.read_exact(&mut len_buf) {
-                Ok(_) => {}
-                Err(ref e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    // Selesai jika file berakhir tepat di batas chunk
-                    break;
-                }
-                Err(e) => return Err(format!("Gagal membaca ukuran chunk #{}: {}", chunk_index, e)),
-            }
-
-            let chunk_data_len = u32::from_be_bytes(len_buf) as usize;
-            if chunk_data_len < TAG_SIZE || chunk_data_len > CHUNK_SIZE + TAG_SIZE {
-                return Err(format!(
-                    "Ukuran chunk #{} di luar batas wajar ({} bytes)",
-                    chunk_index, chunk_data_len
-                ));
-            }
-
-            // Baca is_last flag (1 byte)
-            let mut is_last_buf = [0u8; 1];
-            src_file
-                .read_exact(&mut is_last_buf)
-                .map_err(|e| format!("Gagal membaca is_last flag #{}: {}", chunk_index, e))?;
-
-            // Baca ciphertext chunk
-            let mut encrypted_chunk = vec![0u8; chunk_data_len];
-            src_file
-                .read_exact(&mut encrypted_chunk)
-                .map_err(|e| format!("Gagal membaca payload chunk #{}: {}", chunk_index, e))?;
-
-            // Rekonstruksi XNonce
-            let mut nonce_bytes = [0u8; 24];
-            nonce_bytes[..16].copy_from_slice(&nonce_prefix);
-            nonce_bytes[16..].copy_from_slice(&chunk_index.to_be_bytes());
-            let nonce = XNonce::from_slice(&nonce_bytes);
-
-            // Rekonstruksi Associated Data (AD)
-            let mut ad = [0u8; 9];
-            ad[..8].copy_from_slice(&chunk_index.to_be_bytes());
-            ad[8] = is_last_buf[0];
-
-            let payload = Payload {
-                msg: &encrypted_chunk,
-                aad: &ad,
-            };
-
-            let decrypted_chunk = cipher.decrypt(nonce, payload).map_err(|_| {
-                format!(
-                    "Verifikasi integritas MAC gagal pada chunk #{} (File rusak atau kunci salah)",
-                    chunk_index
-                )
+        let result: Result<u64, String> = (|| {
+            let mut src_file = File::open(&src_path).map_err(|e| {
+                format!("Gagal membuka file sumber terenkripsi '{}': {}", src_path, e)
             })?;
 
-            dst_file
-                .write_all(&decrypted_chunk)
-                .map_err(|e| format!("Gagal menulis plaintext chunk #{}: {}", chunk_index, e))?;
+            let mut dst_file = OpenOptions::new()
+                .create(true)
+                .write(true)
+                .truncate(true)
+                .open(&dst_path)
+                .map_err(|e| {
+                    format!("Gagal membuat file tujuan plaintext '{}': {}", dst_path, e)
+                })?;
 
-            total_decrypted += decrypted_chunk.len() as u64;
-            chunk_index += 1;
+            // 1. Baca dan validasi Header
+            let mut header_magic = [0u8; 4];
+            src_file
+                .read_exact(&mut header_magic)
+                .map_err(|e| format!("Gagal membaca magic header: {}", e))?;
 
-            if is_last_buf[0] == 1 {
-                break;
+            if &header_magic != MAGIC_HEADER {
+                return Err("Format berkas tidak valid: Magic header bukan MKST".to_string());
             }
+
+            let mut version_byte = [0u8; 1];
+            src_file
+                .read_exact(&mut version_byte)
+                .map_err(|e| format!("Gagal membaca versi header: {}", e))?;
+
+            if version_byte[0] != VERSION {
+                return Err(format!("Versi format stream tidak didukung: {}", version_byte[0]));
+            }
+
+            let mut nonce_prefix = [0u8; 16];
+            src_file
+                .read_exact(&mut nonce_prefix)
+                .map_err(|e| format!("Gagal membaca nonce prefix: {}", e))?;
+
+            let mut chunk_index = 0u64;
+            let mut total_decrypted = 0u64;
+            let mut saw_last = false;
+
+            loop {
+                // Baca chunk_data_len (4 bytes)
+                let mut len_buf = [0u8; 4];
+                match src_file.read_exact(&mut len_buf) {
+                    Ok(_) => {}
+                    Err(ref e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                        // EOF tercapai di batas chunk; kelengkapan tetap divalidasi lewat saw_last
+                        break;
+                    }
+                    Err(e) => return Err(format!("Gagal membaca ukuran chunk #{}: {}", chunk_index, e)),
+                }
+
+                let chunk_data_len = u32::from_be_bytes(len_buf) as usize;
+                if chunk_data_len < TAG_SIZE || chunk_data_len > CHUNK_SIZE + TAG_SIZE {
+                    return Err(format!(
+                        "Ukuran chunk #{} di luar batas wajar ({} bytes)",
+                        chunk_index, chunk_data_len
+                    ));
+                }
+
+                // Baca is_last flag (1 byte)
+                let mut is_last_buf = [0u8; 1];
+                src_file
+                    .read_exact(&mut is_last_buf)
+                    .map_err(|e| format!("Gagal membaca is_last flag #{}: {}", chunk_index, e))?;
+
+                if is_last_buf[0] > 1 {
+                    return Err(format!("Flag is_last tidak valid: {}", is_last_buf[0]));
+                }
+
+                // Baca ciphertext chunk
+                let mut encrypted_chunk = vec![0u8; chunk_data_len];
+                src_file
+                    .read_exact(&mut encrypted_chunk)
+                    .map_err(|e| format!("Gagal membaca payload chunk #{}: {}", chunk_index, e))?;
+
+                // Rekonstruksi XNonce
+                let mut nonce_bytes = [0u8; 24];
+                nonce_bytes[..16].copy_from_slice(&nonce_prefix);
+                nonce_bytes[16..].copy_from_slice(&chunk_index.to_be_bytes());
+                let nonce = XNonce::from_slice(&nonce_bytes);
+
+                // Rekonstruksi Associated Data (AD)
+                let mut ad = [0u8; 9];
+                ad[..8].copy_from_slice(&chunk_index.to_be_bytes());
+                ad[8] = is_last_buf[0];
+
+                let payload = Payload {
+                    msg: &encrypted_chunk,
+                    aad: &ad,
+                };
+
+                let decrypted_chunk = cipher.decrypt(nonce, payload).map_err(|_| {
+                    format!(
+                        "Verifikasi integritas MAC gagal pada chunk #{} (File rusak atau kunci salah)",
+                        chunk_index
+                    )
+                })?;
+
+                dst_file
+                    .write_all(&decrypted_chunk)
+                    .map_err(|e| format!("Gagal menulis plaintext chunk #{}: {}", chunk_index, e))?;
+
+                total_decrypted += decrypted_chunk.len() as u64;
+                chunk_index += 1;
+
+                if is_last_buf[0] == 1 {
+                    saw_last = true;
+                    let mut trailing = [0u8; 1];
+                    let extra = src_file
+                        .read(&mut trailing)
+                        .map_err(|e| format!("Gagal memeriksa akhir aliran: {}", e))?;
+                    if extra > 0 {
+                        return Err("Terdapat byte tambahan setelah chunk terakhir".to_string());
+                    }
+                    break;
+                }
+            }
+
+            if !saw_last {
+                return Err(
+                    "Stream terpotong sebelum chunk terakhir (is_last=1 tidak ditemukan)".to_string(),
+                );
+            }
+
+            dst_file
+                .sync_all()
+                .map_err(|e| format!("Gagal sync plaintext: {}", e))?;
+
+            Ok(total_decrypted)
+        })();
+
+        if result.is_err() {
+            let _ = std::fs::remove_file(&dst_path);
         }
 
-        dst_file
-            .sync_all()
-            .map_err(|e| format!("Gagal sync plaintext: {}", e))?;
-
-        Ok(total_decrypted)
+        result
     })
 }
 
@@ -352,6 +382,86 @@ mod tests {
         );
         assert!(result.is_err());
         assert!(result.unwrap_err().contains("integritas MAC gagal"));
+        assert!(!dec_file.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_stream_rejects_truncation_at_chunk_boundary() {
+        let temp_dir = std::env::temp_dir().join("test_stream_truncation");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let raw_file = temp_dir.join("large.bin");
+        let enc_file = temp_dir.join("large.enc");
+        let dec_file = temp_dir.join("large.dec");
+
+        // 70 KB -> 2 chunk (64 KB + 6 KB)
+        let large_payload = vec![0x42u8; 70 * 1024];
+        std::fs::write(&raw_file, &large_payload).unwrap();
+        let key_id = memory_guard::store_secure_key(vec![0x66u8; 32]).unwrap();
+
+        encrypt_file_stream(
+            raw_file.to_string_lossy().to_string(),
+            enc_file.to_string_lossy().to_string(),
+            key_id,
+        )
+        .unwrap();
+
+        // Potong tepat di akhir chunk #1: 21B header + 4B len + 1B is_last + (64KB + 16B tag)
+        let enc_bytes = std::fs::read(&enc_file).unwrap();
+        let first_chunk_end = 21 + 4 + 1 + CHUNK_SIZE + TAG_SIZE;
+        assert!(enc_bytes.len() > first_chunk_end);
+        std::fs::write(&enc_file, &enc_bytes[..first_chunk_end]).unwrap();
+
+        let result = decrypt_file_stream(
+            enc_file.to_string_lossy().to_string(),
+            dec_file.to_string_lossy().to_string(),
+            key_id,
+        );
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("is_last=1"));
+        assert!(!dec_file.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_stream_cleans_partial_output_on_midstream_mac_failure() {
+        let temp_dir = std::env::temp_dir().join("test_stream_midstream_mac");
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+
+        let raw_file = temp_dir.join("large2.bin");
+        let enc_file = temp_dir.join("large2.enc");
+        let dec_file = temp_dir.join("large2.dec");
+
+        let large_payload = vec![0x24u8; 70 * 1024];
+        std::fs::write(&raw_file, &large_payload).unwrap();
+        let key_id = memory_guard::store_secure_key(vec![0x77u8; 32]).unwrap();
+
+        encrypt_file_stream(
+            raw_file.to_string_lossy().to_string(),
+            enc_file.to_string_lossy().to_string(),
+            key_id,
+        )
+        .unwrap();
+
+        // Rusak MAC pada chunk ke-2 setelah chunk #1 terdekripsi
+        let mut enc_bytes = std::fs::read(&enc_file).unwrap();
+        let last_idx = enc_bytes.len() - 1;
+        enc_bytes[last_idx] ^= 0xAA;
+        std::fs::write(&enc_file, &enc_bytes).unwrap();
+
+        let result = decrypt_file_stream(
+            enc_file.to_string_lossy().to_string(),
+            dec_file.to_string_lossy().to_string(),
+            key_id,
+        );
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("chunk #1"));
+        assert!(!dec_file.exists());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

@@ -120,11 +120,21 @@ class AegisStreamCipherService {
           '${tempDir.path}/mekaar_vault_dec_${nowMs}_$randomSuffix.$ext';
     }
 
-    await decryptFileStream(
-      srcPath: encryptedPath,
-      dstPath: tempFilePath,
-      keySlotId: keySlotId,
-    );
+    try {
+      await decryptFileStream(
+        srcPath: encryptedPath,
+        dstPath: tempFilePath,
+        keySlotId: keySlotId,
+      );
+    } catch (_) {
+      try {
+        final partial = File(tempFilePath);
+        if (await partial.exists()) {
+          await AegisShredderService.instance.shredFile(tempFilePath);
+        }
+      } catch (_) {}
+      rethrow;
+    }
 
     return File(tempFilePath);
   }
@@ -223,6 +233,7 @@ class AegisStreamCipherService {
     final secretKey = SecretKey(rawKey);
     final srcRaf = await srcFile.open(mode: FileMode.read);
     final dstRaf = await dstFile.open(mode: FileMode.write);
+    var succeeded = false;
 
     try {
       // 1. Validasi Magic Header (4B)
@@ -241,18 +252,30 @@ class AegisStreamCipherService {
       }
 
       final noncePrefix = await srcRaf.read(16);
+      if (noncePrefix.length < 16) {
+        throw const FormatException('Nonce prefix terpotong');
+      }
       int chunkIndex = 0;
       int totalDecrypted = 0;
+      var sawLast = false;
 
       while (true) {
         final lenBytes = await srcRaf.read(4);
-        if (lenBytes.isEmpty) break; // EOF
+        if (lenBytes.isEmpty) break; // EOF di batas chunk; divalidasi lewat sawLast
         if (lenBytes.length < 4) {
           throw const FormatException('Header chunk terpotong');
         }
 
         final chunkDataLen = ByteData.view(lenBytes.buffer).getUint32(0, Endian.big);
-        final isLast = (await srcRaf.readByte()) == 1;
+        if (chunkDataLen < 16 || chunkDataLen > _chunkSize + 16) {
+          throw FormatException('Ukuran chunk di luar batas wajar: $chunkDataLen');
+        }
+
+        final isLastByte = await srcRaf.readByte();
+        if (isLastByte != 0 && isLastByte != 1) {
+          throw FormatException('Flag is_last tidak valid: $isLastByte');
+        }
+        final isLast = isLastByte == 1;
 
         final encryptedChunk = await srcRaf.read(chunkDataLen);
         if (encryptedChunk.length < chunkDataLen) {
@@ -291,14 +314,35 @@ class AegisStreamCipherService {
         totalDecrypted += decryptedBytes.length;
         chunkIndex++;
 
-        if (isLast) break;
+        if (isLast) {
+          sawLast = true;
+          final trailing = await srcRaf.read(1);
+          if (trailing.isNotEmpty) {
+            throw const FormatException('Terdapat byte tambahan setelah chunk terakhir');
+          }
+          break;
+        }
+      }
+
+      if (!sawLast) {
+        throw const FormatException(
+          'Stream terpotong sebelum chunk terakhir (is_last=1 tidak ditemukan)',
+        );
       }
 
       await dstRaf.flush();
+      succeeded = true;
       return BigInt.from(totalDecrypted);
     } finally {
       await srcRaf.close();
       await dstRaf.close();
+      if (!succeeded) {
+        try {
+          if (await dstFile.exists()) {
+            await dstFile.delete();
+          }
+        } catch (_) {}
+      }
     }
   }
 }
