@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -205,51 +204,31 @@ void main() {
     );
 
     test(
-      'K-04 Fase 1 (verify-and-upgrade): validatePIN dan validateDuressPIN menerima hash legacy SHA-256 lalu menyelesaikannya ke Argon2id sebelum return',
+      'K-04 (Argon2id lokal): setPIN & setDuressPIN menyimpan format Argon2id bersalt lokal dan terverifikasi lewat validatePIN/validateDuressPIN',
       () async {
         SharedPreferences.setMockInitialValues({});
+        FlutterSecureStorage.setMockInitialValues({});
         const userId = '22222222-2222-4222-8222-222222222222';
         const pin = '258096';
         const duressPin = '690852';
-        final legacyPinHash = crypto.sha256.convert(utf8.encode(pin)).toString();
-        final legacyDuressHash =
-            crypto.sha256.convert(utf8.encode(duressPin)).toString();
-
-        FlutterSecureStorage.setMockInitialValues({
-          'pin_hash': legacyPinHash,
-          'duress_pin_hash': legacyDuressHash,
-        });
 
         final fakeSupabase = _FakeSupabaseService(userId);
         final authRepo = AuthRepository(fakeSupabase);
 
-        expect(await authRepo.validatePIN(pin), isTrue);
-        final upgradedPin =
-            await const FlutterSecureStorage().read(key: 'pin_hash');
-        expect(upgradedPin, isNotNull);
-        expect(upgradedPin, contains(':'));
-        expect(upgradedPin, isNot(equals(legacyPinHash)));
-        expect(
-          fakeSupabase.profileUpdates.any(
-            (u) => u.containsKey('pin_hash') && '${u['pin_hash']}'.contains(':'),
-          ),
-          isTrue,
-        );
+        await authRepo.setPIN(pin);
+        await authRepo.setDuressPIN(duressPin);
 
-        expect(await authRepo.validateDuressPIN(duressPin), isTrue);
-        final upgradedDuress =
+        final storedPin =
+            await const FlutterSecureStorage().read(key: 'pin_hash');
+        expect(storedPin, isNotNull);
+        expect(storedPin, contains(':'));
+        expect(await authRepo.validatePIN(pin), isTrue);
+
+        final storedDuress =
             await const FlutterSecureStorage().read(key: 'duress_pin_hash');
-        expect(upgradedDuress, isNotNull);
-        expect(upgradedDuress, contains(':'));
-        expect(upgradedDuress, isNot(equals(legacyDuressHash)));
-        expect(
-          fakeSupabase.profileUpdates.any(
-            (u) =>
-                u.containsKey('duress_pin_hash') &&
-                '${u['duress_pin_hash']}'.contains(':'),
-          ),
-          isTrue,
-        );
+        expect(storedDuress, isNotNull);
+        expect(storedDuress, contains(':'));
+        expect(await authRepo.validateDuressPIN(duressPin), isTrue);
       },
     );
 

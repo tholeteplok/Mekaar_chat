@@ -22,6 +22,7 @@ class Profile {
   final String pinHash;
   final DateTime? pinLockedUntil;
   final String? duressPinHash;
+  final bool hasPin;
   final String? fullName;
   final String? displayName;
   final String? avatarUrl;
@@ -58,6 +59,7 @@ class Profile {
     required this.pinHash,
     this.pinLockedUntil,
     this.duressPinHash,
+    this.hasPin = false,
     this.fullName,
     this.displayName,
     this.avatarUrl,
@@ -111,6 +113,7 @@ class Profile {
           ? DateTime.parse(json['pin_locked_until'] as String)
           : null,
       duressPinHash: json['duress_pin_hash'] as String?,
+      hasPin: json['has_pin'] as bool? ?? false,
       fullName: json['full_name'] as String?,
       displayName: json['display_name'] as String?,
       avatarUrl: json['avatar_url'] as String?,
@@ -158,6 +161,7 @@ class Profile {
       'username': username,
       'email': email,
       'pin_hash': pinHash,
+      'has_pin': hasPin,
       'pin_locked_until': pinLockedUntil?.toIso8601String(),
       'full_name': fullName,
       'display_name': displayName,
@@ -196,6 +200,7 @@ class Profile {
     String? email,
     String? pinHash,
     DateTime? pinLockedUntil,
+    bool? hasPin,
     String? fullName,
     String? displayName,
     String? avatarUrl,
@@ -231,6 +236,7 @@ class Profile {
       email: email ?? this.email,
       pinHash: pinHash ?? this.pinHash,
       pinLockedUntil: pinLockedUntil ?? this.pinLockedUntil,
+      hasPin: hasPin ?? this.hasPin,
       fullName: fullName ?? this.fullName,
       displayName: displayName ?? this.displayName,
       avatarUrl: avatarUrl ?? this.avatarUrl,

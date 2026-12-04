@@ -7,6 +7,7 @@ import '../models/group_sender_key_models.dart';
 import '../models/group_skdm_models.dart';
 import '../models/message_model.dart';
 import '../repositories/chat_repository.dart';
+import 'e2ee_key_trust_service.dart';
 import 'e2ee_service.dart';
 import 'group_e2ee_service.dart';
 import 'group_sender_key_store.dart';
@@ -280,6 +281,28 @@ class GroupKeyDistributionService {
       if (!isValid) {
         _logger.w('Tanda tangan digital identitas SKDM dari ${skdm.senderId} tetap tidak valid / ditolak!');
         return false;
+      }
+
+      // K-10: Evaluasi & catat sidik jari kunci identitas Ed25519 pengirim secara lokal (non-fatal di test)
+      if (currentUserId != null &&
+          senderIdentityKeyB64 != null &&
+          senderIdentityKeyB64.isNotEmpty) {
+        try {
+          final edFp = E2eeService.getPublicKeyFingerprint(senderIdentityKeyB64);
+          if (edFp.isNotEmpty) {
+            final edEval = await E2eeKeyTrustService.instance
+                .evaluatePeerEd25519Fingerprint(
+              ownerUserId: currentUserId,
+              peerUserId: expectedSenderId,
+              currentEd25519Fingerprint: edFp,
+            );
+            if (edEval.hasEd25519Changed) {
+              _logger.w(
+                'Peringatan K-10: Kunci identitas Ed25519 pengirim $expectedSenderId berubah.',
+              );
+            }
+          }
+        } catch (_) {}
       }
 
       // Daftarkan ke engine GroupE2eeService beserta counter akurat

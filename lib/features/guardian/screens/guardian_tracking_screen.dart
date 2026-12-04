@@ -57,28 +57,13 @@ class _GuardianTrackingScreenState
         try {
           ping = await repo.getLatestLocationPing(sessionId);
           if (ping != null) {
-            final sig = ping['signature'] as String?;
-            final pubKey = ping['public_key'] as String?;
-            final canonical = ping['canonical_payload'] as String?;
-            if (sig != null && pubKey != null) {
-              try {
-                final payloadToVerify = canonical ??
-                    AegisSafetySignatureService.buildCanonicalPayload(
-                      senderId: session['user_id'] as String? ?? '',
-                      timestamp: DateTime.parse(ping['timestamp'] as String),
-                      latitude: (ping['latitude'] as num).toDouble(),
-                      longitude: (ping['longitude'] as num).toDouble(),
-                      emergencyType: 'sos',
-                    );
-                isSignatureValid = await AegisSafetySignatureService.instance.verifySignature(
-                  canonicalPayload: payloadToVerify,
-                  signatureB64: sig,
-                  publicKeyB64: pubKey,
-                );
-              } catch (_) {
-                isSignatureValid = false;
-              }
-            }
+            isSignatureValid =
+                await AegisSafetySignatureService.instance.verifySessionPing(
+              sessionId: sessionId,
+              expectedSenderId: session['user_id'] as String? ?? '',
+              sessionPublicKeyB64: session['sos_public_key'] as String?,
+              ping: ping,
+            );
           }
         } catch (_) {
           result.add({'session': session, 'pingError': true});

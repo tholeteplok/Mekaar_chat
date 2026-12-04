@@ -716,14 +716,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (peerId == null || peerId.isEmpty || ownerId.isEmpty) return;
 
     try {
-      final peerPub = await E2eeService.instance.getPeerPublicKey(peerId);
+      final peerKeys = await E2eeService.instance.getPeerPublicKeys(peerId);
+      final peerPub = peerKeys.x25519PublicKey;
+      final peerEdPub = peerKeys.ed25519IdentityKey;
       if (!mounted || peerPub == null || peerPub.isEmpty) return;
       final fp = E2eeService.getPublicKeyFingerprint(peerPub);
       if (fp.isEmpty) return;
+      final edFp = (peerEdPub != null && peerEdPub.isNotEmpty)
+          ? E2eeService.getPublicKeyFingerprint(peerEdPub)
+          : null;
       final eval = await E2eeKeyTrustService.instance.evaluatePeerFingerprint(
         ownerUserId: ownerId,
         peerUserId: peerId,
         currentFingerprint: fp,
+        currentEd25519Fingerprint: edFp,
       );
       if (mounted) {
         setState(() => _peerKeyTrust = eval);
@@ -741,6 +747,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       ownerUserId: ownerId,
       peerUserId: peerId,
       currentFingerprint: eval.currentFingerprint,
+      currentEd25519Fingerprint: eval.currentEd25519Fingerprint,
     );
     if (mounted) {
       setState(() {
@@ -750,6 +757,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           previousFingerprint: eval.previousFingerprint,
           verifiedAtUtc: eval.verifiedAtUtc,
           shouldShowBanner: false,
+          currentEd25519Fingerprint: eval.currentEd25519Fingerprint,
+          previousEd25519Fingerprint: eval.previousEd25519Fingerprint,
+          hasEd25519Changed: eval.hasEd25519Changed,
+          ed25519Verified: eval.ed25519Verified,
         );
       });
     }
@@ -2284,6 +2295,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     final eval = _peerKeyTrust!;
                     final isDanger =
                         eval.status == PeerKeyTrustStatus.changedFromVerified;
+                    final onlyEdChanged =
+                        eval.hasEd25519Changed &&
+                        eval.status != PeerKeyTrustStatus.changedFromVerified &&
+                        eval.status != PeerKeyTrustStatus.changedFromUnverified;
                     final bannerColor =
                         isDanger ? MekaarColors.sosCoral : MekaarColors.warnAmber;
                     keyChangedBanner = GestureDetector(
@@ -2316,9 +2331,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           vertical: 8,
                         ),
                         content: Text(
-                          isDanger
-                              ? 'Kunci keamanan terverifikasi $_effectiveChatName telah berubah. Ketuk untuk memverifikasi ulang.'
-                              : 'Kunci keamanan $_effectiveChatName berubah. Ketuk untuk memeriksa sidik jari.',
+                          onlyEdChanged
+                              ? 'Kunci identitas grup $_effectiveChatName berubah. Ketuk untuk memeriksa sidik jari.'
+                              : (isDanger
+                                    ? 'Kunci keamanan terverifikasi $_effectiveChatName telah berubah. Ketuk untuk memverifikasi ulang.'
+                                    : 'Kunci keamanan $_effectiveChatName berubah. Ketuk untuk memeriksa sidik jari.'),
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,

@@ -1,5 +1,5 @@
-import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -56,18 +56,10 @@ void main() {
       expect(isSet, isTrue);
     });
 
-    test('isPINSet mendeteksi pin_hash dari cached_profile dan mem-backfill fast cache', () async {
-      final dummyProfile = Profile(
-        id: 'test_user_id',
-        username: 'andi_test',
-        email: 'andi@test.com',
-        pinHash: 'argon2id:hash_dummy',
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-
-      SharedPreferences.setMockInitialValues({
-        'cached_profile_test_user_id': jsonEncode(dummyProfile.toJson()),
+    test('isPINSet mendeteksi pin_hash dari FlutterSecureStorage dan mem-backfill fast cache (K-04 Fase 2)', () async {
+      SharedPreferences.setMockInitialValues({});
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'salt123:argon2id_hash_dummy',
       });
 
       final mockSupabase = MockSupabaseService();

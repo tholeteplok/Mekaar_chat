@@ -11,6 +11,7 @@ class SOSRepository {
     bool gps = true,
     bool mic = false,
     bool video = false,
+    String? sosPublicKey,
   }) async {
     final userId = _supabaseService.currentUserId;
     if (userId == null) throw Exception('User belum masuk');
@@ -28,20 +29,36 @@ class SOSRepository {
     }
 
     final now = DateTime.now().toIso8601String();
-    final response = await _supabaseService.client
-        .from('sos_sessions')
-        .insert({
-          'user_id': userId,
-          'status': 'active',
-          'started_at': now,
-          'gps_enabled': gps,
-          'mic_enabled': mic,
-          'video_enabled': video,
-        })
-        .select()
-        .single();
+    final basePayload = <String, dynamic>{
+      'user_id': userId,
+      'status': 'active',
+      'started_at': now,
+      'gps_enabled': gps,
+      'mic_enabled': mic,
+      'video_enabled': video,
+    };
 
-    return SOSSession.fromJson(response);
+    try {
+      final response = await _supabaseService.client
+          .from('sos_sessions')
+          .insert({
+            ...basePayload,
+            if (sosPublicKey != null && sosPublicKey.isNotEmpty)
+              'sos_public_key': sosPublicKey,
+          })
+          .select()
+          .single();
+      return SOSSession.fromJson(response);
+    } catch (_) {
+      if (sosPublicKey == null || sosPublicKey.isEmpty) rethrow;
+      // Fallback jika kolom sos_public_key belum ada di database sebelum migrasi 131
+      final response = await _supabaseService.client
+          .from('sos_sessions')
+          .insert(basePayload)
+          .select()
+          .single();
+      return SOSSession.fromJson(response);
+    }
   }
 
   // End SOS Session

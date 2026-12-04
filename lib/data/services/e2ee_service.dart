@@ -929,15 +929,25 @@ class E2eeService {
   }
 
   Future<String?> getPeerPublicKey(String otherUserId) async {
+    final keys = await getPeerPublicKeys(otherUserId);
+    return keys.x25519PublicKey;
+  }
+
+  /// Mengambil kunci publik X25519 (1:1) dan kunci identitas Ed25519 (grup) lawan bicara.
+  Future<({String? x25519PublicKey, String? ed25519IdentityKey})>
+      getPeerPublicKeys(String otherUserId) async {
     try {
       final row = await _supabase.client
           .from('public_profiles')
-          .select('e2ee_public_key')
+          .select('e2ee_public_key, ed25519_identity_key')
           .eq('id', otherUserId)
           .maybeSingle();
-      return row?['e2ee_public_key'] as String?;
+      return (
+        x25519PublicKey: row?['e2ee_public_key'] as String?,
+        ed25519IdentityKey: row?['ed25519_identity_key'] as String?,
+      );
     } catch (_) {
-      return null;
+      return (x25519PublicKey: null, ed25519IdentityKey: null);
     }
   }
 

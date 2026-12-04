@@ -135,31 +135,14 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
 
       bool? isSigValid;
       if (ping != null) {
-        final sig = ping['signature'] as String?;
-        final pubKey = ping['public_key'] as String?;
-        final canonical = ping['canonical_payload'] as String?;
-        if (sig != null && pubKey != null) {
-          try {
-            final payloadToVerify = canonical ??
-                AegisSafetySignatureService.buildCanonicalPayload(
-                  senderId: widget.userId ??
-                      (sessionData != null
-                          ? sessionData['user_id'] as String? ?? ''
-                          : ''),
-                  timestamp: DateTime.parse(ping['timestamp'] as String),
-                  latitude: (ping['latitude'] as num).toDouble(),
-                  longitude: (ping['longitude'] as num).toDouble(),
-                  emergencyType: 'sos',
-                );
-            isSigValid = await AegisSafetySignatureService.instance.verifySignature(
-              canonicalPayload: payloadToVerify,
-              signatureB64: sig,
-              publicKeyB64: pubKey,
-            );
-          } catch (_) {
-            isSigValid = false;
-          }
-        }
+        final senderId = widget.userId ??
+            (sessionData != null ? sessionData['user_id'] as String? ?? '' : '');
+        isSigValid = await AegisSafetySignatureService.instance.verifySessionPing(
+          sessionId: widget.sessionId,
+          expectedSenderId: senderId,
+          sessionPublicKeyB64: sessionData?['sos_public_key'] as String?,
+          ping: ping,
+        );
       }
 
       setState(() {

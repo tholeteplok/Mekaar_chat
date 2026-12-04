@@ -379,7 +379,12 @@ class SOSNotifier extends StateNotifier<SOSState> {
 
     SOSSession session;
     try {
-      session = await _sosRepository.startSOS(gps: gps, mic: mic, video: video);
+      session = await _sosRepository.startSOS(
+        gps: gps,
+        mic: mic,
+        video: video,
+        sosPublicKey: _sosPublicKeyB64,
+      );
     } catch (e, stack) {
       _logger.e('activateSOS: gagal memulai sesi SOS di server: $e', error: e, stackTrace: stack);
       // Offline / tidak ada sinyal: simpan ke antrean lokal, kirim saat sinyal kembali.

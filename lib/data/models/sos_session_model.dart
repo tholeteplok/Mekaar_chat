@@ -10,6 +10,7 @@ class SOSSession {
   final bool videoEnabled;
   final String? endedReason; // 'manual' | 'timer' | 'inactivity'
   final String? message;
+  final String? sosPublicKey;
   final DateTime createdAt;
 
   SOSSession({
@@ -24,6 +25,7 @@ class SOSSession {
     this.videoEnabled = false,
     this.endedReason,
     this.message,
+    this.sosPublicKey,
     required this.createdAt,
   });
 
@@ -40,6 +42,7 @@ class SOSSession {
       videoEnabled: json['video_enabled'] as bool? ?? false,
       endedReason: json['ended_reason'] as String?,
       message: json['message'] as String?,
+      sosPublicKey: json['sos_public_key'] as String?,
       createdAt: DateTime.parse(json['created_at'] as String),
     );
   }
@@ -57,6 +60,7 @@ class SOSSession {
       'video_enabled': videoEnabled,
       'ended_reason': endedReason,
       'message': message,
+      if (sosPublicKey != null) 'sos_public_key': sosPublicKey,
       'created_at': createdAt.toIso8601String(),
     };
   }
@@ -73,6 +77,7 @@ class SOSSession {
     bool? videoEnabled,
     String? endedReason,
     String? message,
+    String? sosPublicKey,
     DateTime? createdAt,
   }) {
     return SOSSession(
@@ -87,6 +92,7 @@ class SOSSession {
       videoEnabled: videoEnabled ?? this.videoEnabled,
       endedReason: endedReason ?? this.endedReason,
       message: message ?? this.message,
+      sosPublicKey: sosPublicKey ?? this.sosPublicKey,
       createdAt: createdAt ?? this.createdAt,
     );
   }

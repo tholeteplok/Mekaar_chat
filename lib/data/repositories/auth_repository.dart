@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
-import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/foundation.dart';
 import 'dart:math' as math;
 import 'package:cryptography/cryptography.dart';
@@ -767,17 +766,29 @@ class AuthRepository {
     // Bersihkan fast cache SharedPreferences
     await _setFastPinCache(userId, false);
 
-    await _supabaseService.client
-        .from('profiles')
-        .update({
-          'pin_hash': '',
-          'duress_pin_hash': null,
-          'duress_enabled': false,
-        })
-        .eq('id', userId);
+    try {
+      await _supabaseService.client
+          .from('profiles')
+          .update({
+            'has_pin': false,
+            'pin_hash': '',
+            'duress_pin_hash': null,
+            'duress_enabled': false,
+          })
+          .eq('id', userId);
+    } catch (_) {
+      await _supabaseService.client
+          .from('profiles')
+          .update({
+            'pin_hash': '',
+            'duress_pin_hash': null,
+            'duress_enabled': false,
+          })
+          .eq('id', userId);
+    }
   }
 
-  // Set PIN in database and local secure storage
+  // Set PIN secara lokal di hardware secure storage; server hanya menyimpan boolean has_pin (K-04 Fase 2)
   Future<void> setPIN(String pin) async {
     final userId = _supabaseService.currentUserId;
     if (userId == null) throw Exception('User not logged in');
@@ -793,14 +804,28 @@ class AuthRepository {
     // Simpan status PIN di Fast Local Cache (SharedPreferences)
     await _setFastPinCache(userId, true);
 
-    // Save to remote profiles table
-    await _supabaseService.client
-        .from('profiles')
-        .update({'pin_hash': pinHash})
-        .eq('id', userId);
+    // Hanya sinkronkan flag boolean has_pin non-rahasia (jangan pernah unggah pin_hash ke server)
+    try {
+      await _supabaseService.client
+          .from('profiles')
+          .update({'has_pin': true})
+          .eq('id', userId);
+    } catch (_) {}
   }
 
-  // Validate entered PIN against stored PIN
+  /// Memeriksa apakah hash PIN lokal yang tersimpan masih menggunakan format legacy SHA-256 tanpa salt.
+  Future<bool> hasLegacyUnsaltedPinHash() async {
+    try {
+      final storedHash = await _secureStorage.read(key: 'pin_hash');
+      return storedHash != null &&
+          storedHash.isNotEmpty &&
+          !storedHash.contains(':');
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Validate entered PIN strictly against local Argon2id verifier (K-04 Fase 2: no server fallback, hard-reject legacy SHA-256)
   Future<bool> validatePIN(String pin) async {
     String? storedHash;
     try {
@@ -809,31 +834,9 @@ class AuthRepository {
           .timeout(const Duration(seconds: 1));
     } catch (_) {}
 
-    if (storedHash == null || storedHash.isEmpty) {
-      // Fallback to remote database check
-      final profile = await getProfile();
-      if (profile != null && profile.pinHash.isNotEmpty) {
-        storedHash = profile.pinHash;
-        try {
-          await _secureStorage
-              .write(key: 'pin_hash', value: storedHash)
-              .timeout(const Duration(seconds: 1));
-        } catch (_) {}
-      }
-    }
-
     if (storedHash != null && storedHash.isNotEmpty) {
-      // Backward compatibility: If stored hash doesn't contain ':', it's legacy SHA-256.
+      // K-04 Fase 2: Tolak keras format legacy SHA-256 tanpa salt
       if (!storedHash.contains(':')) {
-        final bytes = utf8.encode(pin);
-        final legacyHash = crypto.sha256.convert(bytes).toString();
-        if (storedHash == legacyHash) {
-          // Sinkronkan upgrade ke Argon2id sebelum mengembalikan true (K-04 Fase 1)
-          try {
-            await setPIN(pin);
-          } catch (_) {}
-          return true;
-        }
         return false;
       }
 
@@ -845,7 +848,7 @@ class AuthRepository {
     return false;
   }
 
-  // Check if PIN has been set
+  // Check if PIN has been set locally on this device (K-04 Fase 2: new devices setup local PIN)
   Future<bool> isPINSet() async {
     final userId = _supabaseService.currentUserId;
 
@@ -862,16 +865,7 @@ class AuthRepository {
       }
     } catch (_) {}
 
-    // 2. Fast path: Periksa profil lokal yang di-cache di SharedPreferences (<2ms)
-    if (userId != null) {
-      final cachedProfile = await getCachedProfile(userId);
-      if (cachedProfile != null && cachedProfile.pinHash.isNotEmpty) {
-        await _setFastPinCache(userId, true);
-        return true;
-      }
-    }
-
-    // 3. Hardware Keystore check (FlutterSecureStorage) dengan batas waktu 1.5 detik
+    // 2. Hardware Keystore check (FlutterSecureStorage) dengan batas waktu 1.5 detik
     try {
       final localHash = await _secureStorage
           .read(key: 'pin_hash')
@@ -882,17 +876,7 @@ class AuthRepository {
       }
     } catch (_) {}
 
-    // 4. Remote profile fallback (hanya jika lokal tidak memiliki data, timeout 2 detik)
-    try {
-      final profile = await getProfile().timeout(const Duration(seconds: 2));
-      final hasPin = profile != null && profile.pinHash.isNotEmpty;
-      if (hasPin) {
-        await _setFastPinCache(userId, true);
-      }
-      return hasPin;
-    } catch (_) {
-      return false;
-    }
+    return false;
   }
 
   // ── Duress PIN (PIN Paksaan) ──────────────────────────────
@@ -911,10 +895,13 @@ class AuthRepository {
           .timeout(const Duration(seconds: 1));
     } catch (_) {}
 
-    await _supabaseService.client
-        .from('profiles')
-        .update({'duress_pin_hash': pinHash, 'duress_enabled': true})
-        .eq('id', userId);
+    // Hanya sinkronkan boolean duress_enabled (jangan pernah unggah duress_pin_hash ke server)
+    try {
+      await _supabaseService.client
+          .from('profiles')
+          .update({'duress_enabled': true})
+          .eq('id', userId);
+    } catch (_) {}
   }
 
   Future<bool> isDuressEnabled() async {
@@ -923,27 +910,31 @@ class AuthRepository {
           .read(key: 'duress_pin_hash')
           .timeout(const Duration(seconds: 1));
       if (local == 'none' || local == 'disabled') return false;
-      if (local != null && local.isNotEmpty) return true;
+      if (local != null && local.isNotEmpty && local.contains(':')) {
+        return true;
+      }
     } catch (_) {}
-    final profile = await getProfile();
-    return profile != null &&
-        profile.pinHash.isNotEmpty &&
-        (profile.duressPinHash?.isNotEmpty ?? false);
+    return false;
   }
 
-  /// Sinkronkan status hash duress ke secure storage lokal agar tidak memicu query HTTP remote.
-  Future<void> cacheDuressPinStatus(String? remoteHash) async {
+  /// Menjaga status lokal duress_pin_hash tanpa pernah menimpa hash Argon2id lokal yang valid (K-04 Fase 2).
+  Future<void> cacheDuressPinStatus(String? _) async {
     try {
-      final val = (remoteHash != null && remoteHash.isNotEmpty)
-          ? remoteHash
-          : 'none';
-      await _secureStorage
-          .write(key: 'duress_pin_hash', value: val)
+      final existing = await _secureStorage
+          .read(key: 'duress_pin_hash')
           .timeout(const Duration(seconds: 1));
+      if (existing != null && existing.contains(':')) {
+        return;
+      }
+      if (existing == null || existing.isEmpty) {
+        await _secureStorage
+            .write(key: 'duress_pin_hash', value: 'none')
+            .timeout(const Duration(seconds: 1));
+      }
     } catch (_) {}
   }
 
-  // Mengembalikan true bila [pin] cocok dengan duress PIN (bukan PIN utama).
+  // Mengembalikan true bila [pin] cocok dengan duress PIN lokal (K-04 Fase 2: no server fallback, hard-reject legacy SHA-256).
   Future<bool> validateDuressPIN(String pin) async {
     String? storedHash;
     try {
@@ -952,46 +943,12 @@ class AuthRepository {
           .timeout(const Duration(seconds: 1));
     } catch (_) {}
 
-    // Jika hash ditandai 'none' atau 'disabled', berarti duress PIN memang tidak diatur.
-    // Hindari melakukan network call ke getProfile() demi mempertahankan unlock instant (<300ms).
     if (storedHash == 'none' || storedHash == 'disabled') {
       return false;
     }
 
-    if (storedHash == null || storedHash.isEmpty) {
-      final profile = await getProfile();
-      if (profile != null &&
-          profile.duressPinHash != null &&
-          profile.duressPinHash!.isNotEmpty) {
-        storedHash = profile.duressPinHash;
-        try {
-          await _secureStorage
-              .write(key: 'duress_pin_hash', value: storedHash)
-              .timeout(const Duration(seconds: 1));
-        } catch (_) {}
-      } else {
-        // Tandai bahwa duress PIN tidak diatur sehingga unlock berikutnya 0ms tanpa request HTTP
-        try {
-          await _secureStorage
-              .write(key: 'duress_pin_hash', value: 'none')
-              .timeout(const Duration(seconds: 1));
-        } catch (_) {}
-        return false;
-      }
-    }
-
     if (storedHash != null && storedHash.isNotEmpty && storedHash != 'none') {
-      // Backward compatibility: If stored hash doesn't contain ':', it's legacy SHA-256.
       if (!storedHash.contains(':')) {
-        final bytes = utf8.encode(pin);
-        final legacyHash = crypto.sha256.convert(bytes).toString();
-        if (storedHash == legacyHash) {
-          // Sinkronkan upgrade duress PIN ke Argon2id sebelum mengembalikan true (K-04 Fase 1)
-          try {
-            await setDuressPIN(pin);
-          } catch (_) {}
-          return true;
-        }
         return false;
       }
 
@@ -1075,12 +1032,6 @@ class AuthRepository {
 
     if (storedHash != null && storedHash.isNotEmpty) {
       if (!storedHash.contains(':')) {
-        final bytes = utf8.encode(pin);
-        final legacyHash = crypto.sha256.convert(bytes).toString();
-        if (storedHash == legacyHash) {
-          setDecoyPIN(pin);
-          return true;
-        }
         return false;
       }
       final salt = _extractSalt(storedHash);

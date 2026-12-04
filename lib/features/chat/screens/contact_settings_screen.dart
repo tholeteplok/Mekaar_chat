@@ -57,6 +57,7 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
   bool _isLoading = true;
   bool _isBlocked = false;
   String _e2eeFingerprint = '';
+  String _ed25519Fingerprint = '';
   bool _showE2eeFingerprint = false;
   PeerKeyEvaluation? _keyTrustEvaluation;
   String? _avatarUrl;
@@ -108,11 +109,16 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
     final blocked = await ref
         .read(blockRepositoryProvider)
         .isBlocked(widget.otherUserId);
-    final peerPub = await E2eeService.instance.getPeerPublicKey(
+    final peerKeys = await E2eeService.instance.getPeerPublicKeys(
       widget.otherUserId,
     );
+    final peerPub = peerKeys.x25519PublicKey;
+    final peerEdPub = peerKeys.ed25519IdentityKey;
     final fingerprint = peerPub != null
         ? E2eeService.getPublicKeyFingerprint(peerPub)
+        : '';
+    final ed25519Fingerprint = (peerEdPub != null && peerEdPub.isNotEmpty)
+        ? E2eeService.getPublicKeyFingerprint(peerEdPub)
         : '';
     final ownerUserId = ref.read(authProvider).user?.id ?? '';
     PeerKeyEvaluation? keyTrustEvaluation;
@@ -125,6 +131,7 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
             ownerUserId: ownerUserId,
             peerUserId: widget.otherUserId,
             currentFingerprint: fingerprint,
+            currentEd25519Fingerprint: ed25519Fingerprint,
           );
     }
     final lastSeen = await repo.getLastSeen(widget.otherUserId);
@@ -155,6 +162,7 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
       _isMuted = prefs?.isMuted ?? false;
       _isBlocked = blocked;
       _e2eeFingerprint = fingerprint;
+      _ed25519Fingerprint = ed25519Fingerprint;
       _keyTrustEvaluation = keyTrustEvaluation;
       _avatarUrl = peerAvatarUrl;
       _username = peerUsername;
@@ -941,6 +949,44 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                                         ),
                                         const SizedBox(height: 10),
                                       ],
+                                      if (_ed25519Fingerprint.isNotEmpty) ...[
+                                        Text(
+                                          'Sidik Jari Kunci Identitas Grup (Ed25519):',
+                                          style: TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 12.5,
+                                            color: MekaarColors.textPrimaryOf(
+                                              dialogCtx,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.all(10),
+                                          decoration: BoxDecoration(
+                                            color: MekaarColors.surface2Of(
+                                              dialogCtx,
+                                            ),
+                                            borderRadius: BorderRadius.circular(
+                                              MekaarRadius.sm,
+                                            ),
+                                          ),
+                                          child: SelectableText(
+                                            _ed25519Fingerprint,
+                                            style: MekaarTypography.monoMD
+                                                .copyWith(
+                                                  fontSize: 12,
+                                                  color:
+                                                      MekaarColors.textPrimaryOf(
+                                                        dialogCtx,
+                                                      ),
+                                                  letterSpacing: 1.0,
+                                                ),
+                                          ),
+                                        ),
+                                        const SizedBox(height: 10),
+                                      ],
                                       Text(
                                         'Komitmen Privasi Mutlak:',
                                         style: TextStyle(
@@ -989,6 +1035,8 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                                                       widget.otherUserId,
                                                   currentFingerprint:
                                                       _e2eeFingerprint,
+                                                  currentEd25519Fingerprint:
+                                                      _ed25519Fingerprint,
                                                 );
                                             if (mounted) {
                                               setState(
@@ -1029,6 +1077,8 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                                                       widget.otherUserId,
                                                   currentFingerprint:
                                                       _e2eeFingerprint,
+                                                  currentEd25519Fingerprint:
+                                                      _ed25519Fingerprint,
                                                 );
                                             if (mounted) {
                                               setState(

@@ -65,6 +65,8 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     // memiliki PIN tidak pernah terjebak di mode pembuatan PIN baru (2x input)
     if (_isSetupMode) {
       _verifySetupEligibility();
+    } else {
+      _checkLegacyPinHashNotice();
     }
 
     // Keamanan Mutlak: Pastikan seluruh sesi vault (slot 1, 2, 3) terkunci seketika saat layar PIN aktif
@@ -83,6 +85,19 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   void dispose() {
     _autoLockController?.markPinScreenActive(false);
     super.dispose();
+  }
+
+  Future<void> _checkLegacyPinHashNotice() async {
+    try {
+      final isLegacy =
+          await ref.read(authRepositoryProvider).hasLegacyUnsaltedPinHash();
+      if (isLegacy && mounted) {
+        setState(() {
+          _statusMessage =
+              'Format PIN lama sudah tidak didukung. Gunakan "Lupa PIN?" untuk membuat PIN baru dengan verifikasi akun.';
+        });
+      }
+    } catch (_) {}
   }
 
   Future<void> _verifySetupEligibility() async {
@@ -197,6 +212,10 @@ class _PinScreenState extends ConsumerState<PinScreen> {
                 _statusMessage = authState.error!;
               });
             } else {
+              if (authState.e2eeNeedsRestore) {
+                await _showE2eeRestoreDialog();
+              }
+              if (!mounted) return;
               HapticService.trigger(MekaarHapticIntent.success);
               final autoLock = ref.read(autoLockControllerProvider);
               autoLock.markAppUnlocked();
