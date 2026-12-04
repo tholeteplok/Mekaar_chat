@@ -112,7 +112,7 @@ class MekaarCryptoDonationBottomSheet extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Dukung MEKAAR',
+                    'Dukung Mekaar',
                     style: MekaarTypography.headingSM.copyWith(
                       fontWeight: FontWeight.bold,
                       color: MekaarColors.textPrimaryOf(context),
@@ -134,7 +134,7 @@ class MekaarCryptoDonationBottomSheet extends StatelessWidget {
         const SizedBox(height: 14),
 
         Text(
-          'MEKAAR dibangun tanpa iklan & tanpa komersialisasi data. Kontribusi sukarela Anda membantu pemeliharaan server relay, infrastruktur WebRTC, dan riset privasi.',
+          'Mekaar dibangun tanpa iklan & tanpa komersialisasi data. Kontribusi sukarela Anda membantu pemeliharaan server relay, infrastruktur WebRTC, dan riset privasi.',
           style: MekaarTypography.bodySM.copyWith(
             color: MekaarColors.textSecondaryOf(context),
             height: 1.4,

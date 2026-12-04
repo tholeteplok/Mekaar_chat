@@ -50,7 +50,7 @@ class _ThemeSettingsScreenState extends ConsumerState<ThemeSettingsScreen> {
             ? fullName
             : (username != null && username.isNotEmpty)
                 ? username
-                : 'MEKAAR User';
+                : 'Mekaar User';
 
     return MekaarScaffold(
       flat: true,
@@ -155,7 +155,7 @@ class _ThemeSettingsScreenState extends ConsumerState<ThemeSettingsScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Pratinjau antarmuka Clean Core MEKAAR.',
+            'Pratinjau antarmuka Clean Core Mekaar.',
             style: MekaarTypography.bodyMD.copyWith(
               color: MekaarColors.textMutedOf(context),
             ),

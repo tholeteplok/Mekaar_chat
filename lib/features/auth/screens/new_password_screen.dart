@@ -107,7 +107,7 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Masukkan password baru Anda untuk mengamankan akun MEKAAR.',
+                    'Masukkan password baru Anda untuk mengamankan akun Mekaar.',
                     style: TextStyle(
                       color: textSecondary,
                       fontSize: 14,

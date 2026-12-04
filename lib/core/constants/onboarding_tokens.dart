@@ -57,7 +57,7 @@ class MekaarOnboardingTokens {
   // ── Daftar 4 Slide Baku MEKAAR ──
   static const List<MekaarOnboardingSlideData> defaultSlides = [
     MekaarOnboardingSlideData(
-      title: 'Selamat Datang di MEKAAR',
+      title: 'Selamat Datang di Mekaar',
       desc:
           'Aplikasi obrolan pribadi dengan perlindungan keselamatan terintegrasi, tombol SOS satu sentuhan, dan privasi penuh.',
       lottieAsset: lottieWelcome,

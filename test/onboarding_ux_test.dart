@@ -34,7 +34,7 @@ void main() {
       await tester.pumpWidget(createWidgetUnderTest());
       await tester.pumpAndSettle();
 
-      expect(find.text('Selamat Datang di MEKAAR'), findsOneWidget);
+      expect(find.text('Selamat Datang di Mekaar'), findsOneWidget);
       expect(find.text('Lewati'), findsOneWidget);
       expect(find.text('Lanjut'), findsOneWidget);
 

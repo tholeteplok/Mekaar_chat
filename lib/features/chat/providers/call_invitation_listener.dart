@@ -104,7 +104,7 @@ class CallInvitationListener {
           );
 
           await NotificationService.showMissedCallNotification(
-            callerName: isVaultLocked ? 'MEKAAR' : callerName,
+            callerName: isVaultLocked ? 'Mekaar' : callerName,
             callType: callType,
             roomId: roomId,
             callId: callId,
@@ -280,7 +280,7 @@ class CallInvitationListener {
     final notifyDedupKey = 'call_$callId';
     if (!NotificationDedupService.isDuplicate(notifyDedupKey)) {
       NotificationDedupService.markNotified(notifyDedupKey);
-      final notificationCallerName = isVaultLocked ? 'MEKAAR' : callerName;
+      final notificationCallerName = isVaultLocked ? 'Mekaar' : callerName;
       final notificationAvatarUrl = isVaultLocked ? null : callerAvatarUrl;
 
       NotificationService.showIncomingCallNotification(
@@ -359,7 +359,7 @@ class CallInvitationListener {
           );
 
           await NotificationService.showMissedCallNotification(
-            callerName: isVaultLocked ? 'MEKAAR' : callerName,
+            callerName: isVaultLocked ? 'Mekaar' : callerName,
             callType: callType,
             roomId: roomId,
             callId: callId,

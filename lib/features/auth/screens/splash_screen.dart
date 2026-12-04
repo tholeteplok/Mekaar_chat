@@ -195,7 +195,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
                   'assets/logo/app_icon.webp',
                   width: 110,
                   height: 110,
-                  semanticLabel: 'Logo MEKAAR',
+                  semanticLabel: 'Logo Mekaar',
                 ),
               ),
               const SizedBox(height: 32),

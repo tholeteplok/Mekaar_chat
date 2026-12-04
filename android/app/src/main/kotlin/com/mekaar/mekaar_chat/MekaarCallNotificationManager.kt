@@ -33,10 +33,10 @@ object MekaarCallNotificationManager {
             // 1. Channel Panggilan Masuk (High Priority, Ringtone, Vibration)
             val callChannel = NotificationChannel(
                 CALL_CHANNEL_ID,
-                "Panggilan Masuk MEKAAR",
+                "Panggilan Masuk Mekaar",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notifikasi dan dering prioritas tinggi untuk panggilan suara dan video MEKAAR"
+                description = "Notifikasi dan dering prioritas tinggi untuk panggilan suara dan video Mekaar"
                 val defaultRingtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 val audioAttributes = AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -56,7 +56,7 @@ object MekaarCallNotificationManager {
                 "Panggilan Tak Terjawab",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notifikasi saat ada panggilan MEKAAR yang tidak terjawab"
+                description = "Notifikasi saat ada panggilan Mekaar yang tidak terjawab"
                 enableVibration(true)
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             }
@@ -108,11 +108,11 @@ object MekaarCallNotificationManager {
         // Gerbang 1: Vault check; Gerbang 2: Peta nama lokal (roomId -> callerId); Gerbang 3: "MEKAAR"
         val isVaultLocked = AegisNativeBridge.isRoomVaultLocked(context, roomId, callerId)
         val callerName = if (isVaultLocked) {
-            "MEKAAR"
+            "Mekaar"
         } else {
             AegisNativeBridge.resolveRoomName(context, roomId)
                 ?: AegisNativeBridge.resolveSenderName(context, callerId)
-                ?: "MEKAAR"
+                ?: "Mekaar"
         }
 
         val notificationId = getCallNotificationId(callId)
@@ -256,11 +256,11 @@ object MekaarCallNotificationManager {
 
         val isVaultLocked = AegisNativeBridge.isRoomVaultLocked(context, roomId, callerId)
         val callerName = if (isVaultLocked) {
-            "MEKAAR"
+            "Mekaar"
         } else {
             AegisNativeBridge.resolveRoomName(context, roomId)
                 ?: AegisNativeBridge.resolveSenderName(context, callerId)
-                ?: "MEKAAR"
+                ?: "Mekaar"
         }
 
         val notificationId = getMissedCallNotificationId(callId)

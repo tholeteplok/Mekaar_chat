@@ -94,7 +94,7 @@ class MekaarPermissionsBottomSheet extends StatelessWidget {
         const SizedBox(height: 16),
 
         Text(
-          'Untuk perlindungan maksimal dan respon darurat aktif, MEKAAR memerlukan izin akses:',
+          'Untuk perlindungan maksimal dan respon darurat aktif, Mekaar memerlukan izin akses:',
           style: MekaarTypography.bodySM.copyWith(
             color: MekaarColors.textSecondaryOf(context),
             height: 1.4,

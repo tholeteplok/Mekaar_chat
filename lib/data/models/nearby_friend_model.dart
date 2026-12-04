@@ -82,7 +82,7 @@ class NearbyFriendModel {
   factory NearbyFriendModel.fromJson(Map<String, dynamic> json) {
     return NearbyFriendModel(
       userId: json['user_id'] as String? ?? '',
-      displayName: json['display_name'] as String? ?? 'Pengguna MEKAAR',
+      displayName: json['display_name'] as String? ?? 'Pengguna Mekaar',
       avatarUrl: json['avatar_url'] as String?,
       band: NearbyBand.fromString(json['band'] as String?),
       isRecent: json['is_recent'] as bool? ?? true,

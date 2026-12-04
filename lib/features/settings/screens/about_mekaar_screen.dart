@@ -833,7 +833,7 @@ class _AboutMekaarScreenState extends ConsumerState<AboutMekaarScreen> {
                         _buildActionHubItem(
                           icon: SolarIconsOutline.letter,
                           label: 'Bantuan',
-                          onTap: () => _openUrl('mailto:mekaar.chat@gmail.com?subject=Bantuan%20Aplikasi%20MEKAAR'),
+                          onTap: () => _openUrl('mailto:mekaar.chat@gmail.com?subject=Bantuan%20Aplikasi%20Mekaar'),
                         ),
                         _buildActionHubItem(
                           icon: SolarIconsOutline.code2,
@@ -982,7 +982,7 @@ class _AboutMekaarScreenState extends ConsumerState<AboutMekaarScreen> {
                   // ── 4. Footer Kriptografi & Lisensi ──
                   Center(
                     child: Text(
-                      'MEKAAR 2.0 • Private Chat & Safety Network\nOpen-source di bawah Lisensi MIT untuk lingkaran dekat',
+                      'Mekaar 2.0 • Private Chat & Safety Network\nOpen-source di bawah Lisensi MIT untuk lingkaran dekat',
                       style: MekaarTypography.caption.copyWith(
                         color: MekaarColors.textSecondaryOf(context),
                         fontSize: 12.5,

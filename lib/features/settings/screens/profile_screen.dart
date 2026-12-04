@@ -112,7 +112,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       context: context,
       title: 'Hapus Foto Profil?',
       body:
-          'Foto profil Anda akan dihapus dan kembali menampilkan inisial krayon MEKAAR.',
+          'Foto profil Anda akan dihapus dan kembali menampilkan inisial krayon Mekaar.',
       confirmLabel: 'Hapus',
       confirmColor: MekaarColors.sosRed,
       isDestructive: true,

@@ -418,13 +418,13 @@ class MessageNotificationListener {
     if (isCloaked) {
       // Masking total ala WhatsApp Locked Chat:
       // Tampilkan nama brand & teks netral tanpa membocorkan pengirim/isi pesan
-      finalTitle = 'MEKAAR';
+      finalTitle = 'Mekaar';
       finalBody = 'Pesan baru masuk';
     } else if (isGroup) {
       // Format Notifikasi Grup Standar: Judul = Nama Grup, Isi = Nama Pengirim: Isi Pesan
       finalTitle = (groupName != null && groupName.isNotEmpty)
           ? groupName
-          : 'Grup MEKAAR';
+          : 'Grup Mekaar';
       final formattedBody = formatNotificationBody(
         msgType: msgType,
         content: content,

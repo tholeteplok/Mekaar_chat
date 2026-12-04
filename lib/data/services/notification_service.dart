@@ -844,7 +844,7 @@ class NotificationService {
     _activeMessageNotificationIds.add(notificationId);
     final targetChannelId =
         isGroup ? groupMessageChannelId : messageChannelId;
-    final targetChannelName = isGroup ? 'Pesan Grup MEKAAR' : 'Pesan MEKAAR';
+    final targetChannelName = isGroup ? 'Pesan Grup Mekaar' : 'Pesan Mekaar';
     final targetChannelDesc = isGroup
         ? 'Saluran notifikasi obrolan grup'
         : 'Saluran notifikasi pesan masuk pribadi';
@@ -863,7 +863,7 @@ class NotificationService {
         styleInformation: BigTextStyleInformation(
           body,
           contentTitle: title,
-          summaryText: isGroup ? (groupName ?? 'Grup MEKAAR') : 'MEKAAR',
+          summaryText: isGroup ? (groupName ?? 'Grup Mekaar') : 'Mekaar',
         ),
       ),
       iOS: const DarwinNotificationDetails(
@@ -926,7 +926,7 @@ class NotificationService {
       android: AndroidNotificationDetails(
         missedCallChannelId,
         'Panggilan Tak Terjawab',
-        channelDescription: 'Notifikasi saat ada panggilan MEKAAR yang tidak terjawab',
+        channelDescription: 'Notifikasi saat ada panggilan Mekaar yang tidak terjawab',
         importance: Importance.defaultImportance,
         priority: Priority.defaultPriority,
         playSound: true,
@@ -1104,9 +1104,9 @@ class NotificationService {
     final details = NotificationDetails(
       android: AndroidNotificationDetails(
         incomingCallChannelId,
-        'Panggilan Masuk MEKAAR',
+        'Panggilan Masuk Mekaar',
         channelDescription:
-            'Notifikasi dan dering prioritas tinggi untuk panggilan suara dan video MEKAAR',
+            'Notifikasi dan dering prioritas tinggi untuk panggilan suara dan video Mekaar',
         importance: Importance.max,
         priority: Priority.high,
         category: AndroidNotificationCategory.call,
@@ -1202,8 +1202,8 @@ class NotificationService {
 
     const androidDetails = AndroidNotificationDetails(
       sosChannelId,
-      'Sinyal Darurat SOS MEKAAR',
-      channelDescription: 'Peringatan darurat instan dan alarm bahaya SOS MEKAAR',
+      'Sinyal Darurat SOS Mekaar',
+      channelDescription: 'Peringatan darurat instan dan alarm bahaya SOS Mekaar',
       importance: Importance.max,
       priority: Priority.high,
       playSound: false,

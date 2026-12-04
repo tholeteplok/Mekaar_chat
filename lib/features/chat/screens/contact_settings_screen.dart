@@ -953,7 +953,7 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                                       ),
                                       const SizedBox(height: 4),
                                       Text(
-                                        'Hanya Anda dan lawan bicara yang memegang kunci untuk membaca pesan ini. Server MEKAAR tidak memiliki akses ke konten percakapan Anda.',
+                                        'Hanya Anda dan lawan bicara yang memegang kunci untuk membaca pesan ini. Server Mekaar tidak memiliki akses ke konten percakapan Anda.',
                                         style: TextStyle(
                                           color: MekaarColors.textMutedOf(
                                             dialogCtx,

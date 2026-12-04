@@ -104,7 +104,7 @@ class _RequestCardState extends ConsumerState<_RequestCard> {
     final req = widget.request;
     final username = (req.senderUsername != null && req.senderUsername!.trim().isNotEmpty)
         ? req.senderUsername!
-        : 'Pengguna MEKAAR';
+        : 'Pengguna Mekaar';
     final note = req.invitationNote.trim().isNotEmpty
         ? req.invitationNote.trim()
         : 'Ingin terhubung dan memulai obrolan dengan Anda.';

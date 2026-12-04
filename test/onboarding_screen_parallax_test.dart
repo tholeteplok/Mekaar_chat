@@ -35,7 +35,7 @@ void main() {
 
       // Memastikan elemen panggung dasar terpasang
       expect(find.byType(MekaarStageGroundingLine), findsOneWidget);
-      expect(find.text('Selamat Datang di MEKAAR'), findsOneWidget);
+      expect(find.text('Selamat Datang di Mekaar'), findsOneWidget);
       expect(find.text('Lewati'), findsOneWidget);
       expect(find.text('Lanjut'), findsOneWidget);
 
@@ -75,7 +75,7 @@ void main() {
       await tester.pump();
 
       expect(find.byType(MekaarStageGroundingLine), findsOneWidget);
-      expect(find.text('Selamat Datang di MEKAAR'), findsOneWidget);
+      expect(find.text('Selamat Datang di Mekaar'), findsOneWidget);
       expect(find.byType(MekaarLottieParallaxItem), findsOneWidget);
     });
 

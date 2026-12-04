@@ -461,7 +461,7 @@ class WelcomeAnimationViewState extends ConsumerState<WelcomeAnimationView>
                             width: currentLogoSize,
                             height: currentLogoSize,
                             fit: BoxFit.cover,
-                            semanticLabel: 'Logo MEKAAR',
+                            semanticLabel: 'Logo Mekaar',
                           ),
                         ),
                       ),

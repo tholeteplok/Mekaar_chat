@@ -424,7 +424,7 @@ class MainActivity : FlutterActivity() {
         val archiveCerts = getPackageSigningSha256Set(archiveInfo)
         val installedCerts = getPackageSigningSha256Set(installedInfo)
         if (archiveCerts.isEmpty() || installedCerts.isEmpty() || archiveCerts.intersect(installedCerts).isEmpty()) {
-            return Pair(false, "Sertifikat penanda tangan APK tidak cocok dengan aplikasi MEKAAR terpasang")
+            return Pair(false, "Sertifikat penanda tangan APK tidak cocok dengan aplikasi Mekaar terpasang")
         }
 
         return Pair(true, null)

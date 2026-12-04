@@ -185,7 +185,7 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
     return MaterialApp(
       navigatorKey: AppNavigator.navigatorKey,
       navigatorObservers: [AppNavigator.observer],
-      title: 'MEKAAR',
+      title: 'Mekaar',
       theme: themeData,
       darkTheme: MekaarTheme.darkTheme(AppFontFamily.defaultFontKey),
       themeMode: themeMode,

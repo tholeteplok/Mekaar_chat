@@ -119,7 +119,7 @@ void main() {
         msgType: 'text',
         isVaultLocked: false,
       );
-      expect(unmapped.title, 'MEKAAR');
+      expect(unmapped.title, 'Mekaar');
       expect(unmapped.body, 'Pesan baru masuk');
 
       // Gerbang Vault tetap memaksa generik walau ID ada di cache
@@ -130,12 +130,12 @@ void main() {
             msgType: 'image',
             isVaultLocked: true,
           );
-      expect(lockedVault.title, 'MEKAAR');
+      expect(lockedVault.title, 'Mekaar');
       expect(lockedVault.body, 'Pesan baru masuk');
       expect(lockedVault.isGroup, isFalse);
     });
 
-    test('resolveLocalCallerName mengutamakan gerbang vault lalu peta nama lokal lalu fallback MEKAAR', () async {
+    test('resolveLocalCallerName mengutamakan gerbang vault lalu peta nama lokal lalu fallback Mekaar', () async {
       await PushNotificationService.syncNotificationNameMap(
         roomNames: {'room-call': 'Mika'},
         roomIsGroup: {'room-call': false},
@@ -156,7 +156,7 @@ void main() {
           callerId: 'u-mika',
           isVaultLocked: true,
         ),
-        'MEKAAR',
+        'Mekaar',
       );
       expect(
         await PushNotificationService.resolveLocalCallerName(
@@ -164,7 +164,7 @@ void main() {
           callerId: 'u-unknown',
           isVaultLocked: false,
         ),
-        'MEKAAR',
+        'Mekaar',
       );
     });
   });

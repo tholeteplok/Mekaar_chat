@@ -26,10 +26,10 @@ object MekaarSosNotificationManager {
 
             val sosChannel = NotificationChannel(
                 SOS_CHANNEL_ID,
-                "Sinyal Darurat SOS MEKAAR",
+                "Sinyal Darurat SOS Mekaar",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Peringatan darurat instan dan alarm bahaya SOS MEKAAR"
+                description = "Peringatan darurat instan dan alarm bahaya SOS Mekaar"
                 val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                     ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
                 val audioAttributes = AudioAttributes.Builder()

@@ -167,7 +167,7 @@ void main() {
     test('otpAuthUri berisi secret & issuer', () {
       final uri = TotpUtil.otpAuthUri('anna@mekaar.id', 'JBSWY3DPEHPK3PXP');
       expect(uri, contains('JBSWY3DPEHPK3PXP'));
-      expect(uri, contains('MEKAAR'));
+      expect(uri, contains('Mekaar'));
     });
   });
 }

@@ -26,7 +26,7 @@ class AccountSuspendedScreen extends ConsumerWidget {
     final authState = ref.watch(authProvider);
     final displayReason = reason ??
         authState.profile?.suspensionReason ??
-        'Terdapat indikasi pelanggaran kebijakan keselamatan atau ketentuan komunitas MEKAAR.';
+        'Terdapat indikasi pelanggaran kebijakan keselamatan atau ketentuan komunitas Mekaar.';
 
     return MekaarScaffold(
       flat: true,
@@ -161,8 +161,8 @@ class AccountSuspendedScreen extends ConsumerWidget {
       scheme: 'mailto',
       path: 'mekaar.chat@gmail.com',
       queryParameters: {
-        'subject': 'Permohonan Banding Pembekuan Akun MEKAAR',
-        'body': 'Halo Tim Keselamatan MEKAAR,\n\nSaya ingin mengajukan banding atas pembekuan akun saya dengan rincian:\nAlasan: $reason\n\nPenjelasan Tambahan:\n',
+        'subject': 'Permohonan Banding Pembekuan Akun Mekaar',
+        'body': 'Halo Tim Keselamatan Mekaar,\n\nSaya ingin mengajukan banding atas pembekuan akun saya dengan rincian:\nAlasan: $reason\n\nPenjelasan Tambahan:\n',
       },
     );
     if (await canLaunchUrl(uri)) {

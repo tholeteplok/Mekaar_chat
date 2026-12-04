@@ -36,7 +36,7 @@ object MekaarMessageNotificationManager {
 
             val personalChannel = NotificationChannel(
                 MESSAGE_CHANNEL_ID,
-                "Pesan MEKAAR",
+                "Pesan Mekaar",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Saluran notifikasi pesan masuk pribadi"
@@ -51,7 +51,7 @@ object MekaarMessageNotificationManager {
 
             val groupChannel = NotificationChannel(
                 GROUP_MESSAGE_CHANNEL_ID,
-                "Pesan Grup MEKAAR",
+                "Pesan Grup Mekaar",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
                 description = "Saluran notifikasi obrolan grup"
@@ -133,9 +133,9 @@ object MekaarMessageNotificationManager {
 
         if (isVaultLocked) {
             Log.d(TAG, "Pesan disamarkan (Vault Terkunci): roomId=$roomId")
-            displayTitle = "MEKAAR"
+            displayTitle = "Mekaar"
             displayBody = "Pesan baru masuk"
-            summaryText = "MEKAAR"
+            summaryText = "Mekaar"
         } else if (isGroup && !localRoomName.isNullOrBlank()) {
             displayTitle = localRoomName
             displayBody = if (!localSenderName.isNullOrBlank()) {
@@ -147,12 +147,12 @@ object MekaarMessageNotificationManager {
         } else if (!localRoomName.isNullOrBlank() || !localSenderName.isNullOrBlank()) {
             displayTitle = localRoomName?.takeIf { it.isNotBlank() } ?: localSenderName!!
             displayBody = bodySnippet
-            summaryText = "MEKAAR"
+            summaryText = "Mekaar"
         } else {
             // Fallback unmapped saat ruang/kontak belum ada di peta lokal
-            displayTitle = "MEKAAR"
+            displayTitle = "Mekaar"
             displayBody = "Pesan baru masuk"
-            summaryText = "MEKAAR"
+            summaryText = "Mekaar"
         }
 
         val notificationId = getMessageNotificationId(roomId)

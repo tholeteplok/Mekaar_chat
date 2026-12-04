@@ -574,7 +574,7 @@ class _QuickTripSheetState extends ConsumerState<QuickTripSheet> {
         Navigator.pop(context);
         MekaarSnackbar.success(
           context,
-          'Perjalanan aktif ke ${place.name}. MEKAAR siap memantau kedatangan Anda.',
+          'Perjalanan aktif ke ${place.name}. Mekaar siap memantau kedatangan Anda.',
         );
       }
     } catch (e) {

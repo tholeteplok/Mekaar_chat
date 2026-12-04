@@ -540,7 +540,7 @@ class UpdateService {
           releaseName: releaseName,
           releaseNotes: body.isNotEmpty
               ? body
-              : 'Pembaruan stabilitas, performa, dan penguatan keamanan aplikasi MEKAAR.',
+              : 'Pembaruan stabilitas, performa, dan penguatan keamanan aplikasi Mekaar.',
           downloadUrl: downloadUrl,
           htmlUrl: htmlUrl,
           matchedAbi: matchedAbi,
@@ -1257,7 +1257,7 @@ class UpdateService {
       items.add(
         const ReleaseNoteItem(
           category: ReleaseCategory.general,
-          text: 'Pembaruan stabilitas, performa, dan penguatan privasi MEKAAR.',
+          text: 'Pembaruan stabilitas, performa, dan penguatan privasi Mekaar.',
         ),
       );
     }

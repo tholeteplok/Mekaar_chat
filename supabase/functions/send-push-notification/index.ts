@@ -480,7 +480,7 @@ Deno.serve(async (req: Request) => {
                     sound: "default",
                     "content-available": 1,
                     alert: {
-                      title: "MEKAAR",
+                      title: "Mekaar",
                       body: "Pesan baru masuk",
                     },
                   },
@@ -538,7 +538,7 @@ Deno.serve(async (req: Request) => {
       }
 
       const isMissed = call.status === "missed";
-      const genericCallTitle = "MEKAAR";
+      const genericCallTitle = "Mekaar";
       const genericCallBody = isMissed
         ? "Panggilan tak terjawab"
         : "Panggilan masuk";

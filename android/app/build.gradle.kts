@@ -27,7 +27,7 @@ android {
         val isProduction = isCI || isExplicitProd
 
         val targetApplicationId = if (isProduction) "com.mekaar.app" else "com.mekaar.dev"
-        val targetAppName = if (isProduction) "Mekaar" else "MEKAAR Dev"
+        val targetAppName = if (isProduction) "Mekaar" else "Mekaar Dev"
 
         applicationId = targetApplicationId
         manifestPlaceholders["appName"] = targetAppName

@@ -81,7 +81,7 @@ class PasswordChangeAlertListener {
       context: context,
       title: '🚨 Password Diubah di Sesi Lain',
       message:
-          'Sistem mendeteksi bahwa kata sandi akun MEKAAR Anda baru saja diubah melalui perangkat/sesi lain.\n\nDemi keamanan data & pesan E2EE Anda, harap verifikasi identitas atau keluar dari sesi ini.',
+          'Sistem mendeteksi bahwa kata sandi akun Mekaar Anda baru saja diubah melalui perangkat/sesi lain.\n\nDemi keamanan data & pesan E2EE Anda, harap verifikasi identitas atau keluar dari sesi ini.',
       icon: const Icon(SolarIconsOutline.shieldWarning, color: MekaarColors.sosRed, size: 28),
       barrierDismissible: false,
       isDestructive: true,

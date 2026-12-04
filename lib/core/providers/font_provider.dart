@@ -64,7 +64,7 @@ class AppFontFamily {
     AppFontFamily(
       key: 'Plus Jakarta Sans',
       displayName: 'Plus Jakarta Sans',
-      subtitle: 'Default MEKAAR — Modern & seimbang',
+      subtitle: 'Default Mekaar — Modern & seimbang',
       category: FontCategory.modern,
     ),
     AppFontFamily(

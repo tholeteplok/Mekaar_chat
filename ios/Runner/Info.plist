@@ -67,14 +67,14 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>MEKAAR memerlukan akses kamera untuk panggilan video dan pelaporan darurat.</string>
+	<string>Mekaar memerlukan akses kamera untuk panggilan video dan pelaporan darurat.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>MEKAAR memerlukan akses mikrofon untuk panggilan suara/video dan pelaporan darurat.</string>
+	<string>Mekaar memerlukan akses mikrofon untuk panggilan suara/video dan pelaporan darurat.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>MEKAAR memerlukan akses ke galeri untuk memilih dan memotong foto profil.</string>
+	<string>Mekaar memerlukan akses ke galeri untuk memilih dan memotong foto profil.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>MEKAAR memerlukan akses lokasi untuk fitur Teman Sekitar dan berbagi lokasi darurat.</string>
+	<string>Mekaar memerlukan akses lokasi untuk fitur Teman Sekitar dan berbagi lokasi darurat.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>MEKAAR memerlukan akses lokasi untuk fitur Teman Sekitar dan berbagi lokasi darurat.</string>
+	<string>Mekaar memerlukan akses lokasi untuk fitur Teman Sekitar dan berbagi lokasi darurat.</string>
 </dict>
 </plist>

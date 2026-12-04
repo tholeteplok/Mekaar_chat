@@ -744,7 +744,7 @@ class PushNotificationService {
   }) async {
     if (isVaultLocked) {
       return (
-        title: 'MEKAAR',
+        title: 'Mekaar',
         body: 'Pesan baru masuk',
         isGroup: false,
         groupName: null,
@@ -807,7 +807,7 @@ class PushNotificationService {
     }
 
     return (
-      title: 'MEKAAR',
+      title: 'Mekaar',
       body: 'Pesan baru masuk',
       isGroup: false,
       groupName: null,
@@ -815,13 +815,13 @@ class PushNotificationService {
     );
   }
 
-  /// Menyelesaikan nama pemanggil panggilan secara lokal (peta nama -> `'MEKAAR'`).
+  /// Menyelesaikan nama pemanggil panggilan secara lokal (peta nama -> `'Mekaar'`).
   static Future<String> resolveLocalCallerName({
     required String? roomId,
     required String? callerId,
     required bool isVaultLocked,
   }) async {
-    if (isVaultLocked) return 'MEKAAR';
+    if (isVaultLocked) return 'Mekaar';
     try {
       final prefs = await SharedPreferences.getInstance();
       final roomRaw = prefs.getString(_prefRoomNames);
@@ -841,7 +841,7 @@ class PushNotificationService {
         }
       }
     } catch (_) {}
-    return 'MEKAAR';
+    return 'Mekaar';
   }
 
   /// Sinkronisasi daftar kontak & room rahasia (Vault) ke layer native Android.

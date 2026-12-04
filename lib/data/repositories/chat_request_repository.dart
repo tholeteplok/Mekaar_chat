@@ -122,14 +122,14 @@ class ChatRequestRepository {
               ? profile['display_name']
               : (profile['full_name'] as String?)?.isNotEmpty == true
                   ? profile['full_name']
-                  : profile['username'] ?? 'Pengguna MEKAAR';
+                  : profile['username'] ?? 'Pengguna Mekaar';
           map['sender_profile'] = {
             'username': username,
             'avatar_url': profile['avatar_url'],
           };
         } else {
           map['sender_profile'] = {
-            'username': 'Pengguna MEKAAR',
+            'username': 'Pengguna Mekaar',
             'avatar_url': null,
           };
         }

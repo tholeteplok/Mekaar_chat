@@ -98,7 +98,7 @@ Future<void> showMekaarLinkConfirmationDialog(
               Text(
                 assessment.isBlocked
                     ? 'Tautan ini mengandung skema protokol yang tidak diizinkan:'
-                    : 'Anda akan meninggalkan aplikasi MEKAAR menuju domain:',
+                    : 'Anda akan meninggalkan aplikasi Mekaar menuju domain:',
                 style: MekaarTypography.bodySM.copyWith(
                   color: textMuted,
                   fontSize: 13,

@@ -19,7 +19,7 @@ class TotpUtil {
   /// Berikan otpauth URI untuk di-scan aplikasi authenticator.
   static String otpAuthUri(String account, String secret) {
     final label = Uri.encodeComponent(account);
-    return 'otpauth://totp/MEKAAR:$label?secret=$secret&issuer=MEKAAR&period=$_period&digits=$_digits';
+    return 'otpauth://totp/Mekaar:$label?secret=$secret&issuer=Mekaar&period=$_period&digits=$_digits';
   }
 
   /// Hitung kode TOTP saat ini untuk secret tertentu.
