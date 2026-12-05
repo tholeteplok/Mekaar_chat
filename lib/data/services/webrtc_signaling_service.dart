@@ -143,7 +143,8 @@ class WebRtcSignalingService {
     try {
       debugPrint(
         '📡 [WebRTC ICE] Mulai signaling callId=$callId '
-        '(hasCustomTurn=${WebRtcConfig.hasTurnServer}, '
+        '(hasStaticTurn=${WebRtcConfig.hasTurnServer}, '
+        'hasDynamicTurn=${WebRtcConfig.hasDynamicTurn}, '
         'relayPolicy=${_configuration['iceTransportPolicy'] ?? 'all'})',
       );
       _peerConnection = await createPeerConnection(_configuration);
@@ -586,7 +587,8 @@ class WebRtcSignalingService {
     debugPrint(
       '📡 [WebRTC IceConnectionState] state=${state.name} '
       '(kandidat host=$_localHostCandidates, srflx=$_localSrflxCandidates, '
-      'relay=$_localRelayCandidates, hasCustomTurn=${WebRtcConfig.hasTurnServer})',
+      'relay=$_localRelayCandidates, hasStaticTurn=${WebRtcConfig.hasTurnServer}, '
+      'hasDynamicTurn=${WebRtcConfig.hasDynamicTurn})',
     );
     if (onCallStateChange == null) {
       return;

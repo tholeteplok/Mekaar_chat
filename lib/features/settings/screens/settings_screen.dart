@@ -28,6 +28,7 @@ import '../../auth/providers/auto_lock_provider.dart';
 import '../../guardian/providers/guardian_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../../../data/models/user_model.dart';
+import '../../../data/services/turn_credentials_service.dart';
 import '../providers/block_provider.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/privacy_provider.dart';
@@ -64,10 +65,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.initState();
     _searchController = TextEditingController();
     _searchFocusNode = FocusNode();
+    WebRtcConfig.dynamicTurnVersion.addListener(_onDynamicTurnChanged);
+    if (!WebRtcConfig.hasAnyTurnServer) {
+      unawaited(TurnCredentialsService.fetchIceServerEntry());
+    }
+  }
+
+  void _onDynamicTurnChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
   void dispose() {
+    WebRtcConfig.dynamicTurnVersion.removeListener(_onDynamicTurnChanged);
     _searchController.dispose();
     _searchFocusNode.dispose();
     super.dispose();
@@ -173,12 +185,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           icon: SolarIconsOutline.shieldNetwork,
           iconColor: MekaarColors.info,
           title: MekaarCopy.relayCallsTitle,
-          subtitle: WebRtcConfig.hasTurnServer
+          subtitle: WebRtcConfig.hasAnyTurnServer
               ? MekaarCopy.relayCallsSubtitle
               : MekaarCopy.relayCallsUnavailableSubtitle,
-          value: WebRtcConfig.hasTurnServer &&
+          value: WebRtcConfig.hasAnyTurnServer &&
               ref.watch(relayCallsOnlyProvider),
-          onChanged: WebRtcConfig.hasTurnServer
+          onChanged: WebRtcConfig.hasAnyTurnServer
               ? (value) =>
                   ref.read(relayCallsOnlyProvider.notifier).setEnabled(value)
               : null,
@@ -643,7 +655,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
       (
         title: MekaarCopy.relayCallsTitle,
-        subtitle: WebRtcConfig.hasTurnServer
+        subtitle: WebRtcConfig.hasAnyTurnServer
             ? MekaarCopy.relayCallsSubtitle
             : MekaarCopy.relayCallsUnavailableSubtitle,
         keywords: 'panggilan relay turn ip leak privasi',
@@ -651,7 +663,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         icon: SolarIconsOutline.shieldNetwork,
         iconColor: MekaarColors.info,
         onTap: () {
-          if (WebRtcConfig.hasTurnServer) {
+          if (WebRtcConfig.hasAnyTurnServer) {
             ref
                 .read(relayCallsOnlyProvider.notifier)
                 .setEnabled(!ref.read(relayCallsOnlyProvider));

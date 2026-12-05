@@ -16,6 +16,7 @@ import '../services/group_e2ee_service.dart';
 import '../services/group_key_distribution_service.dart';
 import '../services/local_message_database.dart';
 import '../services/supabase_service.dart';
+import '../services/turn_credentials_service.dart';
 import 'device_repository.dart';
 
 class AuthRepository {
@@ -569,6 +570,7 @@ class AuthRepository {
       E2eeService.instance.clearSession();
       GroupE2eeService.instance.clearSession();
       GroupKeyDistributionService.instance.clearSession();
+      TurnCredentialsService.clearCache();
       await LocalMessageDatabase.instance.clearAll();
     } catch (_) {}
 
@@ -614,6 +616,7 @@ class AuthRepository {
       E2eeService.instance.clearSession();
       GroupE2eeService.instance.clearSession();
       GroupKeyDistributionService.instance.clearSession();
+      TurnCredentialsService.clearCache();
       await LocalMessageDatabase.instance.clearAll();
     } catch (_) {}
 

@@ -8,10 +8,12 @@ import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/icons.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/constants/webrtc_config.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/services/sos_streaming_service.dart';
 import '../../../data/services/supabase_service.dart';
+import '../../../data/services/turn_credentials_service.dart';
 import '../../chat/providers/screen_protection_provider.dart';
 import '../providers/sos_provider.dart';
 
@@ -24,7 +26,7 @@ class VideoEmergencyScreen extends ConsumerStatefulWidget {
 }
 
 class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
-  late final SosStreamingService _streamingService;
+  SosStreamingService? _streamingService;
   final RTCVideoRenderer _localRenderer = RTCVideoRenderer();
   bool _isFrontCamera = true;
   bool _isScreenLocked = false;
@@ -39,15 +41,6 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
   @override
   void initState() {
     super.initState();
-    _streamingService = SosStreamingService(Supabase.instance.client);
-    _streamingService.onStreamStateChange = (state) {
-      if (mounted) setState(() => _streamState = state);
-    };
-    _streamingService.onViewerJoined = () {
-      if (mounted) {
-        MekaarSnackbar.info(context, 'Guardian telah bergabung ke siaran video Anda.');
-      }
-    };
 
     Future.microtask(() {
       ref
@@ -65,11 +58,43 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
   Future<void> _initVideo() async {
     try {
       await _localRenderer.initialize();
-      final stream = await _streamingService.initLocalMedia(
+      final dynamicTurn =
+          TurnCredentialsService.cachedEntry ??
+          await TurnCredentialsService.fetchIceServerEntry(
+            timeout: const Duration(seconds: 3),
+          );
+      if (!mounted) return;
+
+      final rtcConfiguration = WebRtcConfig.buildIceConfiguration(
+        dynamicTurn: dynamicTurn,
+      );
+      final streamingService = SosStreamingService(
+        Supabase.instance.client,
+        configuration: rtcConfiguration,
+      );
+      streamingService.onStreamStateChange = (state) {
+        if (mounted) setState(() => _streamState = state);
+      };
+      streamingService.onViewerJoined = () {
+        if (mounted) {
+          MekaarSnackbar.info(
+            context,
+            'Guardian telah bergabung ke siaran video Anda.',
+          );
+        }
+      };
+      _streamingService = streamingService;
+
+      final stream = await streamingService.initLocalMedia(
         audio: true,
         video: true,
         isFrontCamera: _isFrontCamera,
       );
+
+      if (!mounted) {
+        streamingService.cleanUp();
+        return;
+      }
 
       if (stream != null) {
         setState(() {
@@ -83,7 +108,7 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
         final userId = SupabaseService().currentUserId;
 
         if (sessionId != null && userId != null) {
-          await _streamingService.startBroadcast(
+          await streamingService.startBroadcast(
             sessionId: sessionId,
             myUserId: userId,
           );
@@ -152,8 +177,12 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
   }
 
   Future<void> _switchCamera() async {
-    await _streamingService.switchCamera();
-    setState(() => _isFrontCamera = !_isFrontCamera);
+    final service = _streamingService;
+    if (service == null) return;
+    await service.switchCamera();
+    if (mounted) {
+      setState(() => _isFrontCamera = !_isFrontCamera);
+    }
   }
 
   void _toggleScreenLock() {
@@ -173,9 +202,9 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
     final userId = SupabaseService().currentUserId;
 
     if (sessionId != null && userId != null) {
-      _streamingService.stopStream(sessionId, userId);
+      _streamingService?.stopStream(sessionId, userId);
     } else {
-      _streamingService.cleanUp();
+      _streamingService?.cleanUp();
     }
 
     _localRenderer.dispose();
@@ -189,7 +218,7 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
   @override
   void dispose() {
     _timer?.cancel();
-    _streamingService.cleanUp();
+    _streamingService?.cleanUp();
     _localRenderer.dispose();
     ref
         .read(screenProtectionControllerProvider)

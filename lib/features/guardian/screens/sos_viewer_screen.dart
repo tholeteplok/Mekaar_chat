@@ -13,6 +13,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/mekaar_map_preview.dart';
 import '../../../data/services/alarm_service.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/constants/webrtc_config.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/custom_card.dart';
@@ -24,6 +25,7 @@ import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/sos_streaming_service.dart';
 import '../../../data/services/supabase_service.dart';
+import '../../../data/services/turn_credentials_service.dart';
 import '../../sos/providers/device_lost_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../../../data/services/aegis_safety_signature_service.dart';
@@ -85,7 +87,19 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
   Future<void> _initWebRtc() async {
     try {
       await _remoteRenderer.initialize();
-      final service = SosStreamingService(Supabase.instance.client);
+      final dynamicTurn =
+          TurnCredentialsService.cachedEntry ??
+          await TurnCredentialsService.fetchIceServerEntry(
+            timeout: const Duration(seconds: 3),
+          );
+      if (!mounted) return;
+      final rtcConfiguration = WebRtcConfig.buildIceConfiguration(
+        dynamicTurn: dynamicTurn,
+      );
+      final service = SosStreamingService(
+        Supabase.instance.client,
+        configuration: rtcConfiguration,
+      );
       _streamingService = service;
 
       service.onStreamStateChange = (state) {

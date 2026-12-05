@@ -6,6 +6,7 @@ import '../../../data/repositories/private_contact_repository.dart';
 import '../../../data/services/local_message_database.dart';
 import '../../../data/services/notification_service.dart';
 import '../../../data/services/push_notification_service.dart';
+import '../../../data/services/turn_credentials_service.dart';
 import '../../chat/providers/chat_draft_provider.dart';
 import '../../chat/providers/chat_provider.dart';
 import '../../chat/providers/private_vault_provider.dart';
@@ -31,6 +32,9 @@ class MasterSessionBootstrap {
 
     final sessionMode = isDuress ? 'duress' : (isDecoy ? 'decoy' : 'master');
     unawaited(PushNotificationService.syncSessionUnlockMode(sessionMode));
+    if (!isDuress) {
+      unawaited(TurnCredentialsService.fetchIceServerEntry());
+    }
     if (isDuress) {
       unawaited(NotificationService.cancelAllNotifications());
     } else if (isDecoy) {

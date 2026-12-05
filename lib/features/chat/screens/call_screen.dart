@@ -12,6 +12,7 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/repositories/call_repository.dart';
 import '../../../data/services/notification_service.dart';
 import '../../../core/constants/webrtc_config.dart';
+import '../../../data/services/turn_credentials_service.dart';
 import '../../../data/services/webrtc_signaling_service.dart';
 import '../../../data/services/wakelock_service.dart';
 import '../../settings/providers/privacy_provider.dart';
@@ -411,12 +412,25 @@ class _CallScreenState extends ConsumerState<CallScreen>
         throw StateError('Pengguna tidak tersedia');
       }
 
+      final dynamicTurn =
+          TurnCredentialsService.cachedEntry ??
+          await TurnCredentialsService.fetchIceServerEntry(
+            timeout: Duration(seconds: widget.isCaller ? 6 : 3),
+          );
+      if (_isDisposed || _isEnding) {
+        _cleanUp();
+        return;
+      }
+
       // Anti-IP Leak: jika saklar relay aktif dan TURN privat tersedia,
       // paksa seluruh trafik via TURN Relay (iceTransportPolicy: relay).
       final isRelayOnly = WebRtcConfig.resolveEffectiveRelayOnly(
         userRequestedRelay: ref.read(relayCallsProvider),
       );
-      final rtcConfiguration = WebRtcConfig.buildIceConfiguration(relayOnly: isRelayOnly);
+      final rtcConfiguration = WebRtcConfig.buildIceConfiguration(
+        relayOnly: isRelayOnly,
+        dynamicTurn: dynamicTurn,
+      );
       final signaling = WebRtcSignalingService(
         Supabase.instance.client,
         configuration: rtcConfiguration,
