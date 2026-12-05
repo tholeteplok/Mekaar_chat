@@ -190,7 +190,16 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
               itemCount: _navItems.length,
               onPageChanged: (index) {
                 FocusManager.instance.primaryFocus?.unfocus();
+                final switchingToChat = index == 0 && _currentIndex != 0;
                 setState(() => _currentIndex = index);
+                if (switchingToChat) {
+                  unawaited(
+                    ChatRoomsNotifier.refreshRoomsIfStale(
+                      ref.read(chatRoomsProvider.notifier),
+                      const Duration(seconds: 30),
+                    ),
+                  );
+                }
               },
               itemBuilder: (context, index) => _buildScreenTab(index),
             ),
@@ -201,6 +210,14 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                 FocusManager.instance.primaryFocus?.unfocus();
                 if (_currentIndex != index) {
                   setState(() => _currentIndex = index);
+                  if (index == 0) {
+                    unawaited(
+                      ChatRoomsNotifier.refreshRoomsIfStale(
+                        ref.read(chatRoomsProvider.notifier),
+                        const Duration(seconds: 30),
+                      ),
+                    );
+                  }
                   if (animationsDisabled) {
                     _pageController.jumpToPage(index);
                   } else {

@@ -88,6 +88,11 @@ final pendingHiddenMessagesProvider = StateProvider.family<Set<String>, String>(
 // ─────────────────────────────────────────
 // Chat Rooms List
 // ─────────────────────────────────────────
+final Expando<bool> _realChatRoomsNotifierExpando = Expando<bool>();
+final Expando<bool> _roomsInFlightRefreshExpando = Expando<bool>();
+final Expando<bool> _roomsLastRefreshSucceededExpando = Expando<bool>();
+final Expando<DateTime> _roomsLastRefreshAtExpando = Expando<DateTime>();
+
 class ChatRoomsNotifier
     extends StateNotifier<AsyncValue<List<Map<String, dynamic>>>> {
   final ChatRepository _chatRepository;
@@ -95,6 +100,7 @@ class ChatRoomsNotifier
   Future<void>? _inFlightRefresh;
 
   ChatRoomsNotifier(this._chatRepository, [this._ref]) : super(const AsyncValue.loading()) {
+    _realChatRoomsNotifierExpando[this] = true;
     _initLocalFirst();
   }
 
@@ -141,13 +147,21 @@ class ChatRoomsNotifier
 
     Future<void> run() async {
       try {
-        if (!mounted) return;
+        if (!mounted) {
+          _roomsLastRefreshSucceededExpando[this] = false;
+          return;
+        }
         if (forceLoading || !state.hasValue) {
           state = const AsyncValue.loading();
         }
         final rooms = await _chatRepository.getRooms();
-        if (!mounted) return;
+        if (!mounted) {
+          _roomsLastRefreshSucceededExpando[this] = false;
+          return;
+        }
         state = AsyncValue.data(rooms);
+        _roomsLastRefreshSucceededExpando[this] = true;
+        _roomsLastRefreshAtExpando[this] = DateTime.now();
 
         // Migrasi transparan legacy: petakan hiddenRoomIds ke hiddenContactUserIds jika ada
         final roomToUserIdMap = <String, String>{};
@@ -166,6 +180,7 @@ class ChatRoomsNotifier
           );
         }
       } catch (e, stack) {
+        _roomsLastRefreshSucceededExpando[this] = false;
         if (mounted && !state.hasValue) {
           state = AsyncValue.error(e, stack);
         }
@@ -174,11 +189,40 @@ class ChatRoomsNotifier
 
     final future = run();
     _inFlightRefresh = future;
+    _roomsInFlightRefreshExpando[this] = true;
     return future.whenComplete(() {
       if (identical(_inFlightRefresh, future)) {
         _inFlightRefresh = null;
+        _roomsInFlightRefreshExpando[this] = false;
       }
     });
+  }
+
+  /// Menjalankan [refreshRooms] dan mengembalikan `true` bila fetch backend berhasil.
+  static Future<bool> refreshRoomsWithResult(
+    ChatRoomsNotifier notifier, {
+    bool forceLoading = false,
+  }) async {
+    await notifier.refreshRooms(forceLoading: forceLoading);
+    return _roomsLastRefreshSucceededExpando[notifier] ?? true;
+  }
+
+  /// Memicu refresh hanya jika tidak ada refresh berjalan dan data terakhir
+  /// sudah lebih lama dari [maxAge] (digunakan saat kembali ke tab obrolan).
+  static Future<bool> refreshRoomsIfStale(
+    ChatRoomsNotifier notifier,
+    Duration maxAge, {
+    DateTime? now,
+  }) {
+    if (_roomsInFlightRefreshExpando[notifier] == true) {
+      return Future<bool>.value(false);
+    }
+    final currentTime = now ?? DateTime.now();
+    final last = _roomsLastRefreshAtExpando[notifier];
+    if (last != null && currentTime.difference(last) < maxAge) {
+      return Future<bool>.value(false);
+    }
+    return refreshRoomsWithResult(notifier, forceLoading: false);
   }
 
   Future<String> getOrCreateRoom(
@@ -238,6 +282,60 @@ class ChatRoomsNotifier
     required bool isCurrentlyInRoom,
     bool isSending = false,
   }) {
+    _updateLastMessageInternal(
+      roomId: roomId,
+      previewText: previewText,
+      timestamp: timestamp,
+      isFromOtherUser: isFromOtherUser,
+      isCurrentlyInRoom: isCurrentlyInRoom,
+      isSending: isSending,
+      incrementUnread: true,
+    );
+  }
+
+  /// Wrapper statis untuk memperbarui preview pesan terakhir dengan kontrol [incrementUnread]
+  /// tanpa mengubah kontrak antarmuka publik [ChatRoomsNotifier].
+  static void updateLastMessage(
+    ChatRoomsNotifier notifier, {
+    required String roomId,
+    required String previewText,
+    required DateTime timestamp,
+    required bool isFromOtherUser,
+    required bool isCurrentlyInRoom,
+    bool isSending = false,
+    bool incrementUnread = true,
+  }) {
+    if (incrementUnread || _realChatRoomsNotifierExpando[notifier] != true) {
+      notifier.updateLastMessageLocally(
+        roomId: roomId,
+        previewText: previewText,
+        timestamp: timestamp,
+        isFromOtherUser: isFromOtherUser,
+        isCurrentlyInRoom: isCurrentlyInRoom,
+        isSending: isSending,
+      );
+      return;
+    }
+    notifier._updateLastMessageInternal(
+      roomId: roomId,
+      previewText: previewText,
+      timestamp: timestamp,
+      isFromOtherUser: isFromOtherUser,
+      isCurrentlyInRoom: isCurrentlyInRoom,
+      isSending: isSending,
+      incrementUnread: false,
+    );
+  }
+
+  void _updateLastMessageInternal({
+    required String roomId,
+    required String previewText,
+    required DateTime timestamp,
+    required bool isFromOtherUser,
+    required bool isCurrentlyInRoom,
+    bool isSending = false,
+    bool incrementUnread = true,
+  }) {
     final currentList = state.valueOrNull;
     if (currentList == null) {
       unawaited(refreshRooms(forceLoading: false));
@@ -252,8 +350,21 @@ class ChatRoomsNotifier
     }
 
     final existingRoom = currentList[index];
+    if (!incrementUnread) {
+      final rawExistingTs = existingRoom['timestamp'];
+      DateTime? existingTs;
+      if (rawExistingTs is DateTime) {
+        existingTs = rawExistingTs;
+      } else if (rawExistingTs is String) {
+        existingTs = DateTime.tryParse(rawExistingTs);
+      }
+      if (existingTs != null && existingTs.toUtc().isAfter(timestamp.toUtc())) {
+        return;
+      }
+    }
+
     final currentUnread = (existingRoom['unreadCount'] as num?)?.toInt() ?? 0;
-    final newUnread = (isFromOtherUser && !isCurrentlyInRoom)
+    final newUnread = (incrementUnread && isFromOtherUser && !isCurrentlyInRoom)
         ? currentUnread + 1
         : currentUnread;
 

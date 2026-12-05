@@ -200,14 +200,18 @@ class MessageNotificationListener {
       isFromOtherUser: isFromOtherUser,
     );
 
-    // Perbarui preview teks jika berhasil didekripsi atau pesan non-encrypted
+    // Perbarui preview teks jika berhasil didekripsi atau pesan non-encrypted.
+    // Hanya naikkan unread bila panggilan awal 0ms dilewati (paket sistem terenkripsi non-kontrol).
+    final isPotentialControl = msgType == 'system' && isEncrypted;
     if (!isDecryptionFailed) {
-      _ref.read(chatRoomsProvider.notifier).updateLastMessageLocally(
+      ChatRoomsNotifier.updateLastMessage(
+        _ref.read(chatRoomsProvider.notifier),
         roomId: roomId,
         previewText: previewText,
         timestamp: createdAt,
         isFromOtherUser: isFromOtherUser,
         isCurrentlyInRoom: isCurrentlyInRoom,
+        incrementUnread: isPotentialControl,
       );
     }
 

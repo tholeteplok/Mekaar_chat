@@ -33,6 +33,7 @@ class MekaarApp extends ConsumerStatefulWidget {
 class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserver {
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
   Timer? _resumeSyncTimer;
+  Timer? _resumeRetryTimer;
   bool _wasOffline = false;
   bool _isAppSwitcherHidden = false;
 
@@ -93,12 +94,9 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
       unawaited(ref.read(chatRepositoryProvider).reconnectActiveRoomStreams());
     } catch (_) {}
     try {
-      final roomsState = ref.read(chatRoomsProvider);
-      if (roomsState.hasError || (roomsState.valueOrNull?.isEmpty ?? true)) {
-        unawaited(
-          ref.read(chatRoomsProvider.notifier).refreshRooms(forceLoading: false),
-        );
-      }
+      unawaited(
+        ref.read(chatRoomsProvider.notifier).refreshRooms(forceLoading: false),
+      );
     } catch (_) {}
   }
 
@@ -108,6 +106,8 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
     _connectivitySub = null;
     _resumeSyncTimer?.cancel();
     _resumeSyncTimer = null;
+    _resumeRetryTimer?.cancel();
+    _resumeRetryTimer = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -124,6 +124,7 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
 
     if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
       _resumeSyncTimer?.cancel();
+      _resumeRetryTimer?.cancel();
       try {
         ref.read(appRealtimeListenerProvider).pauseBackgroundTimers();
       } catch (_) {}
@@ -154,6 +155,7 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
       // Beri jeda stabilisasi 350ms agar rute TCP/DNS OS pulih pasca-background
       // sebelum menyambungkan ulang listener global, stream room aktif, & daftar obrolan.
       _resumeSyncTimer?.cancel();
+      _resumeRetryTimer?.cancel();
       _resumeSyncTimer = Timer(const Duration(milliseconds: 350), () {
         if (!mounted || LocalMessageDatabase.instance.isDecoy) return;
         try {
@@ -166,11 +168,27 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
             ref.read(chatRepositoryProvider).reconnectActiveRoomStreams(),
           );
         } catch (_) {}
-        try {
-          unawaited(
-            ref.read(chatRoomsProvider.notifier).refreshRooms(forceLoading: false),
-          );
-        } catch (_) {}
+        unawaited(() async {
+          try {
+            final ok = await ChatRoomsNotifier.refreshRoomsWithResult(
+              ref.read(chatRoomsProvider.notifier),
+              forceLoading: false,
+            );
+            if (!ok && mounted && !LocalMessageDatabase.instance.isDecoy) {
+              _resumeRetryTimer?.cancel();
+              _resumeRetryTimer = Timer(const Duration(seconds: 5), () {
+                if (!mounted || LocalMessageDatabase.instance.isDecoy) return;
+                try {
+                  unawaited(
+                    ref
+                        .read(chatRoomsProvider.notifier)
+                        .refreshRooms(forceLoading: false),
+                  );
+                } catch (_) {}
+              });
+            }
+          } catch (_) {}
+        }());
       });
     }
   }

@@ -34,6 +34,9 @@ class MasterSessionBootstrap {
     unawaited(PushNotificationService.syncSessionUnlockMode(sessionMode));
     if (!isDuress) {
       unawaited(TurnCredentialsService.fetchIceServerEntry());
+      try {
+        unawaited(ref.read(chatRepositoryProvider).reconnectActiveRoomStreams());
+      } catch (_) {}
     }
     if (isDuress) {
       unawaited(NotificationService.cancelAllNotifications());

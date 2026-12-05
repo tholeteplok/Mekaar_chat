@@ -93,6 +93,20 @@ class ChatScreen extends ConsumerStatefulWidget {
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
 }
 
+/// Menentukan apakah auto-read listener pada [ChatScreen] boleh menandai pesan
+/// sebagai dibaca. Hanya mengembalikan `true` saat layar mounted, aplikasi
+/// berada di foreground (`AppLifecycleState.resumed`), dan route room sedang
+/// menjadi route paling atas (tidak tertutup `PinScreen` atau layar lain).
+bool shouldAutoMarkRoomRead({
+  required bool mounted,
+  required AppLifecycleState? lifecycleState,
+  required bool isCurrentRoute,
+}) {
+  return mounted &&
+      lifecycleState == AppLifecycleState.resumed &&
+      isCurrentRoute;
+}
+
 class _ChatScreenState extends ConsumerState<ChatScreen>
     with WidgetsBindingObserver {
   late ProviderContainer _container;
@@ -111,6 +125,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   int _activeHitIndex = 0;
   bool _isEmojiPickerOpen = false;
   bool _wasKeyboardOpenOnPause = false;
+  bool _hasPendingAutoRead = false;
   Message? _replyMessage;
   Message? _editingMessage;
   final Set<String> _selectedMessageIds = <String>{};
@@ -949,6 +964,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       // Evaluasi ulang jadwal pembersihan & sinkronisasi pengaturan saat kembali ke room
       // (purgeExpiredMessages & reconnectActiveRoomStreams sudah dijalankan terpusat di MekaarApp).
       unawaited(_controller.loadRoomSettings());
+      if (_hasPendingAutoRead) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || !_hasPendingAutoRead) return;
+          final canAutoRead = shouldAutoMarkRoomRead(
+            mounted: mounted,
+            lifecycleState: WidgetsBinding.instance.lifecycleState,
+            isCurrentRoute: ModalRoute.of(context)?.isCurrent == true,
+          );
+          if (canAutoRead) {
+            _hasPendingAutoRead = false;
+            ref.read(chatActionsProvider).markRoomRead(widget.chatId);
+          }
+        });
+      }
       if (_wasKeyboardOpenOnPause && mounted) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
@@ -1732,7 +1761,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             prevList == null || nextList.length > prevList.length;
         final lastIsFromOther = nextList.last.senderId != currentUserId;
         if (hasNewMessages && lastIsFromOther && mounted) {
-          actions.markRoomRead(widget.chatId);
+          final canAutoRead = shouldAutoMarkRoomRead(
+            mounted: mounted,
+            lifecycleState: WidgetsBinding.instance.lifecycleState,
+            isCurrentRoute: ModalRoute.of(context)?.isCurrent == true,
+          );
+          if (canAutoRead) {
+            _hasPendingAutoRead = false;
+            actions.markRoomRead(widget.chatId);
+          } else {
+            _hasPendingAutoRead = true;
+          }
         }
 
         // Lompat ke pesan unread tertua saat layar pertama kali dibuka (UX-08)
