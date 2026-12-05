@@ -151,9 +151,6 @@ class ChatScreenController extends ChangeNotifier {
     if (_purgeTimer?.isActive ?? false) return;
     _purgeTimer = Timer.periodic(const Duration(seconds: 10), (_) {
       if (_isDisposed || _isPaused || !isMounted()) return;
-      // Jangan ganggu fokus input dan cegah penutupan keyboard virtual oleh IME Android:
-      // Jika composer sedang memiliki fokus atau keyboard sedang terbuka, tunda pembersihan berkala.
-      if (composerFocusNode.hasFocus || isKeyboardVisible()) return;
 
       try {
         ref.read(chatRepositoryProvider).purgeExpiredMessages(

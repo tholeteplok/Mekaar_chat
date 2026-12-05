@@ -2531,20 +2531,42 @@ class ChatRepository {
     );
   }
 
+  /// Menjalankan RPC durasi pesan menghilang dengan 1x retry transien dan fail-loud
+  /// (tidak pernah fallback diam-diam ke satuan jam).
+  static Future<void> runDisappearingDurationWithRetry(
+    Future<void> Function() call, {
+    Duration retryDelay = const Duration(milliseconds: 300),
+  }) async {
+    try {
+      await call();
+      return;
+    } catch (firstError) {
+      debugPrint(
+        '⚠️ [DisappearingDuration] Percobaan 1 gagal ($firstError), mencoba ulang...',
+      );
+      await Future<void>.delayed(retryDelay);
+      try {
+        await call();
+      } catch (secondError) {
+        debugPrint(
+          '❌ [DisappearingDuration] Gagal menyimpan durasi setelah retry: $secondError',
+        );
+        rethrow;
+      }
+    }
+  }
+
   /// Set pesan menghilang level ruangan (tersinkronisasi untuk semua peserta).
   /// Update durasi pesan menghilang level ruangan (dalam menit).
-  /// Memanggil RPC `set_room_disappearing_duration` dengan fallback ke `set_room_disappearing_hours`.
+  /// Memanggil RPC `set_room_disappearing_duration` dengan 1x retry transien dan fail-loud
+  /// agar durasi custom tidak pernah tersimpan diam-diam sebagai jam.
   Future<void> updateRoomDisappearingDuration(String roomId, int minutes) async {
-    try {
-      await _supabaseService.client.rpc(
+    await runDisappearingDurationWithRetry(
+      () => _supabaseService.client.rpc(
         'set_room_disappearing_duration',
         params: {'p_room_id': roomId, 'p_minutes': minutes},
-      );
-    } catch (_) {
-      // Fallback ke RPC jam lama bila migrasi 116 belum diaplikasikan di server
-      final hours = (minutes / 60).ceil();
-      await updateRoomDisappearingHours(roomId, hours);
-    }
+      ),
+    );
   }
 
   /// Ambil seluruh setelan privasi level ruangan dalam 1 query `chat_rooms`
