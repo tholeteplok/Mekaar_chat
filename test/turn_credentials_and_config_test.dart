@@ -251,5 +251,75 @@ void main() {
       expect(r2?['username'], equals('dedup_user'));
       expect(fetchCount, equals(1));
     });
+
+    test('buildStaticTurnUrls menambahkan opsi TCP tanpa duplikasi query', () {
+      expect(WebRtcConfig.buildStaticTurnUrls(''), isEmpty);
+      expect(
+        WebRtcConfig.buildStaticTurnUrls('turn:sg.relay.metered.ca:443'),
+        equals([
+          'turn:sg.relay.metered.ca:443',
+          'turn:sg.relay.metered.ca:443?transport=tcp',
+        ]),
+      );
+      expect(
+        WebRtcConfig.buildStaticTurnUrls(
+          'turn:sg.relay.metered.ca:443?transport=tcp',
+        ),
+        equals(['turn:sg.relay.metered.ca:443?transport=tcp']),
+      );
+      expect(
+        WebRtcConfig.buildStaticTurnUrls(
+          'turn:sg.relay.metered.ca:443?foo=bar',
+        ),
+        equals([
+          'turn:sg.relay.metered.ca:443?foo=bar',
+          'turn:sg.relay.metered.ca:443?foo=bar&transport=tcp',
+        ]),
+      );
+    });
+
+    test('describeTurnSource mengidentifikasi cloudflare, static, openrelay, dan none secara akurat', () {
+      expect(
+        WebRtcConfig.describeTurnSource({
+          'iceServers': [
+            {
+              'urls': ['stun:stun.cloudflare.com:3478'],
+            },
+          ],
+        }),
+        equals('none'),
+      );
+      expect(
+        WebRtcConfig.describeTurnSource(WebRtcConfig.buildIceConfiguration()),
+        equals('openrelay'),
+      );
+      expect(
+        WebRtcConfig.describeTurnSource(
+          WebRtcConfig.buildIceConfiguration(
+            dynamicTurn: {
+              'urls': ['turn:turn.cloudflare.com:3478?transport=udp'],
+              'username': 'cf_u',
+              'credential': 'cf_c',
+            },
+          ),
+        ),
+        equals('cloudflare'),
+      );
+      expect(
+        WebRtcConfig.describeTurnSource({
+          'iceServers': [
+            {
+              'urls': [
+                'turn:sg.relay.metered.ca:443',
+                'turn:sg.relay.metered.ca:443?transport=tcp',
+              ],
+              'username': 'm_u',
+              'credential': 'm_c',
+            },
+          ],
+        }),
+        equals('static'),
+      );
+    });
   });
 }

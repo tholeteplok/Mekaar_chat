@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mekaar_chat/core/constants/webrtc_config.dart';
 import 'package:mekaar_chat/data/repositories/call_repository.dart';
+import 'package:mekaar_chat/features/chat/screens/call_screen.dart';
 
 void main() {
   group('Temuan #14 & #15 — WebRTC TURN Fallback, Guard Relay & Call Collision', () {
@@ -89,6 +90,74 @@ void main() {
           'ended_at': null,
         }, now: now),
         isTrue,
+      );
+    });
+
+    test('Temuan #19: resolveCallMediaReadyOnStateChange mempertahankan kontrol saat disconnected dan memulihkan saat connected', () {
+      // Skenario init ok -> connected -> disconnected -> connected
+      var ready = true;
+      ready = resolveCallMediaReadyOnStateChange(
+        state: 'connected',
+        currentMediaReady: ready,
+        hasLocalStream: true,
+        isEnding: false,
+      );
+      expect(ready, isTrue);
+
+      ready = resolveCallMediaReadyOnStateChange(
+        state: 'disconnected',
+        currentMediaReady: ready,
+        hasLocalStream: true,
+        isEnding: false,
+      );
+      expect(ready, isTrue);
+
+      ready = resolveCallMediaReadyOnStateChange(
+        state: 'connected',
+        currentMediaReady: ready,
+        hasLocalStream: true,
+        isEnding: false,
+      );
+      expect(ready, isTrue);
+
+      // Pemulihan defensif jika flag sempat false tapi localStream tersedia saat connected
+      expect(
+        resolveCallMediaReadyOnStateChange(
+          state: 'connected',
+          currentMediaReady: false,
+          hasLocalStream: true,
+          isEnding: false,
+        ),
+        isTrue,
+      );
+
+      // State terminal atau isEnding harus menonaktifkan kontrol
+      expect(
+        resolveCallMediaReadyOnStateChange(
+          state: 'failed',
+          currentMediaReady: true,
+          hasLocalStream: true,
+          isEnding: false,
+        ),
+        isFalse,
+      );
+      expect(
+        resolveCallMediaReadyOnStateChange(
+          state: 'closed',
+          currentMediaReady: true,
+          hasLocalStream: true,
+          isEnding: false,
+        ),
+        isFalse,
+      );
+      expect(
+        resolveCallMediaReadyOnStateChange(
+          state: 'connected',
+          currentMediaReady: true,
+          hasLocalStream: true,
+          isEnding: true,
+        ),
+        isFalse,
       );
     });
   });

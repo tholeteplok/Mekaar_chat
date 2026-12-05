@@ -81,6 +81,58 @@ class WebRtcConfig {
   static bool resolveEffectiveRelayOnly({required bool userRequestedRelay}) =>
       userRequestedRelay && hasAnyTurnServer;
 
+  /// Memperluas URL TURN statis menjadi varian UDP + TCP bila belum menyertakan
+  /// parameter `transport=`, agar panggilan relay tetap dapat tersambung ketika
+  /// UDP port 443 diblokir/difilter operator seluler (Temuan #18).
+  static List<String> buildStaticTurnUrls(String rawTurnUrl) {
+    final trimmed = rawTurnUrl.trim();
+    if (trimmed.isEmpty) {
+      return const <String>[];
+    }
+    if (trimmed.toLowerCase().contains('transport=')) {
+      return <String>[trimmed];
+    }
+    final sep = trimmed.contains('?') ? '&' : '?';
+    return <String>[trimmed, '$trimmed${sep}transport=tcp'];
+  }
+
+  /// Mengidentifikasi sumber server TURN aktif pada konfigurasi ICE final:
+  /// `'cloudflare'`, `'static'`, `'openrelay'`, atau `'none'`.
+  static String describeTurnSource(Map<String, dynamic> configuration) {
+    final rawServers = configuration['iceServers'];
+    if (rawServers is! List) {
+      return 'none';
+    }
+    final turnUrls = <String>[];
+    for (final entry in rawServers) {
+      if (entry is! Map) continue;
+      final rawUrls = entry['urls'];
+      if (rawUrls is String) {
+        final lower = rawUrls.trim().toLowerCase();
+        if (lower.startsWith('turn:') || lower.startsWith('turns:')) {
+          turnUrls.add(lower);
+        }
+      } else if (rawUrls is List) {
+        for (final item in rawUrls) {
+          final lower = item?.toString().trim().toLowerCase() ?? '';
+          if (lower.startsWith('turn:') || lower.startsWith('turns:')) {
+            turnUrls.add(lower);
+          }
+        }
+      }
+    }
+    if (turnUrls.isEmpty) {
+      return 'none';
+    }
+    if (turnUrls.any((u) => u.contains('turn.cloudflare.com'))) {
+      return 'cloudflare';
+    }
+    if (turnUrls.any((u) => u.contains('openrelay.metered.ca'))) {
+      return 'openrelay';
+    }
+    return 'static';
+  }
+
   /// Membangun konfigurasi ICE servers terpusat.
   /// Prioritas: Cloudflare dynamic TURN > TURN statis (`--dart-define`) > fallback openrelay.
   /// Jika [relayOnly] bernilai true, hanya jalur TURN relay yang diizinkan
@@ -111,9 +163,9 @@ class WebRtcConfig {
       // Prioritas 1: TURN Cloudflare dinamis hasil cetak Edge Function.
       iceServers.add(effectiveDynamicTurn);
     } else if (_turnUrl.isNotEmpty) {
-      // Prioritas 2: TURN statis dari --dart-define (mis. Metered).
+      // Prioritas 2: TURN statis dari --dart-define (UDP default + fallback TCP).
       iceServers.add({
-        'urls': _turnUrl,
+        'urls': buildStaticTurnUrls(_turnUrl),
         'username': _turnUsername,
         'credential': _turnCredential,
       });

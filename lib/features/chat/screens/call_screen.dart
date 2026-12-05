@@ -23,6 +23,27 @@ import '../../auth/providers/auth_provider.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/constants/icons.dart';
 
+/// Menentukan status kesiapan kontrol media (`_mediaReady`) saat state ICE/PeerConnection berubah.
+/// - `failed` / `closed` (terminal) menonaktifkan kontrol.
+/// - `disconnected` (transien jaringan) mempertahankan kontrol karena track lokal tetap aktif.
+/// - `connected` memulihkan kontrol bila stream lokal masih ada dan panggilan belum diakhiri.
+bool resolveCallMediaReadyOnStateChange({
+  required String state,
+  required bool currentMediaReady,
+  required bool hasLocalStream,
+  required bool isEnding,
+}) {
+  if (isEnding) return false;
+  final normalized = state.toLowerCase();
+  if (normalized == 'failed' || normalized == 'closed') {
+    return false;
+  }
+  if (normalized == 'connected') {
+    return hasLocalStream ? true : currentMediaReady;
+  }
+  return currentMediaReady;
+}
+
 /// Pengelola penempelan stream remote untuk [CallScreen] (Temuan #16).
 /// Menyimpan stream tertunda saat renderer belum siap dan menempelkan ulang
 /// saat panggilan mencapai status `connected`.
@@ -648,19 +669,23 @@ class _CallScreenState extends ConsumerState<CallScreen>
       if (!mounted || _isDisposed || _isEnding) {
         return;
       }
+      final normalizedState = state.toLowerCase();
       final isDisconnected = const {
         'disconnected',
         'failed',
         'closed',
-      }.contains(state.toLowerCase());
+      }.contains(normalizedState);
+      final nextMediaReady = resolveCallMediaReadyOnStateChange(
+        state: normalizedState,
+        currentMediaReady: _mediaReady,
+        hasLocalStream: _signaling?.localStream != null,
+        isEnding: _isEnding,
+      );
       setState(() {
         _callStatus = _localizedCallState(state);
         _statusIsError = isDisconnected;
-        if (isDisconnected) {
-          _mediaReady = false;
-        }
+        _mediaReady = nextMediaReady;
       });
-      final normalizedState = state.toLowerCase();
       if (normalizedState == 'ringing') {
         _callingHandshakeTimer?.cancel();
       } else if (normalizedState == 'connected') {
@@ -718,6 +743,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
           message.contains('subscribe') ||
           message.contains('ice') ||
           message.contains('gagal');
+      if (!isFatal) {
+        debugPrint('[CallScreen] Non-fatal signaling error: $error');
+        return;
+      }
       if (mounted && !_isDisposed) {
         setState(() {
           _mediaReady = false;
@@ -725,9 +754,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
           _callStatus = 'Panggilan gagal';
         });
       }
-      if (isFatal) {
-        _finishCall('Panggilan gagal');
-      }
+      _finishCall('Panggilan gagal');
     };
   }
 

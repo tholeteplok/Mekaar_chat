@@ -143,7 +143,8 @@ class WebRtcSignalingService {
     try {
       debugPrint(
         '📡 [WebRTC ICE] Mulai signaling callId=$callId '
-        '(hasStaticTurn=${WebRtcConfig.hasTurnServer}, '
+        '(turnSource=${WebRtcConfig.describeTurnSource(_configuration)}, '
+        'hasStaticTurn=${WebRtcConfig.hasTurnServer}, '
         'hasDynamicTurn=${WebRtcConfig.hasDynamicTurn}, '
         'relayPolicy=${_configuration['iceTransportPolicy'] ?? 'all'})',
       );
@@ -586,7 +587,8 @@ class WebRtcSignalingService {
   void _handleIceConnectionState(RTCIceConnectionState state) {
     debugPrint(
       '📡 [WebRTC IceConnectionState] state=${state.name} '
-      '(kandidat host=$_localHostCandidates, srflx=$_localSrflxCandidates, '
+      '(turnSource=${WebRtcConfig.describeTurnSource(_configuration)}, '
+      'kandidat host=$_localHostCandidates, srflx=$_localSrflxCandidates, '
       'relay=$_localRelayCandidates, hasStaticTurn=${WebRtcConfig.hasTurnServer}, '
       'hasDynamicTurn=${WebRtcConfig.hasDynamicTurn})',
     );
