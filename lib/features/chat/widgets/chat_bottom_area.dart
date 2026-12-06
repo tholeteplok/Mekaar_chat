@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
@@ -43,6 +44,7 @@ class ChatBottomArea extends ConsumerWidget {
   final List<GroupMentionCandidate> mentionCandidates;
   final ValueChanged<bool>? onEmojiPanelVisibilityChanged;
   final VoidCallback onRestoreE2ee;
+  final ValueChanged<double>? onHeightChanged;
 
   const ChatBottomArea({
     super.key,
@@ -65,6 +67,7 @@ class ChatBottomArea extends ConsumerWidget {
     this.onShareLiveLocation,
     this.onEmojiPanelVisibilityChanged,
     required this.onRestoreE2ee,
+    this.onHeightChanged,
   });
 
   @override
@@ -79,8 +82,9 @@ class ChatBottomArea extends ConsumerWidget {
     final isComposerEnabled = isGroup || (e2eeStatus == E2eeRoomStatus.ready);
     final isOtherTyping = ref.watch(typingStateProvider(chatId));
 
+    final Widget content;
     if (isGroup && isAnnouncementOnly && !canSendInAnnouncement) {
-      return Container(
+      content = Container(
         margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
@@ -120,33 +124,85 @@ class ChatBottomArea extends ConsumerWidget {
           ],
         ),
       );
+    } else {
+      content = ChatComposer(
+        key: composerKey,
+        chatId: chatId,
+        isOtherTyping: isOtherTyping,
+        e2eeStatus: isGroup ? null : e2eeStatus,
+        onRetryE2ee: () => ref
+            .read(e2eeRoomStatusProvider(chatId).notifier)
+            .retry(isGroup: isGroup),
+        onRestoreE2ee: onRestoreE2ee,
+        controller: textController,
+        focusNode: composerFocusNode,
+        replyMessage: replyMessage,
+        replySenderName: replySenderName,
+        editingMessage: editingMessage,
+        mentionCandidates: mentionCandidates,
+        enabled: true,
+        canSend: isComposerEnabled,
+        roomThemeSpec: roomThemeSpec,
+        onEmojiPanelVisibilityChanged: onEmojiPanelVisibilityChanged,
+        onSend: onSend,
+        onCancelReply: onCancelReply,
+        onCancelEdit: onCancelEdit,
+        onSendMedia: onSendMedia,
+        onSendLocation: onSendLocation,
+        onShareLiveLocation: onShareLiveLocation,
+      );
     }
 
-    return ChatComposer(
-      key: composerKey,
-      chatId: chatId,
-      isOtherTyping: isOtherTyping,
-      e2eeStatus: isGroup ? null : e2eeStatus,
-      onRetryE2ee: () => ref
-          .read(e2eeRoomStatusProvider(chatId).notifier)
-          .retry(isGroup: isGroup),
-      onRestoreE2ee: onRestoreE2ee,
-      controller: textController,
-      focusNode: composerFocusNode,
-      replyMessage: replyMessage,
-      replySenderName: replySenderName,
-      editingMessage: editingMessage,
-      mentionCandidates: mentionCandidates,
-      enabled: true,
-      canSend: isComposerEnabled,
-      roomThemeSpec: roomThemeSpec,
-      onEmojiPanelVisibilityChanged: onEmojiPanelVisibilityChanged,
-      onSend: onSend,
-      onCancelReply: onCancelReply,
-      onCancelEdit: onCancelEdit,
-      onSendMedia: onSendMedia,
-      onSendLocation: onSendLocation,
-      onShareLiveLocation: onShareLiveLocation,
+    if (onHeightChanged == null) {
+      return content;
+    }
+
+    return _MeasuredHeightBox(
+      onHeightChanged: onHeightChanged!,
+      child: content,
     );
+  }
+}
+
+/// Mengukur tinggi aktual [ChatBottomArea] setiap kali layout berubah (B5).
+class _MeasuredHeightBox extends SingleChildRenderObjectWidget {
+  final ValueChanged<double> onHeightChanged;
+
+  const _MeasuredHeightBox({
+    required this.onHeightChanged,
+    required super.child,
+  });
+
+  @override
+  _MeasureHeightRenderObject createRenderObject(BuildContext context) {
+    return _MeasureHeightRenderObject(onHeightChanged);
+  }
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _MeasureHeightRenderObject renderObject,
+  ) {
+    renderObject.onHeightChanged = onHeightChanged;
+  }
+}
+
+class _MeasureHeightRenderObject extends RenderProxyBox {
+  ValueChanged<double> onHeightChanged;
+  double? _lastReportedHeight;
+
+  _MeasureHeightRenderObject(this.onHeightChanged);
+
+  @override
+  void performLayout() {
+    super.performLayout();
+    final newHeight = size.height;
+    if (_lastReportedHeight == null ||
+        (newHeight - _lastReportedHeight!).abs() > 0.5) {
+      _lastReportedHeight = newHeight;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        onHeightChanged(newHeight);
+      });
+    }
   }
 }

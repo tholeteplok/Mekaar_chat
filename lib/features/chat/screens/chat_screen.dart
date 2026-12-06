@@ -382,6 +382,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       ValueNotifier<DateTime?>(null);
   final ValueNotifier<bool> _showScrollButton = ValueNotifier<bool>(false);
   final ValueNotifier<int> _newMessageCount = ValueNotifier<int>(0);
+  final ValueNotifier<double> _bottomAreaHeight = ValueNotifier<double>(0.0);
   final ValueNotifier<String?> _flashId = ValueNotifier<String?>(null);
   Timer? _flashTimer;
   bool _hasJumpedToUnread = false;
@@ -1078,6 +1079,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     _scrollController.dispose();
     _showScrollButton.dispose();
     _newMessageCount.dispose();
+    _bottomAreaHeight.dispose();
     _flashTimer?.cancel();
     _flashId.dispose();
     // Commit instan untuk pesan yang sedang dalam masa tunggu Undo sebelum layar ditutup (UX-11)
@@ -2118,6 +2120,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 isFilterMode: _isFilterMode,
                 scrollController: _scrollController,
                 isEmojiPickerOpen: _isEmojiPickerOpen,
+                bottomAreaHeightListenable: _bottomAreaHeight,
                 hiddenCallIds: _hiddenCallIds,
                 otherLastRead: _effectiveIsGroup
                     ? null
@@ -2197,6 +2200,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 onSendLocation: _handleSendLocation,
                 onShareLiveLocation: _handleShareLiveLocation,
                 onRestoreE2ee: () => _showE2eeRestoreBottomSheet(context),
+                onHeightChanged: (height) {
+                  if ((_bottomAreaHeight.value - height).abs() > 0.5) {
+                    _bottomAreaHeight.value = height;
+                  }
+                },
               ),
             ),
 

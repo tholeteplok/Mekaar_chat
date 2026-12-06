@@ -96,6 +96,22 @@ ChatMessagesUiMode chatMessagesUiMode(AsyncValue<List<Message>> stream) {
   return ChatMessagesUiMode.loading;
 }
 
+/// Menghitung padding bawah daftar pesan berdasarkan tinggi aktual [ChatBottomArea] (B5).
+double computeChatListBottomPadding({
+  required double systemBottomInset,
+  required double measuredBottomAreaHeight,
+}) {
+  return systemBottomInset + measuredBottomAreaHeight + MekaarSpacing.md;
+}
+
+/// Menghitung offset bawah tombol [ScrollToBottomButton] berdasarkan tinggi aktual [ChatBottomArea] (B5).
+double computeChatFabBottomOffset({
+  required double systemBottomInset,
+  required double measuredBottomAreaHeight,
+}) {
+  return systemBottomInset + measuredBottomAreaHeight + MekaarSpacing.sm;
+}
+
 /// Widget feed pesan tengah untuk layar obrolan.
 ///
 /// Mengisolasi:
@@ -113,6 +129,7 @@ class ChatMessageListView extends ConsumerStatefulWidget {
   final String searchQuery;
   final ScrollController scrollController;
   final bool isEmojiPickerOpen;
+  final ValueListenable<double>? bottomAreaHeightListenable;
   final Set<String> hiddenCallIds;
   final DateTime? otherLastRead;
   final Set<String> selectedMessageIds;
@@ -152,7 +169,8 @@ class ChatMessageListView extends ConsumerStatefulWidget {
     required this.topAreaHeight,
     required this.searchQuery,
     required this.scrollController,
-    required this.isEmojiPickerOpen,
+    this.isEmojiPickerOpen = false,
+    this.bottomAreaHeightListenable,
     required this.hiddenCallIds,
     required this.otherLastRead,
     required this.selectedMessageIds,
@@ -337,6 +355,9 @@ class ChatMessageListView extends ConsumerStatefulWidget {
 }
 
 class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
+  static final ValueNotifier<double> _zeroBottomAreaHeight =
+      ValueNotifier<double>(0.0);
+
   final Set<String> _initialMessageIds = <String>{};
   bool _hasRecordedInitialBatch = false;
 
@@ -396,8 +417,9 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
     final topAreaHeight = widget.topAreaHeight;
     final searchQuery = widget.searchQuery;
     final scrollController = widget.scrollController;
-    final isEmojiPickerOpen = widget.isEmojiPickerOpen;
     final hiddenCallIds = widget.hiddenCallIds;
+    final bottomHeightListenable =
+        widget.bottomAreaHeightListenable ?? _zeroBottomAreaHeight;
     final showScrollButton = widget.showScrollButton;
     final newMessageCount = widget.newMessageCount;
     final onScrollToBottom = widget.onScrollToBottom;
@@ -579,10 +601,10 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
 
                             final itemEntries = _cachedItemEntries;
                             final messageMap = _cachedMessageMap;
-                            final emojiInset = isEmojiPickerOpen ? 270.0 : 0.0;
 
-                            return Builder(
-                              builder: (listCtx) {
+                            return ValueListenableBuilder<double>(
+                              valueListenable: bottomHeightListenable,
+                              builder: (listCtx, measuredBottomHeight, _) {
                                 final keyboardHeight = MediaQuery.viewInsetsOf(
                                   listCtx,
                                 ).bottom;
@@ -596,10 +618,14 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
                                   reverse: true,
                                   padding: EdgeInsets.only(
                                     top: 8,
-                                    bottom:
-                                        130 +
-                                        math.max(keyboardHeight, bottomPad) +
-                                        emojiInset,
+                                    bottom: computeChatListBottomPadding(
+                                      systemBottomInset: math.max(
+                                        keyboardHeight,
+                                        bottomPad,
+                                      ),
+                                      measuredBottomAreaHeight:
+                                          measuredBottomHeight,
+                                    ),
                                   ),
                                   itemCount: itemEntries.length +
                                       (widget.isLoadingOlderMessages ? 1 : 0),
@@ -695,15 +721,19 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
           left: 0,
           right: 0,
           bottom: 0,
-          child: Builder(
-            builder: (buttonCtx) {
+          child: ValueListenableBuilder<double>(
+            valueListenable: bottomHeightListenable,
+            builder: (buttonCtx, measuredBottomHeight, _) {
               final bottomInset = math.max(
                 MediaQuery.viewInsetsOf(buttonCtx).bottom,
                 MediaQuery.viewPaddingOf(buttonCtx).bottom,
               );
               return Padding(
                 padding: EdgeInsets.only(
-                  bottom: bottomInset + 120 + (isEmojiPickerOpen ? 270.0 : 0.0),
+                  bottom: computeChatFabBottomOffset(
+                    systemBottomInset: bottomInset,
+                    measuredBottomAreaHeight: measuredBottomHeight,
+                  ),
                 ),
                 child: Center(
                   child: ValueListenableBuilder<bool>(
