@@ -368,7 +368,7 @@ class _ChatRoomPrivacySheetState extends ConsumerState<ChatRoomPrivacySheet> {
         context: context,
         title: 'Aktifkan Hapus Saat Keluar? (Kedua Pihak)',
         message:
-            'Saat Anda atau rekan obrolan meninggalkan layar ini, seluruh riwayat pesan akan langsung hangus dan dimusnahkan secara permanen untuk kedua belah pihak di perangkat maupun server.\n\nApakah Anda yakin ingin mengaktifkannya?',
+            'Saat Anda atau rekan obrolan meninggalkan ruangan ini, seluruh riwayat pesan akan langsung hangus dan dimusnahkan secara permanen untuk kedua belah pihak di perangkat maupun server.\n\nApakah Anda yakin ingin mengaktifkannya?',
         isDestructive: true,
         actions: [
           TextButton(
@@ -400,7 +400,7 @@ class _ChatRoomPrivacySheetState extends ConsumerState<ChatRoomPrivacySheet> {
         MekaarSnackbar.success(
           context,
           newValue
-              ? 'Hapus Saat Keluar Aktif: Pesan hangus untuk kedua pihak saat layar ditutup.'
+              ? 'Hapus Saat Keluar Aktif: Pesan hangus untuk kedua pihak saat Anda meninggalkan ruangan ini.'
               : 'Hapus Saat Keluar Dinonaktifkan.',
         );
       }

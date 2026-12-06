@@ -121,6 +121,84 @@ bool shouldMarkRoomReadOnDispose({
       lifecycleState == AppLifecycleState.resumed;
 }
 
+/// Ambang jarak dari bawah (px) agar scroll dianggap masih "dekat bawah" (B4).
+const double kChatNearBottomThresholdPx = 120.0;
+
+/// Menentukan apakah tombol floating scroll-to-bottom perlu tampil (B4).
+bool shouldShowChatScrollToBottomButton({
+  required double pixels,
+  required double minScrollExtent,
+  required int newMessageCount,
+}) {
+  return pixels >= minScrollExtent + kChatNearBottomThresholdPx ||
+      newMessageCount > 0;
+}
+
+/// Urutan prioritas aksi tombol kembali sistem pada [ChatScreen] (B3).
+enum ChatBackAction {
+  closeEmoji,
+  clearSelection,
+  closeSearch,
+  cancelReply,
+  cancelEdit,
+  allowPop,
+}
+
+/// Menentukan langkah pertama yang ditutup saat tombol kembali ditekan (B3).
+ChatBackAction resolveChatBackAction({
+  required bool isEmojiPickerOpen,
+  required bool isSelectionMode,
+  required bool isSearching,
+  required bool hasReplyMessage,
+  required bool hasEditingMessage,
+}) {
+  if (isEmojiPickerOpen) return ChatBackAction.closeEmoji;
+  if (isSelectionMode) return ChatBackAction.clearSelection;
+  if (isSearching) return ChatBackAction.closeSearch;
+  if (hasReplyMessage) return ChatBackAction.cancelReply;
+  if (hasEditingMessage) return ChatBackAction.cancelEdit;
+  return ChatBackAction.allowPop;
+}
+
+/// Penyangga in-memory untuk pesan gagal kirim saat composer sudah berisi teks baru (A2).
+class PendingFailedSend {
+  final String text;
+  final Message? replyMessage;
+  final bool isViewOnce;
+
+  const PendingFailedSend({
+    required this.text,
+    this.replyMessage,
+    this.isViewOnce = false,
+  });
+}
+
+/// Menentukan pemulihan saat pengiriman gagal: pulihkan ke composer bila kosong,
+/// atau simpan ke buffer terpisah tanpa menimpa teks yang sedang diketik (A2).
+({bool restoredToComposer, PendingFailedSend? buffered})
+resolveFailedSendRecovery({
+  required String currentComposerText,
+  required String failedText,
+  required Message? failedReplyMessage,
+  required bool failedIsViewOnce,
+  PendingFailedSend? existingBuffer,
+}) {
+  if (currentComposerText.trim().isEmpty) {
+    return (restoredToComposer: true, buffered: existingBuffer);
+  }
+  final mergedText = existingBuffer == null
+      ? failedText
+      : '${existingBuffer.text}\n$failedText';
+  return (
+    restoredToComposer: false,
+    buffered: PendingFailedSend(
+      text: mergedText,
+      replyMessage: existingBuffer?.replyMessage ?? failedReplyMessage,
+      isViewOnce: (existingBuffer?.isViewOnce ?? false) || failedIsViewOnce,
+    ),
+  );
+}
+
 class _ChatScreenState extends ConsumerState<ChatScreen>
     with WidgetsBindingObserver {
   late ProviderContainer _container;
@@ -143,6 +221,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   bool _didMarkReadOnPop = false;
   Message? _replyMessage;
   Message? _editingMessage;
+  PendingFailedSend? _pendingFailedSend;
   final Set<String> _selectedMessageIds = <String>{};
   final Set<String> _selectedCallIds = <String>{};
   static final Map<String, Set<String>> _hiddenCallsMemoryCache = {};
@@ -171,6 +250,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       _selectedMessageIds.clear();
       _selectedCallIds.clear();
       _reactionAnchorMessageId = null;
+    });
+  }
+
+  void _closeSearch() {
+    _searchDebounceTimer?.cancel();
+    _inChatSearchFocusNode.unfocus();
+    setState(() {
+      _isSearching = false;
+      _searchQuery = '';
+      _activeHitIndex = 0;
+      _isFilterMode = false;
+      _searchController.clear();
+    });
+  }
+
+  void _restorePendingFailedSend() {
+    final pending = _pendingFailedSend;
+    if (pending == null) return;
+    _pendingFailedSend = null;
+    final currentText = _textController.text;
+    setState(() {
+      if (currentText.trim().isEmpty) {
+        _textController.text = pending.text;
+        _replyMessage = pending.replyMessage ?? _replyMessage;
+        _isViewOnce = pending.isViewOnce;
+      } else {
+        _textController.text = '${pending.text}\n$currentText';
+        _replyMessage ??= pending.replyMessage;
+        if (pending.isViewOnce) {
+          _isViewOnce = true;
+        }
+      }
+      _textController.selection = TextSelection.collapsed(
+        offset: _textController.text.length,
+      );
     });
   }
 
@@ -524,24 +638,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   double _lastBottomInset = 0.0;
 
   void _onScrollChanged() {
-    final atBottom =
-        _scrollController.hasClients &&
-        _scrollController.position.pixels >=
-            _scrollController.position.minScrollExtent + 200;
-    if (_showScrollButton.value != atBottom) {
-      _showScrollButton.value = atBottom;
-    }
-    if (_scrollController.hasClients &&
-        _scrollController.position.pixels < 120 &&
+    final hasClients = _scrollController.hasClients;
+    if (hasClients &&
+        _scrollController.position.pixels < kChatNearBottomThresholdPx &&
         _newMessageCount.value > 0) {
       _newMessageCount.value = 0;
+    }
+    final shouldShow =
+        hasClients &&
+        shouldShowChatScrollToBottomButton(
+          pixels: _scrollController.position.pixels,
+          minScrollExtent: _scrollController.position.minScrollExtent,
+          newMessageCount: _newMessageCount.value,
+        );
+    if (_showScrollButton.value != shouldShow) {
+      _showScrollButton.value = shouldShow;
     }
   }
 
   void _onComposerFocusChanged() {
     if (_composerFocusNode.hasFocus) {
       final isNearBottom = !_scrollController.hasClients ||
-          _scrollController.position.pixels < 150;
+          _scrollController.position.pixels < kChatNearBottomThresholdPx;
       if (isNearBottom) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
@@ -892,7 +1010,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _controller.removeListener(_onControllerChanged);
-    _controller.dispose();
     if (_burnOnExit) {
       _container.read(chatActionsProvider).stopLiveLocationShare();
       _triggerBurnOnExit();
@@ -908,6 +1025,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             flushNow: true,
           );
     }
+    _controller.dispose();
     // Bersihkan penanda room aktif agar notif pesan kembali aktif
     // saat user meninggalkan percakapan ini.
     if (_container.read(activeRoomIdProvider) == widget.chatId) {
@@ -971,7 +1089,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           _composerFocusNode.hasFocus ||
           ((MediaQuery.maybeViewInsetsOf(context)?.bottom ?? 0) > 0);
       if (_burnOnExit) {
-        _triggerBurnOnExit();
+        // Kebijakan anti-forensik A1: saat background/inactive jangan pernah
+        // memicu Burn-on-Exit; cukup pastikan tidak ada draf room burn tersimpan di disk.
         ref.read(chatDraftsProvider.notifier).deleteDraft(widget.chatId);
       } else {
         ref
@@ -1041,8 +1160,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (_editingMessage != null) {
       final msgToEdit = _editingMessage!;
       if (!actions.canEdit(msgToEdit, isGuardianRoom: widget.isGuardian)) {
-        _textController.clear();
+        final reason =
+            actions.getEditRestrictionReason(
+              msgToEdit,
+              isGuardianRoom: widget.isGuardian,
+            ) ??
+            'Batas waktu edit pesan telah berakhir.';
         setState(() => _editingMessage = null);
+        MekaarSnackbar.warning(
+          context,
+          '$reason Teks tetap tersimpan di kolom ketik dan dapat dikirim sebagai pesan baru.',
+          duration: const Duration(seconds: 4),
+        );
         return;
       }
 
@@ -1161,34 +1290,62 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         ref
             .read(pendingMessagesProvider(widget.chatId).notifier)
             .removePending(tempId);
+        if (_pendingFailedSend != null && _textController.text.trim().isEmpty) {
+          _restorePendingFailedSend();
+        }
       }
     } catch (e) {
       unawaited(
         ref.read(chatRoomsProvider.notifier).refreshRooms(forceLoading: false),
       );
-      // Fail-Safe Restoration: Hapus pending, kembalikan teks dan state bila pengiriman gagal
+      // Fail-Safe Restoration: pulihkan ke composer hanya bila kosong agar teks baru tidak tertimpa (A2)
       if (mounted) {
         ref
             .read(pendingMessagesProvider(widget.chatId).notifier)
             .removePending(tempId);
-        setState(() {
-          _textController.text = textToSend;
-          _replyMessage = replyToMessage;
-          _isViewOnce = isViewOnceToSend;
-        });
-        ref
-            .read(chatDraftsProvider.notifier)
-            .setDraft(
-              roomId: widget.chatId,
-              content: textToSend,
-              replyToId: replyToMessage?.id,
-              isBurnOnExit: _burnOnExit,
-              flushNow: true,
-            );
-        MekaarSnackbar.error(
-          context,
-          'Gagal mengirim pesan: ${ErrorResolver.resolve(e)}',
+        final recovery = resolveFailedSendRecovery(
+          currentComposerText: _textController.text,
+          failedText: textToSend,
+          failedReplyMessage: replyToMessage,
+          failedIsViewOnce: isViewOnceToSend,
+          existingBuffer: _pendingFailedSend,
         );
+        if (recovery.restoredToComposer) {
+          setState(() {
+            _textController.text = textToSend;
+            _textController.selection = TextSelection.collapsed(
+              offset: textToSend.length,
+            );
+            _replyMessage = replyToMessage;
+            _isViewOnce = isViewOnceToSend;
+          });
+          ref
+              .read(chatDraftsProvider.notifier)
+              .setDraft(
+                roomId: widget.chatId,
+                content: textToSend,
+                replyToId: replyToMessage?.id,
+                isBurnOnExit: _burnOnExit,
+                flushNow: true,
+              );
+          MekaarSnackbar.error(
+            context,
+            'Gagal mengirim pesan: ${ErrorResolver.resolve(e)}',
+          );
+        } else {
+          _pendingFailedSend = recovery.buffered;
+          MekaarSnackbar.error(
+            context,
+            'Gagal mengirim pesan: ${ErrorResolver.resolve(e)}. Teks gagal tersimpan sementara.',
+            duration: const Duration(seconds: 6),
+            actionLabel: 'Pulihkan',
+            onAction: () {
+              if (mounted) {
+                _restorePendingFailedSend();
+              }
+            },
+          );
+        }
       }
     }
   }
@@ -1833,7 +1990,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           if (countNew > 0) {
             final lastIsFromSelf = nextList.last.senderId == currentUserId;
             final isNearBottom = !_scrollController.hasClients ||
-                _scrollController.position.pixels < 120 ||
+                _scrollController.position.pixels < kChatNearBottomThresholdPx ||
                 _composerFocusNode.hasFocus ||
                 lastIsFromSelf;
             if (isNearBottom) {
@@ -1845,6 +2002,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               });
             } else {
               _newMessageCount.value += countNew;
+              _showScrollButton.value = true;
             }
           }
         }
@@ -1862,18 +2020,38 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         (hasOwnedLiveBanner ? 52.0 : 0.0) +
         (showKeyChangedBanner ? 64.0 : 0.0);
 
+    final backAction = resolveChatBackAction(
+      isEmojiPickerOpen: _isEmojiPickerOpen,
+      isSelectionMode: _isSelectionMode,
+      isSearching: _isSearching,
+      hasReplyMessage: _replyMessage != null,
+      hasEditingMessage: _editingMessage != null,
+    );
+
     return PopScope(
-      canPop: !_isEmojiPickerOpen && !_isSelectionMode,
+      canPop: backAction == ChatBackAction.allowPop,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) {
-          if (_isSelectionMode) {
-            _clearSelection();
-            return;
-          }
-          if (_isEmojiPickerOpen) {
-            _composerKey.currentState?.closeEmojiPicker();
-            setState(() => _isEmojiPickerOpen = false);
-            return;
+          switch (backAction) {
+            case ChatBackAction.closeEmoji:
+              _composerKey.currentState?.closeEmojiPicker();
+              setState(() => _isEmojiPickerOpen = false);
+              return;
+            case ChatBackAction.clearSelection:
+              _clearSelection();
+              return;
+            case ChatBackAction.closeSearch:
+              _closeSearch();
+              return;
+            case ChatBackAction.cancelReply:
+              _setReplyMessage(null);
+              return;
+            case ChatBackAction.cancelEdit:
+              setState(() => _editingMessage = null);
+              _textController.clear();
+              return;
+            case ChatBackAction.allowPop:
+              return;
           }
         }
         if (didPop) {
@@ -2132,17 +2310,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     searchQuery: _searchQuery,
                     searchController: _searchController,
                     inChatSearchFocusNode: _inChatSearchFocusNode,
-                    onCloseSearch: () {
-                      _searchDebounceTimer?.cancel();
-                      _inChatSearchFocusNode.unfocus();
-                      setState(() {
-                        _isSearching = false;
-                        _searchQuery = '';
-                        _activeHitIndex = 0;
-                        _isFilterMode = false;
-                        _searchController.clear();
-                      });
-                    },
+                    onCloseSearch: _closeSearch,
                     onSearchChanged: (val) {
                       _searchDebounceTimer?.cancel();
                       _searchDebounceTimer = Timer(

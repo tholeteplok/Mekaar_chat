@@ -58,6 +58,8 @@ class MekaarSnackbar {
     BuildContext context,
     String message, {
     Duration duration = _durationLong,
+    String? actionLabel,
+    VoidCallback? onAction,
   }) {
     HapticService.trigger(MekaarHapticIntent.destructive);
     _show(
@@ -66,6 +68,16 @@ class MekaarSnackbar {
       MekaarColors.sosCoral,
       SolarIconsOutline.dangerCircle,
       duration,
+      action: (actionLabel != null && onAction != null)
+          ? SnackBarAction(
+              label: actionLabel,
+              textColor: MekaarColors.primaryOf(context),
+              onPressed: () {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                onAction();
+              },
+            )
+          : null,
     );
   }
 
