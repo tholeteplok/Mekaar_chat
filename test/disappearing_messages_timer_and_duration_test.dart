@@ -157,5 +157,46 @@ void main() {
         );
       },
     );
+
+    test(
+      'P25-4: resolveAutoDeleteAfterWipeOff memulihkan tenggat custom menit (bukan jam / null) dan null saat nonaktif',
+      () {
+        final createdAtUtc = DateTime.parse('2026-12-06T10:00:00Z');
+
+        // Custom 5 menit -> +5 menit tepat (bukan +1 jam atau null)
+        expect(
+          ChatRepository.resolveAutoDeleteAfterWipeOff(
+            createdAtUtc: createdAtUtc,
+            effectiveDisappearingMinutes: 5,
+          ),
+          equals(DateTime.parse('2026-12-06T10:05:00Z')),
+        );
+
+        // Custom 90 menit -> +90 menit tepat
+        expect(
+          ChatRepository.resolveAutoDeleteAfterWipeOff(
+            createdAtUtc: createdAtUtc,
+            effectiveDisappearingMinutes: 90,
+          ),
+          equals(DateTime.parse('2026-12-06T11:30:00Z')),
+        );
+
+        // Nonaktif (0 atau negatif) -> null
+        expect(
+          ChatRepository.resolveAutoDeleteAfterWipeOff(
+            createdAtUtc: createdAtUtc,
+            effectiveDisappearingMinutes: 0,
+          ),
+          isNull,
+        );
+        expect(
+          ChatRepository.resolveAutoDeleteAfterWipeOff(
+            createdAtUtc: createdAtUtc,
+            effectiveDisappearingMinutes: -5,
+          ),
+          isNull,
+        );
+      },
+    );
   });
 }

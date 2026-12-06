@@ -2703,6 +2703,18 @@ class ChatRepository {
     }
   }
 
+  /// Mengembalikan tenggat [autoDeleteAt] berbasis [effectiveDisappearingMinutes]
+  /// saat pembersihan terjadwal (scheduled wipe) dimatikan di level ruangan.
+  static DateTime? resolveAutoDeleteAfterWipeOff({
+    required DateTime createdAtUtc,
+    required int effectiveDisappearingMinutes,
+  }) {
+    if (effectiveDisappearingMinutes <= 0) return null;
+    return createdAtUtc.toUtc().add(
+      Duration(minutes: effectiveDisappearingMinutes),
+    );
+  }
+
   /// Set pembersihan terjadwal level ruangan (One-Shot atau Daily).
   /// Memanggil RPC `set_room_scheduled_wipe`.
   Future<void> setRoomScheduledWipe({
@@ -2712,6 +2724,58 @@ class ChatRepository {
     DateTime? targetAtUtc,
   }) async {
     final effectiveTargetUtc = mode == 'off' ? null : targetAtUtc?.toUtc();
+
+    if (mode == 'off') {
+      // 1. Simpan metadata wipe off terlebih dahulu agar
+      //    updateRoomMessagesDisappearingDuration membaca status nonaktif.
+      await LocalMessageDatabase.instance.saveRoomScheduledWipe(
+        roomId: roomId,
+        mode: mode,
+        timeString: timeString,
+        targetAtUtc: null,
+      );
+
+      var effectiveMinutes = 0;
+      if (SupabaseService.isInitialized) {
+        await _supabaseService.client.rpc(
+          'set_room_scheduled_wipe',
+          params: {
+            'p_room_id': roomId,
+            'p_time': timeString,
+            'p_mode': mode,
+            'p_target_at': null,
+          },
+        );
+        effectiveMinutes = await getRoomDisappearingMinutes(roomId);
+      }
+
+      // 2. Pulihkan auto_delete_at pesan lokal ke aturan disappearing ruangan.
+      await LocalMessageDatabase.instance
+          .updateRoomMessagesDisappearingDuration(roomId, effectiveMinutes);
+
+      // 3. Perbarui pool in-memory RAM secara aman dan pancarkan ke stream aktif.
+      final pool = _activeRoomMessagePools[roomId];
+      final controller = _activeRoomControllers[roomId];
+      if (pool != null && pool.isNotEmpty) {
+        for (final msg in pool.values.toList()) {
+          final nextAutoDelete = resolveAutoDeleteAfterWipeOff(
+            createdAtUtc: msg.createdAt.toUtc(),
+            effectiveDisappearingMinutes: effectiveMinutes,
+          );
+          if (nextAutoDelete != null) {
+            pool[msg.id] = msg.copyWith(autoDeleteAt: nextAutoDelete);
+          } else {
+            pool[msg.id] = msg.copyWith(clearAutoDeleteAt: true);
+          }
+        }
+        if (controller != null && !controller.isClosed) {
+          final sorted = pool.values.toList()
+            ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+          controller.add(sorted);
+        }
+      }
+      return;
+    }
 
     // 1. Sinkronkan ke database lokal SQLite seketika agar konsisten secara offline & online
     await LocalMessageDatabase.instance.updateRoomMessagesAutoDelete(
@@ -2729,8 +2793,9 @@ class ChatRepository {
 
     // 2. Perbarui pool in-memory RAM jika room sedang aktif dibuka
     final pool = _activeRoomMessagePools[roomId];
+    final controller = _activeRoomControllers[roomId];
     if (pool != null && pool.isNotEmpty) {
-      for (final msg in pool.values) {
+      for (final msg in pool.values.toList()) {
         if (effectiveTargetUtc != null) {
           if (msg.autoDeleteAt == null ||
               msg.autoDeleteAt!.isAfter(effectiveTargetUtc)) {
@@ -2739,6 +2804,11 @@ class ChatRepository {
         } else {
           pool[msg.id] = msg.copyWith(clearAutoDeleteAt: true);
         }
+      }
+      if (controller != null && !controller.isClosed) {
+        final sorted = pool.values.toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        controller.add(sorted);
       }
     }
 
