@@ -14,6 +14,7 @@ Future<bool> jumpToKeyedItem({
   double alignment = 0.4,
   Duration? duration,
   Curve? curve,
+  ValueChanged<bool>? onJumpingChanged,
 }) async {
   Future<bool> reveal() async {
     final ctx = itemKey.currentContext;
@@ -33,72 +34,53 @@ Future<bool> jumpToKeyedItem({
   // 1. Cek langsung apakah item sudah ter-render di viewport saat ini
   if (await reveal()) return true;
 
-  // 2. Jika diminta mulai dari bawah (pesan terbaru pada reverse ListView)
-  if (startFromBottom) {
-    controller.jumpTo(0);
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-    } catch (_) {
-      await Future<void>.delayed(const Duration(milliseconds: 20));
-    }
-    if (await reveal()) return true;
-  }
-
-  // 3. Jika index dan totalItems diketahui, lakukan lompatan awal terarah (index-based estimation)
-  if (targetIndex != null && totalItems != null && totalItems > 0) {
-    final pos = controller.position;
-    if (pos.maxScrollExtent > 0) {
-      final estimatedOffset = ((targetIndex / totalItems) * pos.maxScrollExtent)
-          .clamp(0.0, pos.maxScrollExtent);
-      controller.jumpTo(estimatedOffset);
+  onJumpingChanged?.call(true);
+  try {
+    // 2. Jika diminta mulai dari bawah (pesan terbaru pada reverse ListView)
+    if (startFromBottom) {
+      controller.jumpTo(0);
       try {
         await WidgetsBinding.instance.endOfFrame;
       } catch (_) {
-        await Future<void>.delayed(const Duration(milliseconds: 30));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
       }
       if (await reveal()) return true;
     }
-  }
 
-  final viewport = controller.position.viewportDimension;
-  final stepSize = viewport > 0 ? viewport * 0.75 : 350.0;
-  double lastMaxScroll = -1;
-
-  // 4. Stepping maju (ke arah pesan lebih lama / maxScrollExtent)
-  final initialPixels = controller.position.pixels;
-  for (var i = 0; i < maxSteps; i++) {
-    if (!context.mounted || !controller.hasClients) return false;
-    final pos = controller.position;
-
-    if (pos.pixels >= pos.maxScrollExtent &&
-        pos.maxScrollExtent == lastMaxScroll) {
-      break;
+    // 3. Jika index dan totalItems diketahui, lakukan lompatan awal terarah (index-based estimation)
+    if (targetIndex != null && totalItems != null && totalItems > 0) {
+      final pos = controller.position;
+      if (pos.maxScrollExtent > 0) {
+        final estimatedOffset = ((targetIndex / totalItems) * pos.maxScrollExtent)
+            .clamp(0.0, pos.maxScrollExtent);
+        controller.jumpTo(estimatedOffset);
+        try {
+          await WidgetsBinding.instance.endOfFrame;
+        } catch (_) {
+          await Future<void>.delayed(const Duration(milliseconds: 30));
+        }
+        if (await reveal()) return true;
+      }
     }
-    lastMaxScroll = pos.maxScrollExtent;
 
-    final nextPixels = (pos.pixels + stepSize).clamp(0.0, pos.maxScrollExtent);
-    controller.jumpTo(nextPixels);
-    try {
-      await WidgetsBinding.instance.endOfFrame;
-    } catch (_) {
-      await Future<void>.delayed(const Duration(milliseconds: 25));
-    }
-    if (await reveal()) return true;
-  }
+    final viewport = controller.position.viewportDimension;
+    final stepSize = viewport > 0 ? viewport * 0.75 : 350.0;
+    double lastMaxScroll = -1;
 
-  // 5. Stepping mundur (ke arah pesan lebih baru / offset 0) jika sebelumnya berada di atas target
-  if (initialPixels > 0) {
-    controller.jumpTo(initialPixels);
+    // 4. Stepping maju (ke arah pesan lebih lama / maxScrollExtent)
+    final initialPixels = controller.position.pixels;
     for (var i = 0; i < maxSteps; i++) {
       if (!context.mounted || !controller.hasClients) return false;
       final pos = controller.position;
-      if (pos.pixels <= 0) break;
 
-      final prevPixels = (pos.pixels - stepSize).clamp(
-        0.0,
-        pos.maxScrollExtent,
-      );
-      controller.jumpTo(prevPixels);
+      if (pos.pixels >= pos.maxScrollExtent &&
+          pos.maxScrollExtent == lastMaxScroll) {
+        break;
+      }
+      lastMaxScroll = pos.maxScrollExtent;
+
+      final nextPixels = (pos.pixels + stepSize).clamp(0.0, pos.maxScrollExtent);
+      controller.jumpTo(nextPixels);
       try {
         await WidgetsBinding.instance.endOfFrame;
       } catch (_) {
@@ -106,7 +88,31 @@ Future<bool> jumpToKeyedItem({
       }
       if (await reveal()) return true;
     }
-  }
 
-  return false;
+    // 5. Stepping mundur (ke arah pesan lebih baru / offset 0) jika sebelumnya berada di atas target
+    if (initialPixels > 0) {
+      controller.jumpTo(initialPixels);
+      for (var i = 0; i < maxSteps; i++) {
+        if (!context.mounted || !controller.hasClients) return false;
+        final pos = controller.position;
+        if (pos.pixels <= 0) break;
+
+        final prevPixels = (pos.pixels - stepSize).clamp(
+          0.0,
+          pos.maxScrollExtent,
+        );
+        controller.jumpTo(prevPixels);
+        try {
+          await WidgetsBinding.instance.endOfFrame;
+        } catch (_) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+        if (await reveal()) return true;
+      }
+    }
+
+    return false;
+  } finally {
+    onJumpingChanged?.call(false);
+  }
 }

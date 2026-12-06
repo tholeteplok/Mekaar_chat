@@ -11,6 +11,20 @@ enum ReadReceiptStatus {
   read, // double check (readReceiptGreen): other person opened the room
 }
 
+/// Label semantik pembaca layar untuk status tanda terima baca pesan (C2).
+String readReceiptSemanticsLabel(ReadReceiptStatus status) {
+  switch (status) {
+    case ReadReceiptStatus.pending:
+      return 'menunggu terkirim';
+    case ReadReceiptStatus.sent:
+      return 'terkirim';
+    case ReadReceiptStatus.delivered:
+      return 'tersampaikan';
+    case ReadReceiptStatus.read:
+      return 'dibaca';
+  }
+}
+
 /// Read Receipt Icon (uses MekaarColors — no hardcoded colors)
 ///
 /// Dibungkus dalam kotak stabil 16x16 dengan transisi mikro [AnimatedSwitcher]
@@ -44,20 +58,23 @@ class ReadReceiptIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 16,
-      height: 16,
-      child: Center(
-        child: AnimatedSwitcher(
-          duration: context.motion(MekaarMotion.fast),
-          switchInCurve: MekaarMotion.bounce,
-          transitionBuilder: (child, anim) => ScaleTransition(
-            scale: Tween<double>(begin: 0.6, end: 1.0).animate(anim),
-            child: FadeTransition(opacity: anim, child: child),
-          ),
-          child: KeyedSubtree(
-            key: ValueKey(status),
-            child: _iconFor(status),
+    return Semantics(
+      label: readReceiptSemanticsLabel(status),
+      child: SizedBox(
+        width: 16,
+        height: 16,
+        child: Center(
+          child: AnimatedSwitcher(
+            duration: context.motion(MekaarMotion.fast),
+            switchInCurve: MekaarMotion.bounce,
+            transitionBuilder: (child, anim) => ScaleTransition(
+              scale: Tween<double>(begin: 0.6, end: 1.0).animate(anim),
+              child: FadeTransition(opacity: anim, child: child),
+            ),
+            child: KeyedSubtree(
+              key: ValueKey(status),
+              child: _iconFor(status),
+            ),
           ),
         ),
       ),

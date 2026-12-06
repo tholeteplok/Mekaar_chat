@@ -69,6 +69,7 @@ class ChatBubble extends ConsumerWidget {
   final Function(Message, String)? onEdit;
   final Function(Message)? onForward;
   final Function(Message, String)? onReact;
+  final void Function(Message message, String emoji)? onReactionLongPress;
   final VoidCallback? onUnsend;
   final bool canUnsend;
   // Read receipt: the other participant's last_read_at timestamp
@@ -107,6 +108,7 @@ class ChatBubble extends ConsumerWidget {
     this.onEdit,
     this.onForward,
     this.onReact,
+    this.onReactionLongPress,
     this.onUnsend,
     this.canUnsend = false,
     this.onSaveToVault,
@@ -675,6 +677,9 @@ class ChatBubble extends ConsumerWidget {
                 leftIndent: (showSenderAvatar && !isMe) ? 50.0 : 0.0,
                 onReact: onReact != null
                     ? (emoji) => onReact!(message, emoji)
+                    : null,
+                onLongPressReaction: onReactionLongPress != null
+                    ? (emoji) => onReactionLongPress!(message, emoji)
                     : null,
               ),
           ],

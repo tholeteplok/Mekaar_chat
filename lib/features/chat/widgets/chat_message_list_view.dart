@@ -5,9 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 
+import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
 import '../../../core/widgets/mekaar_banner.dart';
+import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../core/widgets/scroll_to_bottom_button.dart';
@@ -130,6 +132,7 @@ class ChatMessageListView extends ConsumerStatefulWidget {
   final ScrollController scrollController;
   final bool isEmojiPickerOpen;
   final ValueListenable<double>? bottomAreaHeightListenable;
+  final ValueListenable<bool>? isJumpingListenable;
   final Set<String> hiddenCallIds;
   final DateTime? otherLastRead;
   final Set<String> selectedMessageIds;
@@ -171,6 +174,7 @@ class ChatMessageListView extends ConsumerStatefulWidget {
     required this.scrollController,
     this.isEmojiPickerOpen = false,
     this.bottomAreaHeightListenable,
+    this.isJumpingListenable,
     required this.hiddenCallIds,
     required this.otherLastRead,
     required this.selectedMessageIds,
@@ -420,6 +424,7 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
     final hiddenCallIds = widget.hiddenCallIds;
     final bottomHeightListenable =
         widget.bottomAreaHeightListenable ?? _zeroBottomAreaHeight;
+    final activeUploads = ref.watch(activeMediaUploadsProvider(chatId));
     final showScrollButton = widget.showScrollButton;
     final newMessageCount = widget.newMessageCount;
     final onScrollToBottom = widget.onScrollToBottom;
@@ -625,7 +630,10 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
                                       ),
                                       measuredBottomAreaHeight:
                                           measuredBottomHeight,
-                                    ),
+                                    ) +
+                                        (activeUploads.isEmpty
+                                            ? 0.0
+                                            : activeUploads.length * 52.0),
                                   ),
                                   itemCount: itemEntries.length +
                                       (widget.isLoadingOlderMessages ? 1 : 0),
@@ -715,6 +723,136 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
             ),
           ],
         ),
+
+        // Indikator progres halus saat jump jauh multi-langkah (C6)
+        if (widget.isJumpingListenable != null)
+          Positioned(
+            top: topAreaHeight + MekaarSpacing.sm,
+            left: 0,
+            right: 0,
+            child: ValueListenableBuilder<bool>(
+              valueListenable: widget.isJumpingListenable!,
+              builder: (ctx, isJumping, _) {
+                if (!isJumping) return const SizedBox.shrink();
+                return Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: MekaarSpacing.md,
+                      vertical: MekaarSpacing.xs,
+                    ),
+                    decoration: BoxDecoration(
+                      color: MekaarColors.surfaceOf(ctx).withValues(alpha: 0.94),
+                      borderRadius: BorderRadius.circular(MekaarRadius.pill),
+                      border: Border.all(
+                        color: MekaarColors.borderOf(ctx).withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: roomThemeSpec.primaryAccentColor,
+                          ),
+                        ),
+                        const SizedBox(width: MekaarSpacing.sm),
+                        Text(
+                          'Menuju pesan…',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: MekaarColors.textPrimaryOf(ctx),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+
+        // Strip progres unggahan media aktif dengan tombol Batal per berkas (C4)
+        if (activeUploads.isNotEmpty)
+          Positioned(
+            left: MekaarSpacing.md,
+            right: MekaarSpacing.md,
+            bottom: 0,
+            child: ValueListenableBuilder<double>(
+              valueListenable: bottomHeightListenable,
+              builder: (uploadCtx, measuredBottomHeight, _) {
+                final bottomInset = math.max(
+                  MediaQuery.viewInsetsOf(uploadCtx).bottom,
+                  MediaQuery.viewPaddingOf(uploadCtx).bottom,
+                );
+                return Padding(
+                  padding: EdgeInsets.only(
+                    bottom: computeChatFabBottomOffset(
+                      systemBottomInset: bottomInset,
+                      measuredBottomAreaHeight: measuredBottomHeight,
+                    ),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: activeUploads.map((upload) {
+                      return Container(
+                        margin: const EdgeInsets.only(top: MekaarSpacing.xs),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: MekaarSpacing.md,
+                          vertical: MekaarSpacing.xs,
+                        ),
+                        decoration: BoxDecoration(
+                          color: MekaarColors.surfaceOf(uploadCtx),
+                          borderRadius: BorderRadius.circular(MekaarRadius.md),
+                          border: Border.all(
+                            color: MekaarColors.borderOf(
+                              uploadCtx,
+                            ).withValues(alpha: 0.25),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: roomThemeSpec.primaryAccentColor,
+                              ),
+                            ),
+                            const SizedBox(width: MekaarSpacing.sm),
+                            Expanded(
+                              child: Text(
+                                'Mengunggah ${upload.fileName}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: MekaarColors.textPrimaryOf(uploadCtx),
+                                ),
+                              ),
+                            ),
+                            Semantics(
+                              button: true,
+                              label: 'Batalkan unggahan ${upload.fileName}',
+                              child: TextButton(
+                                onPressed: upload.cancelToken.cancel,
+                                child: const Text('Batal'),
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                );
+              },
+            ),
+          ),
 
         // Scroll to Bottom Button Overlay (terisolasi dari rebuild list saat keyboard bergerak)
         Positioned(
@@ -932,6 +1070,8 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
           ? null
           : (forwardMsg) => widget.onForwardMessage(forwardMsg),
       onReact: (reactMsg, emoji) => widget.onReactToMessage(reactMsg, emoji),
+      onReactionLongPress: (reactMsg, _) =>
+          _showReactionDetailsSheet(context, reactMsg),
       onSaveToVault: (saveMsg) => widget.onSaveToVault(saveMsg),
       onStopLiveLocation:
           (isMe &&
@@ -992,6 +1132,62 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
           child: wrappedBubble,
         ),
       ),
+    );
+  }
+
+  /// Menampilkan bottom sheet daftar penanggap per emoji reaksi (C5).
+  void _showReactionDetailsSheet(BuildContext context, Message msg) {
+    if (msg.reactions.isEmpty) return;
+    final entries = msg.reactions.entries
+        .where((e) => e.value.isNotEmpty)
+        .toList();
+    if (entries.isEmpty) return;
+
+    MekaarBottomSheet.show<void>(
+      context: context,
+      title: 'Reaksi Pesan',
+      builder: (sheetCtx) {
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetCtx).height * 0.55,
+          ),
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: entries.length,
+            separatorBuilder: (_, _) => const SizedBox(height: MekaarSpacing.sm),
+            itemBuilder: (_, idx) {
+              final entry = entries[idx];
+              final names = entry.value.map((uid) {
+                if (uid == widget.currentUserId) return 'Anda';
+                final resolved = widget.participantNames[uid]?.trim();
+                return (resolved != null && resolved.isNotEmpty)
+                    ? resolved
+                    : 'Pengguna';
+              }).join(', ');
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.key,
+                    style: const TextStyle(fontSize: 20),
+                  ),
+                  const SizedBox(width: MekaarSpacing.md),
+                  Expanded(
+                    child: Text(
+                      names,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        color: MekaarColors.textPrimaryOf(sheetCtx),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        );
+      },
     );
   }
 }

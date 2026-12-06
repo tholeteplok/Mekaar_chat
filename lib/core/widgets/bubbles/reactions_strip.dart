@@ -7,12 +7,14 @@ class PopReaction extends StatefulWidget {
   final String emoji;
   final int count;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   const PopReaction({
     super.key,
     required this.emoji,
     required this.count,
     this.onTap,
+    this.onLongPress,
   });
 
   @override
@@ -72,6 +74,7 @@ class _PopReactionState extends State<PopReaction>
 
     return GestureDetector(
       onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       child: context.reduceMotion
           ? badge
           : ScaleTransition(
@@ -87,6 +90,7 @@ class ReactionsStrip extends StatelessWidget {
   final Map<String, List<String>> reactions;
   final bool isMe;
   final Function(String emoji)? onReact;
+  final void Function(String emoji)? onLongPressReaction;
   final double leftIndent;
 
   const ReactionsStrip({
@@ -94,6 +98,7 @@ class ReactionsStrip extends StatelessWidget {
     required this.reactions,
     required this.isMe,
     this.onReact,
+    this.onLongPressReaction,
     this.leftIndent = 0.0,
   });
 
@@ -114,6 +119,9 @@ class ReactionsStrip extends StatelessWidget {
             emoji: emoji,
             count: count,
             onTap: () => onReact?.call(emoji),
+            onLongPress: onLongPressReaction != null
+                ? () => onLongPressReaction!(emoji)
+                : null,
           );
         }).toList(),
       ),

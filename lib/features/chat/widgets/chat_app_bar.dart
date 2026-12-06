@@ -35,6 +35,7 @@ class ChatAppBar extends ConsumerWidget {
   final bool isGroup;
   final String? otherUserId;
   final int participantCount;
+  final Map<String, String> participantNames;
   final ValueNotifier<DateTime?> otherLastSeenNotifier;
   final bool isMuted;
 
@@ -85,6 +86,7 @@ class ChatAppBar extends ConsumerWidget {
     required this.isGroup,
     this.otherUserId,
     this.participantCount = 0,
+    this.participantNames = const {},
     required this.otherLastSeenNotifier,
     required this.isMuted,
     // Selection
@@ -466,7 +468,11 @@ class ChatAppBar extends ConsumerWidget {
     // ──────────────────────────────────────────
     // 3. CustomAppBar Normal (Floating Glass)
     // ──────────────────────────────────────────
-    final isTyping = ref.watch(typingStateProvider(chatId));
+    final typingUsers = ref.watch(typingUsersProvider(chatId));
+    final isTyping = typingUsers.isNotEmpty;
+    final groupTypingLabel = isGroup && isTyping
+        ? formatGroupTypingLabel(typingUsers.keys, participantNames)
+        : null;
 
     return ValueListenableBuilder<DateTime?>(
       valueListenable: otherLastSeenNotifier,
@@ -487,7 +493,11 @@ class ChatAppBar extends ConsumerWidget {
           showOnlineIndicator: !isGroup,
           isOnline: !isGroup && (isOnline || isTyping),
           subtitle: isGroup
-              ? (participantCount > 0 ? '$participantCount anggota' : null)
+              ? (groupTypingLabel != null && groupTypingLabel.isNotEmpty
+                    ? groupTypingLabel
+                    : (participantCount > 0
+                          ? '$participantCount anggota'
+                          : null))
               : (isTyping
                     ? 'sedang mengetik...'
                     : _formatPresenceSubtitle(lastSeen)),

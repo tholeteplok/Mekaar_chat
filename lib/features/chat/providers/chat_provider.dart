@@ -12,6 +12,7 @@ import '../../../data/repositories/contact_repository.dart';
 import '../../../data/repositories/private_contact_repository.dart';
 import '../../../data/services/local_message_database.dart';
 import '../../../data/services/location_service.dart';
+import '../../../data/services/media_upload_service.dart';
 import '../../../data/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import 'forwarding_protection_provider.dart';
@@ -695,17 +696,78 @@ final otherParticipantLastReadProvider = StateNotifierProvider.autoDispose
 );
 
 // ─────────────────────────────────────────
-// Typing indicator state (per room via Realtime Broadcast)
+// Active Cancelable Media Uploads (C4)
 // ─────────────────────────────────────────
-class TypingNotifier extends StateNotifier<bool> {
+class ActiveMediaUpload {
+  final String tempId;
+  final String fileName;
+  final MessageType type;
+  final MediaUploadCancelToken cancelToken;
+
+  const ActiveMediaUpload({
+    required this.tempId,
+    required this.fileName,
+    required this.type,
+    required this.cancelToken,
+  });
+}
+
+class ActiveMediaUploadsNotifier
+    extends StateNotifier<List<ActiveMediaUpload>> {
+  ActiveMediaUploadsNotifier() : super(const []);
+
+  void addUpload(ActiveMediaUpload upload) {
+    state = [...state, upload];
+  }
+
+  void removeUpload(String tempId) {
+    state = state.where((u) => u.tempId != tempId).toList();
+  }
+}
+
+final activeMediaUploadsProvider = StateNotifierProvider.autoDispose
+    .family<ActiveMediaUploadsNotifier, List<ActiveMediaUpload>, String>(
+  (ref, roomId) => ActiveMediaUploadsNotifier(),
+);
+
+// ─────────────────────────────────────────
+// Typing indicator state (per room via Realtime Broadcast, C3 beridentitas)
+// ─────────────────────────────────────────
+
+/// Memformat label indikator mengetik pada obrolan grup dari daftar [senderIds]
+/// yang sedang aktif dan peta [participantNames] (C3).
+String formatGroupTypingLabel(
+  Iterable<String> senderIds,
+  Map<String, String> participantNames,
+) {
+  final names = <String>[];
+  final seen = <String>{};
+  for (final id in senderIds) {
+    final resolved = participantNames[id]?.trim();
+    final display = (resolved != null && resolved.isNotEmpty)
+        ? resolved
+        : 'Seseorang';
+    if (seen.add(display)) {
+      names.add(display);
+    }
+  }
+  if (names.isEmpty) return '';
+  if (names.length == 1) return '${names.first} sedang mengetik…';
+  if (names.length == 2) return '${names[0]} dan ${names[1]} sedang mengetik…';
+  return 'Beberapa orang sedang mengetik…';
+}
+
+class TypingUsersNotifier extends StateNotifier<Map<String, DateTime>> {
+  static const Duration typingTtl = Duration(seconds: 6);
+
   final Ref _ref;
   final String _roomId;
   RealtimeChannel? _channel;
   Timer? _subscribeDebounceTimer;
   Timer? _debounceTimer;
-  Timer? _hideTimer;
+  Timer? _pruneTimer;
 
-  TypingNotifier(this._ref, this._roomId) : super(false) {
+  TypingUsersNotifier(this._ref, this._roomId) : super(const {}) {
     // P2: Jeda langganan 300 ms agar perpindahan cepat antar-room tidak
     // membuat dangling WebSocket handshake atau lonjakan koneksi ke Supabase
     _subscribeDebounceTimer = Timer(const Duration(milliseconds: 300), () {
@@ -731,19 +793,59 @@ class TypingNotifier extends StateNotifier<bool> {
           // Abaikan sinyal dari diri sendiri (echo broadcast)
           if (senderId == null || senderId == currentUserId) return;
 
-          if (mounted) {
-            state = isTyping;
-            if (isTyping) {
-              _hideTimer?.cancel();
-              _hideTimer = Timer(const Duration(seconds: 5), () {
-                if (mounted) state = false;
-              });
-            }
-          }
+          handleIncomingTyping(senderId: senderId, isTyping: isTyping);
         },
       );
       _channel?.subscribe();
     } catch (_) {}
+  }
+
+  /// Memperbarui peta pengetik per `senderId -> waktu kedaluwarsa` tanpa saling menimpa (C3).
+  void handleIncomingTyping({
+    required String senderId,
+    required bool isTyping,
+    DateTime? nowUtc,
+  }) {
+    if (!mounted) return;
+    final now = (nowUtc ?? DateTime.now()).toUtc();
+    final updated = Map<String, DateTime>.from(state)
+      ..removeWhere((_, expiresAt) => !expiresAt.isAfter(now));
+
+    if (isTyping) {
+      updated[senderId] = now.add(typingTtl);
+    } else {
+      updated.remove(senderId);
+    }
+
+    state = updated;
+    _reschedulePruneTimer(now);
+  }
+
+  /// Menghapus entri pengetik yang sudah melewati batas TTL secara mandiri (C3).
+  void pruneExpired({DateTime? nowUtc}) {
+    if (!mounted || state.isEmpty) return;
+    final now = (nowUtc ?? DateTime.now()).toUtc();
+    final updated = Map<String, DateTime>.from(state)
+      ..removeWhere((_, expiresAt) => !expiresAt.isAfter(now));
+    if (updated.length != state.length) {
+      state = updated;
+    }
+    _reschedulePruneTimer(now);
+  }
+
+  void _reschedulePruneTimer(DateTime now) {
+    _pruneTimer?.cancel();
+    _pruneTimer = null;
+    if (state.isEmpty || !mounted) return;
+
+    final earliestExpiry = state.values.reduce(
+      (a, b) => a.isBefore(b) ? a : b,
+    );
+    var delay = earliestExpiry.difference(now);
+    if (delay < const Duration(milliseconds: 50)) {
+      delay = const Duration(milliseconds: 50);
+    }
+    _pruneTimer = Timer(delay, pruneExpired);
   }
 
   /// Mengirim sinyal broadcast pengetikan ke peserta lain di room
@@ -777,7 +879,7 @@ class TypingNotifier extends StateNotifier<bool> {
   void dispose() {
     _subscribeDebounceTimer?.cancel();
     _debounceTimer?.cancel();
-    _hideTimer?.cancel();
+    _pruneTimer?.cancel();
     if (_channel != null) {
       try {
         _ref.read(supabaseServiceProvider).client.removeChannel(_channel!);
@@ -792,10 +894,14 @@ class TypingNotifier extends StateNotifier<bool> {
   }
 }
 
-final typingStateProvider =
-    StateNotifierProvider.autoDispose.family<TypingNotifier, bool, String>(
-      (ref, roomId) => TypingNotifier(ref, roomId),
-    );
+final typingUsersProvider = StateNotifierProvider.autoDispose
+    .family<TypingUsersNotifier, Map<String, DateTime>, String>(
+  (ref, roomId) => TypingUsersNotifier(ref, roomId),
+);
+
+final typingStateProvider = Provider.autoDispose.family<bool, String>(
+  (ref, roomId) => ref.watch(typingUsersProvider(roomId)).isNotEmpty,
+);
 
 /// Menghitung tenggat hapus otomatis paling cepat (`earliest`) antara
 /// durasi pesan menghilang ([autoDeleteMinutes]/[autoDeleteHours]) dan

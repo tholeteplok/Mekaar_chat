@@ -383,6 +383,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   final ValueNotifier<bool> _showScrollButton = ValueNotifier<bool>(false);
   final ValueNotifier<int> _newMessageCount = ValueNotifier<int>(0);
   final ValueNotifier<double> _bottomAreaHeight = ValueNotifier<double>(0.0);
+  final ValueNotifier<bool> _isJumpingToMessage = ValueNotifier<bool>(false);
   final ValueNotifier<String?> _flashId = ValueNotifier<String?>(null);
   Timer? _flashTimer;
   bool _hasJumpedToUnread = false;
@@ -1014,7 +1015,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   void _onTextChanged() {
     final isTyping = _textController.text.isNotEmpty;
-    ref.read(typingStateProvider(widget.chatId).notifier).setTyping(isTyping);
+    ref.read(typingUsersProvider(widget.chatId).notifier).setTyping(isTyping);
     ref
         .read(chatDraftsProvider.notifier)
         .setDraft(
@@ -1080,6 +1081,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     _showScrollButton.dispose();
     _newMessageCount.dispose();
     _bottomAreaHeight.dispose();
+    _isJumpingToMessage.dispose();
     _flashTimer?.cancel();
     _flashId.dispose();
     // Commit instan untuk pesan yang sedang dalam masa tunggu Undo sebelum layar ditutup (UX-11)
@@ -1206,7 +1208,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
       _textController.clear();
       setState(() => _editingMessage = null);
-      ref.read(typingStateProvider(widget.chatId).notifier).setTyping(false);
+      ref.read(typingUsersProvider(widget.chatId).notifier).setTyping(false);
 
       try {
         await actions.editMessage(
@@ -1239,7 +1241,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     setState(() {
       _replyMessage = null;
     });
-    ref.read(typingStateProvider(widget.chatId).notifier).setTyping(false);
+    ref.read(typingUsersProvider(widget.chatId).notifier).setTyping(false);
     unawaited(ref.read(chatRepositoryProvider).updateLastSeen());
     ref.read(chatDraftsProvider.notifier).deleteDraft(widget.chatId);
 
@@ -1567,6 +1569,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       targetIndex: targetIndex != -1 ? targetIndex : null,
       totalItems: entries.length,
       duration: duration,
+      onJumpingChanged: (isJumping) {
+        if (mounted) _isJumpingToMessage.value = isJumping;
+      },
     );
     if (!mounted) return;
     if (!ok) {
@@ -2121,6 +2126,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 scrollController: _scrollController,
                 isEmojiPickerOpen: _isEmojiPickerOpen,
                 bottomAreaHeightListenable: _bottomAreaHeight,
+                isJumpingListenable: _isJumpingToMessage,
                 hiddenCallIds: _hiddenCallIds,
                 otherLastRead: _effectiveIsGroup
                     ? null
@@ -2288,6 +2294,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     isGroup: _effectiveIsGroup,
                     otherUserId: _effectiveOtherUserId,
                     participantCount: _participantNames.length,
+                    participantNames: _participantNames,
                     otherLastSeenNotifier: _otherLastSeenNotifier,
                     isMuted: _isMuted,
                     // Mode Seleksi Pesan

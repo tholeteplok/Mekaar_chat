@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/motion.dart';
@@ -95,11 +96,17 @@ class _ChatSwipeActionWrapperState extends State<ChatSwipeActionWrapper>
   Widget build(BuildContext context) {
     if (widget.onReply == null) return widget.child;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onHorizontalDragUpdate: _onHorizontalDragUpdate,
-      onHorizontalDragEnd: _onHorizontalDragEnd,
-      child: Stack(
+    return Semantics(
+      customSemanticsActions: {
+        const CustomSemanticsAction(label: 'Balas'): () {
+          widget.onReply?.call();
+        },
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onHorizontalDragUpdate: _onHorizontalDragUpdate,
+        onHorizontalDragEnd: _onHorizontalDragEnd,
+        child: Stack(
         alignment: Alignment.center,
         children: [
           // Ikon Reply di sisi kiri (saat digeser ke kanan)
@@ -132,6 +139,7 @@ class _ChatSwipeActionWrapperState extends State<ChatSwipeActionWrapper>
             child: widget.child,
           ),
         ],
+      ),
       ),
     );
   }

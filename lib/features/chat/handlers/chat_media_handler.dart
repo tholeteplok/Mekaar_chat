@@ -237,14 +237,62 @@ class ChatMediaHandler {
   }) async {
     String? uploadedUrl;
     final uploader = MediaUploadService(Supabase.instance.client);
+    final tempId = 'temp_media_${DateTime.now().microsecondsSinceEpoch}';
+    final cancelToken = MediaUploadCancelToken();
+    final currentUserId = Supabase.instance.client.auth.currentUser?.id ?? '';
+    final fileName = file.path.split(Platform.pathSeparator).last;
+    final nowUtc = DateTime.now().toUtc();
+
+    ref.read(pendingMessagesProvider(chatId).notifier).addPending(
+      Message(
+        id: tempId,
+        roomId: chatId,
+        senderId: currentUserId,
+        content: caption?.trim() ?? '',
+        mediaUrl: file.path,
+        type: type,
+        isViewOnce: isViewOnce ?? false,
+        replyToId: replyMessage?.id,
+        createdAt: nowUtc,
+        updatedAt: nowUtc,
+        isSending: true,
+      ),
+    );
+    ref.read(activeMediaUploadsProvider(chatId).notifier).addUpload(
+      ActiveMediaUpload(
+        tempId: tempId,
+        fileName: fileName,
+        type: type,
+        cancelToken: cancelToken,
+      ),
+    );
+
+    Future<void> cleanupTempFileIfScratch() async {
+      try {
+        final sysTemp = Directory.systemTemp.path.toLowerCase();
+        final filePathLower = file.path.toLowerCase();
+        if (filePathLower.startsWith(sysTemp) && await file.exists()) {
+          await file.delete();
+        }
+      } catch (_) {}
+    }
 
     try {
       // S-05: Semua media chat wajib dienkripsi di klien (AES-256-GCM + padding)
       // ke blobs/<uuid>.bin sebelum diunggah ke bucket chat-media, baik pada room E2EE
       // maupun room warisan non-E2EE agar tidak ada byte plaintext yang tersimpan di server.
-      final result = await uploader.uploadEncryptedChatMedia(file, chatId);
+      final result = await uploader.uploadEncryptedChatMedia(
+        file,
+        chatId,
+        cancelToken: cancelToken,
+      );
       final url = result.url;
       final fileKeyB64 = result.keyB64;
+
+      if (cancelToken.isCancelled) {
+        await uploader.deleteMediaByUrl(url);
+        throw const MediaUploadCancelledException();
+      }
 
       uploadedUrl = url;
       final effectiveMediaKind = type == MessageType.image
@@ -313,6 +361,16 @@ class ChatMediaHandler {
 
       onAfterSend?.call();
       onScrollToBottom();
+    } on MediaUploadCancelledException {
+      if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
+        try {
+          await uploader.deleteMediaByUrl(uploadedUrl);
+        } catch (_) {}
+      }
+      await cleanupTempFileIfScratch();
+      if (context.mounted) {
+        MekaarSnackbar.info(context, 'Pengunggahan media dibatalkan.');
+      }
     } catch (e) {
       // Pembersihan media remote jika pembuatan pesan gagal
       if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
@@ -320,12 +378,20 @@ class ChatMediaHandler {
           await uploader.deleteMediaByUrl(uploadedUrl);
         } catch (_) {}
       }
-      if (context.mounted) {
+      if (cancelToken.isCancelled) {
+        await cleanupTempFileIfScratch();
+        if (context.mounted) {
+          MekaarSnackbar.info(context, 'Pengunggahan media dibatalkan.');
+        }
+      } else if (context.mounted) {
         MekaarSnackbar.error(
           context,
           'Gagal mengirim media: ${ErrorResolver.resolve(e)}',
         );
       }
+    } finally {
+      ref.read(pendingMessagesProvider(chatId).notifier).removePending(tempId);
+      ref.read(activeMediaUploadsProvider(chatId).notifier).removeUpload(tempId);
     }
   }
 
