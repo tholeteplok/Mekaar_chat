@@ -16,6 +16,19 @@ final updateServiceProvider = Provider<UpdateService>((ref) {
   return UpdateService();
 });
 
+/// Hasil mentah pengambilan metadata rilis dari Edge Function atau GitHub API.
+class ReleaseFetchResult {
+  final int statusCode;
+  final String body;
+  final Map<String, String> headers;
+
+  const ReleaseFetchResult({
+    required this.statusCode,
+    required this.body,
+    this.headers = const {},
+  });
+}
+
 /// Kebijakan versi minimum didukung dari backend (U-04)
 class AppUpdatePolicy {
   final String minSupportedVersion;
@@ -129,6 +142,7 @@ class UpdateService {
 
   static const Duration defaultSnoozeDuration = Duration(hours: 48);
   static const Duration defaultMaxMetadataAge = Duration(days: 180);
+  static const Duration defaultAutoCheckInterval = Duration(hours: 24);
 
   static final RegExp _sha256HexPattern = RegExp(r'^[a-f0-9]{64}$');
 
@@ -438,13 +452,169 @@ class UpdateService {
     };
   }
 
-  /// Memeriksa rilis terbaru dari GitHub Releases API dengan Smart ABI Matching
+  /// Memeriksa apakah pengecekan pembaruan otomatis perlu dijalankan
+  /// berdasarkan batas interval minimal 24 jam dari pengecekan terakhir (#17).
+  Future<bool> shouldRunAutomaticUpdateCheck({
+    Duration minInterval = defaultAutoCheckInterval,
+    DateTime? nowOverride,
+    SharedPreferences? prefsOverride,
+  }) async {
+    try {
+      final prefs = prefsOverride ?? await SharedPreferences.getInstance();
+      final lastCheckedRaw = prefs.getString(prefLastReleaseCheckedAtKey);
+      if (lastCheckedRaw == null || lastCheckedRaw.trim().isEmpty) {
+        return true;
+      }
+      final lastChecked = DateTime.tryParse(lastCheckedRaw.trim())?.toUtc();
+      if (lastChecked == null) return true;
+      final now = (nowOverride ?? DateTime.now()).toUtc();
+      return now.difference(lastChecked) >= minInterval;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  /// Mengonversi status/header HTTP error menjadi pesan ramah bahasa Indonesia.
+  /// Mengenali GitHub HTTP 403/429 rate limit dan menghitung sisa menit reset
+  /// dari header `X-RateLimit-Reset` (#17).
+  static String formatHttpErrorMessage({
+    required int statusCode,
+    Map<String, String> headers = const {},
+    String? responseBody,
+    DateTime? nowOverride,
+  }) {
+    final normalizedHeaders = <String, String>{
+      for (final entry in headers.entries) entry.key.toLowerCase(): entry.value,
+    };
+    final remaining = normalizedHeaders['x-ratelimit-remaining']?.trim();
+    final resetRaw = normalizedHeaders['x-ratelimit-reset']?.trim();
+    final bodyLower = (responseBody ?? '').toLowerCase();
+
+    final isRateLimited = statusCode == 429 ||
+        (statusCode == 403 &&
+            (remaining == '0' ||
+                bodyLower.contains('rate limit') ||
+                bodyLower.contains('abuse detection')));
+
+    if (isRateLimited) {
+      final resetEpochSeconds =
+          resetRaw != null ? int.tryParse(resetRaw) : null;
+      if (resetEpochSeconds != null) {
+        final resetUtc = DateTime.fromMillisecondsSinceEpoch(
+          resetEpochSeconds * 1000,
+          isUtc: true,
+        );
+        final nowUtc = (nowOverride ?? DateTime.now()).toUtc();
+        final remainingDuration = resetUtc.difference(nowUtc);
+        if (!remainingDuration.isNegative && remainingDuration.inSeconds > 0) {
+          final minutes =
+              math.max(1, (remainingDuration.inSeconds / 60).ceil());
+          return 'Batas pengecekan server pembaruan tercapai (HTTP $statusCode). '
+              'Coba lagi dalam sekitar $minutes menit.';
+        }
+      }
+      return 'Batas pengecekan server pembaruan tercapai (HTTP $statusCode). '
+          'Silakan coba lagi beberapa menit lagi.';
+    }
+
+    if (statusCode == 403) {
+      return 'Akses ke server pembaruan ditolak sementara (HTTP 403). '
+          'Silakan coba lagi nanti atau periksa halaman rilis resmi.';
+    }
+
+    return 'Gagal memeriksa pembaruan (HTTP $statusCode)';
+  }
+
+  Future<void> _recordLastCheckedAt({
+    DateTime? nowOverride,
+    SharedPreferences? prefsOverride,
+  }) async {
+    try {
+      final prefs = prefsOverride ?? await SharedPreferences.getInstance();
+      final now = (nowOverride ?? DateTime.now()).toUtc();
+      await prefs.setString(
+        prefLastReleaseCheckedAtKey,
+        now.toIso8601String(),
+      );
+    } catch (_) {
+      // Abaikan kegagalan persistence lokal agar mode test tanpa plugin tetap aman
+    }
+  }
+
+  Future<ReleaseFetchResult?> _fetchFromEdgeFunction() async {
+    if (!SupabaseService.isInitialized) return null;
+    try {
+      final client = Supabase.instance.client;
+      if (client.auth.currentSession == null) return null;
+
+      final response = await client.functions
+          .invoke('check-latest-release')
+          .timeout(const Duration(seconds: 10));
+
+      if (response.status != 200) {
+        final data = response.data;
+        return ReleaseFetchResult(
+          statusCode: response.status,
+          body: data is String
+              ? data
+              : (data != null ? jsonEncode(data) : ''),
+        );
+      }
+
+      final data = response.data;
+      if (data is String) {
+        return ReleaseFetchResult(statusCode: 200, body: data);
+      }
+      if (data is Map) {
+        return ReleaseFetchResult(statusCode: 200, body: jsonEncode(data));
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<ReleaseFetchResult> _fetchFromGithubDirect() async {
+    final client = HttpClient();
+    client.connectionTimeout = const Duration(seconds: 10);
+    try {
+      final uri = Uri.parse(_githubApiUrl);
+      final request = await client.getUrl(uri);
+      request.headers.set(HttpHeaders.userAgentHeader, 'Mekaar-Chat-App');
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'application/vnd.github.v3+json',
+      );
+
+      final response = await request.close();
+      final responseBody = await response.transform(utf8.decoder).join();
+      final headers = <String, String>{};
+      response.headers.forEach((name, values) {
+        if (values.isNotEmpty) {
+          headers[name.toLowerCase()] = values.first;
+        }
+      });
+
+      return ReleaseFetchResult(
+        statusCode: response.statusCode,
+        body: responseBody,
+        headers: headers,
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Memeriksa rilis terbaru via Edge Function proxy (cache 5 menit) dengan
+  /// fallback ke GitHub Releases API langsung dan Smart ABI Matching.
   Future<AppUpdateInfo> checkForUpdate({
     String? currentVersionOverride,
     List<String>? supportedAbisOverride,
     String? packageNameOverride,
     bool? isAndroidOverride,
     Future<AppUpdatePolicy?> Function()? policyFetcherOverride,
+    Future<ReleaseFetchResult?> Function()? edgeFunctionFetcherOverride,
+    Future<ReleaseFetchResult> Function()? githubFetcherOverride,
     SharedPreferences? prefsOverride,
     DateTime? nowOverride,
   }) async {
@@ -455,23 +625,29 @@ class UpdateService {
     final isInAppInstallSupported =
         isAndroid && (packageName.isEmpty || packageName == productionPackageName);
 
-    final client = HttpClient();
-    client.connectionTimeout = const Duration(seconds: 10);
-
     try {
       final policyFuture = policyFetcherOverride != null
           ? policyFetcherOverride()
           : fetchServerUpdatePolicy();
-      final uri = Uri.parse(_githubApiUrl);
-      final request = await client.getUrl(uri);
-      request.headers.set(HttpHeaders.userAgentHeader, 'Mekaar-Chat-App');
-      request.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github.v3+json');
 
-      final response = await request.close();
+      ReleaseFetchResult? fetchResult;
+      try {
+        fetchResult = edgeFunctionFetcherOverride != null
+            ? await edgeFunctionFetcherOverride()
+            : await _fetchFromEdgeFunction();
+      } catch (_) {
+        fetchResult = null;
+      }
 
-      if (response.statusCode == 200) {
-        final responseBody = await response.transform(utf8.decoder).join();
-        final json = jsonDecode(responseBody) as Map<String, dynamic>;
+      if (fetchResult == null ||
+          (fetchResult.statusCode != 200 && fetchResult.statusCode != 404)) {
+        fetchResult = githubFetcherOverride != null
+            ? await githubFetcherOverride()
+            : await _fetchFromGithubDirect();
+      }
+
+      if (fetchResult.statusCode == 200) {
+        final json = jsonDecode(fetchResult.body) as Map<String, dynamic>;
 
         final tagName = (json['tag_name'] as String? ?? '').trim();
         final releaseName = (json['name'] as String? ?? tagName).trim();
@@ -554,13 +730,22 @@ class UpdateService {
           gracePeriodUntil: policy?.gracePeriodUntil,
           mandatoryNotice: policy?.mandatoryNotice,
         );
-      } else if (response.statusCode == 404) {
+      } else if (fetchResult.statusCode == 404) {
         // Belum ada rilis publik di GitHub
+        await _recordLastCheckedAt(
+          nowOverride: nowOverride,
+          prefsOverride: prefsOverride,
+        );
         return AppUpdateInfo.upToDate(currentVersion);
       } else {
         return AppUpdateInfo.error(
           currentVersion,
-          'Gagal memeriksa pembaruan (HTTP ${response.statusCode})',
+          formatHttpErrorMessage(
+            statusCode: fetchResult.statusCode,
+            headers: fetchResult.headers,
+            responseBody: fetchResult.body,
+            nowOverride: nowOverride,
+          ),
         );
       }
     } catch (e) {
@@ -568,8 +753,6 @@ class UpdateService {
         currentVersion,
         'Tidak dapat terhubung ke server pembaruan: $e',
       );
-    } finally {
-      client.close();
     }
   }
 

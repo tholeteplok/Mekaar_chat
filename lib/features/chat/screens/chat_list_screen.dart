@@ -149,6 +149,9 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
 
     try {
       final updateService = ref.read(updateServiceProvider);
+      final shouldCheck = await updateService.shouldRunAutomaticUpdateCheck();
+      if (!shouldCheck || !mounted || _updatePromptShownThisSession) return;
+
       final info = await updateService.checkForUpdate();
 
       if (!mounted || _updatePromptShownThisSession) return;
