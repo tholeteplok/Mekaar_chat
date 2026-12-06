@@ -20,9 +20,34 @@ import '../services/aegis_shredder_service.dart';
 import '../services/media_upload_service.dart';
 import 'reconnect_policy.dart';
 
+/// Hasil eksekusi penghapusan riwayat room (`burn_on_exit` / `scheduled_wipe`) (P2-2).
+enum RoomDeletionOutcome {
+  completed,
+  heldByLegalHold,
+  failed,
+}
+
 class ChatRepository {
   final SupabaseService _supabaseService;
   final Future<void> Function(String url)? _deleteMediaByUrlOverride;
+
+  /// Mengenali penolakan RPC akibat Legal Hold (`LEGAL_HOLD_BLOCKED: ...`).
+  static bool isLegalHoldBlockedError(Object error) {
+    return error.toString().toUpperCase().contains('LEGAL_HOLD_BLOCKED');
+  }
+
+  /// Menghitung batas waktu baca efektif room dengan memilih stempel terbaru
+  /// antara `last_read_at` server dan penanda baca lokal (`local_last_read_at`) (P1-2).
+  static DateTime? resolveEffectiveLastReadAt({
+    DateTime? serverLastReadAt,
+    DateTime? localLastReadAt,
+  }) {
+    final serverUtc = serverLastReadAt?.toUtc();
+    final localUtc = localLastReadAt?.toUtc();
+    if (serverUtc == null) return localUtc;
+    if (localUtc == null) return serverUtc;
+    return localUtc.isAfter(serverUtc) ? localUtc : serverUtc;
+  }
 
   @visibleForTesting
   static bool isMessagePersistenceEqual(Message a, Message b) {
@@ -772,14 +797,23 @@ class ChatRepository {
         }
 
         final myLastRead = myParticipant?['last_read_at'] as String?;
-        if (myLastRead != null) {
-          myLastReadTime = DateTime.tryParse(myLastRead);
+        final serverLastReadTime =
+            myLastRead != null ? DateTime.tryParse(myLastRead)?.toUtc() : null;
+        final localLastReadTime =
+            await LocalMessageDatabase.instance.getRoomLocalLastReadAt(roomId);
+        final effectiveLastRead = resolveEffectiveLastReadAt(
+          serverLastReadAt: serverLastReadTime,
+          localLastReadAt: localLastReadTime,
+        );
+        myLastReadTime = effectiveLastRead ?? serverLastReadTime;
+
+        if (effectiveLastRead != null) {
           var unreadQuery = _supabaseService.client
               .from('messages')
               .select('id')
               .eq('room_id', roomId)
               .neq('sender_id', userId)
-              .gt('created_at', myLastRead)
+              .gt('created_at', effectiveLastRead.toIso8601String())
               .eq('is_deleted', false);
 
           if (myHistoryCleared != null) {
@@ -2134,16 +2168,21 @@ class ChatRepository {
         msgRoomId,
         newContent,
       );
-      // envelope == null berarti lawan dipastikan sudah tidak punya kunci
-      // publik lagi (kasus langka) — pertahankan sebagai plaintext eksplisit
-      // hanya dalam kondisi itu.
-      return envelope ?? newContent;
+      if (envelope == null) {
+        throw Exception(
+          'Kunci enkripsi penerima belum aktif. Edit ditahan demi keamanan (Fail-Closed).',
+        );
+      }
+      return envelope;
     } on E2eeUnavailableException catch (e) {
       throw Exception('Gagal mengenkripsi ulang pesan, coba lagi. ($e)');
     }
   }
 
-  Future<void> markRoomRead(String roomId) async {
+  Future<void> markRoomRead(
+    String roomId, {
+    bool publishReceipt = true,
+  }) async {
     final userId = _supabaseService.currentUserId;
     if (userId != null) {
       try {
@@ -2154,6 +2193,10 @@ class ChatRepository {
             .eq('room_id', roomId)
             .eq('profile_id', userId);
       } catch (_) {}
+    }
+
+    if (!publishReceipt) {
+      return;
     }
 
     try {
@@ -2918,9 +2961,36 @@ class ChatRepository {
   }
 
   /// Eksekusi pembersihan riwayat chat sekarang (manual / timer terpicu).
-  /// Memanggil RPC `execute_room_scheduled_wipe`.
-  Future<int> executeRoomScheduledWipe(String roomId) async {
-    // 0ms Instant Local Memory Eviction: Kosongkan pool RAM dan pancarkan list kosong seketika
+  /// Memanggil RPC `execute_room_scheduled_wipe` terlebih dahulu (P2-2).
+  /// Jika ditahan oleh Legal Hold server (`LEGAL_HOLD_BLOCKED`), data lokal tetap
+  /// dipertahankan dan mengembalikan status [RoomDeletionOutcome.heldByLegalHold].
+  Future<({RoomDeletionOutcome outcome, int deletedCount})>
+      executeRoomScheduledWipe(
+    String roomId, {
+    @visibleForTesting Future<int> Function(String roomId)? rpcOverride,
+  }) async {
+    final int deletedCount;
+    try {
+      if (rpcOverride != null) {
+        deletedCount = await rpcOverride(roomId);
+      } else {
+        final result = await _supabaseService.client.rpc(
+          'execute_room_scheduled_wipe',
+          params: {'p_room_id': roomId},
+        );
+        deletedCount = (result as int?) ?? 0;
+      }
+    } catch (e) {
+      if (isLegalHoldBlockedError(e)) {
+        return (
+          outcome: RoomDeletionOutcome.heldByLegalHold,
+          deletedCount: 0,
+        );
+      }
+      return (outcome: RoomDeletionOutcome.failed, deletedCount: 0);
+    }
+
+    // Server sukses menghapus: bersihkan pool RAM, SQLCipher, & reset jadwal lokal
     final pool = _activeRoomMessagePools[roomId];
     final controller = _activeRoomControllers[roomId];
     if (pool != null) {
@@ -2933,7 +3003,6 @@ class ChatRepository {
       }
     }
 
-    // Await pembersihan SQLite lokal agar tuntas sebelum stream provider direfresh
     await LocalMessageDatabase.instance.deleteRoomMessages(roomId);
     await LocalMessageDatabase.instance.deleteRoomCalls(roomId);
     unawaited(
@@ -2944,15 +3013,7 @@ class ChatRepository {
         targetAtUtc: null,
       ),
     );
-    try {
-      final result = await _supabaseService.client.rpc(
-        'execute_room_scheduled_wipe',
-        params: {'p_room_id': roomId},
-      );
-      return (result as int?) ?? 0;
-    } catch (_) {
-      return 0;
-    }
+    return (outcome: RoomDeletionOutcome.completed, deletedCount: deletedCount);
   }
 
   /// Set status Burn on Exit (Hapus pesan saat keluar layar obrolan).
@@ -2977,10 +3038,31 @@ class ChatRepository {
     }
   }
 
-  /// Eksekusi penghapusan pesan saat keluar room (Burn on Exit).
-  /// Menghapus jejak lokal (memori, SQLite, file cache OS) dan riwayat di server.
-  Future<void> executeRoomBurnOnExit(String roomId) async {
-    // 1. Bersihkan cache in-memory dan pool room agar gelembung pesan tidak tersisa di RAM
+  /// Eksekusi penghapusan pesan saat keluar room (Burn on Exit) (P2-2).
+  /// Memanggil RPC `execute_room_burn_on_exit` terlebih dahulu sebelum menghapus
+  /// jejak lokal (memori, SQLite, cache OS). Jika ditahan Legal Hold server,
+  /// data lokal tidak dihapus dan mengembalikan [RoomDeletionOutcome.heldByLegalHold].
+  Future<RoomDeletionOutcome> executeRoomBurnOnExit(
+    String roomId, {
+    @visibleForTesting Future<void> Function(String roomId)? rpcOverride,
+  }) async {
+    try {
+      if (rpcOverride != null) {
+        await rpcOverride(roomId);
+      } else {
+        await _supabaseService.client.rpc(
+          'execute_room_burn_on_exit',
+          params: {'p_room_id': roomId},
+        );
+      }
+    } catch (e) {
+      if (isLegalHoldBlockedError(e)) {
+        return RoomDeletionOutcome.heldByLegalHold;
+      }
+      return RoomDeletionOutcome.failed;
+    }
+
+    // Server sukses membakar: bersihkan cache RAM, SQLCipher, & file cache temporer
     _decryptedContentCache.clear();
     _decryptedUpdatedAtCache.clear();
     final pool = _activeRoomMessagePools[roomId];
@@ -2992,20 +3074,10 @@ class ChatRepository {
       }
     }
 
-    // 2. Bersihkan baris pesan dan riwayat panggilan dari database lokal SQLCipher
-    unawaited(LocalMessageDatabase.instance.deleteRoomMessages(roomId));
-    unawaited(LocalMessageDatabase.instance.deleteRoomCalls(roomId));
-
-    // 3. Bersihkan file media/audio sementara di cache OS
+    await LocalMessageDatabase.instance.deleteRoomMessages(roomId);
+    await LocalMessageDatabase.instance.deleteRoomCalls(roomId);
     unawaited(_cleanupTemporaryCache());
-
-    // 4. Perintahkan backend Supabase untuk menghapus pesan di server
-    try {
-      await _supabaseService.client.rpc(
-        'execute_room_burn_on_exit',
-        params: {'p_room_id': roomId},
-      );
-    } catch (_) {}
+    return RoomDeletionOutcome.completed;
   }
 
   /// Membersihkan file temporer gambar dan audio rekaman agar tidak meninggalkan jejak forensik.

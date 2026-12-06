@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/navigation/app_navigator.dart';
+import '../../../core/widgets/mekaar_dialog.dart';
+import '../../../data/repositories/chat_repository.dart';
 import '../../../data/services/local_message_database.dart';
 import '../providers/chat_provider.dart';
 
@@ -333,8 +336,20 @@ class ChatScreenController extends ChangeNotifier {
   Future<void> triggerLocalScheduledWipe() async {
     if (_isDisposed) return;
     try {
-      await ref.read(chatRepositoryProvider).executeRoomScheduledWipe(chatId);
-      if (!_isDisposed && isMounted()) {
+      final res = await ref
+          .read(chatRepositoryProvider)
+          .executeRoomScheduledWipe(chatId);
+      if (res.outcome == RoomDeletionOutcome.heldByLegalHold) {
+        _showLegalHoldBlockedDialog(
+          title: 'Pembersihan Ditahan',
+          message:
+              'Riwayat ruangan ini belum dapat dibersihkan dari server karena salah satu peserta sedang dalam penahanan hukum (legal hold). Pesan masih tersimpan di server dan tetap dapat dilihat peserta lain.',
+        );
+        return;
+      }
+      if (res.outcome == RoomDeletionOutcome.completed &&
+          !_isDisposed &&
+          isMounted()) {
         ref.invalidate(chatMessagesProvider(chatId));
         if (_scheduledWipeMode == 'one_shot') {
           _scheduledWipeMode = 'off';
@@ -350,11 +365,45 @@ class ChatScreenController extends ChangeNotifier {
     if (_burnTriggered || !_burnOnExit || _isDisposed) return;
     _burnTriggered = true;
     try {
-      await ref.read(chatRepositoryProvider).executeRoomBurnOnExit(chatId);
-      if (!_isDisposed && isMounted()) {
+      final outcome = await ref
+          .read(chatRepositoryProvider)
+          .executeRoomBurnOnExit(chatId);
+      if (outcome == RoomDeletionOutcome.heldByLegalHold) {
+        _showLegalHoldBlockedDialog(
+          title: 'Penghapusan Ditahan',
+          message:
+              'Riwayat ruangan ini belum dapat dihapus dari server karena salah satu peserta sedang dalam penahanan hukum (legal hold). Pesan masih tersimpan di server dan tetap dapat dilihat peserta lain.',
+        );
+        return;
+      }
+      if (outcome == RoomDeletionOutcome.completed &&
+          !_isDisposed &&
+          isMounted()) {
         ref.invalidate(chatMessagesProvider(chatId));
       }
     } catch (_) {}
+  }
+
+  void _showLegalHoldBlockedDialog({
+    required String title,
+    required String message,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final navContext = AppNavigator.currentContext;
+      if (navContext == null || !navContext.mounted) return;
+      MekaarDialog.showConfirmation<void>(
+        context: navContext,
+        barrierDismissible: true,
+        title: title,
+        message: message,
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.of(navContext).pop(),
+            child: const Text('Mengerti'),
+          ),
+        ],
+      );
+    });
   }
 
   /// Memperbarui preferensi View Once lokal.

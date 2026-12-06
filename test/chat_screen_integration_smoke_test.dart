@@ -58,7 +58,10 @@ class FakeChatRoomsNotifier
 
 class FakeChatActionsNotifier extends Fake implements ChatActionsNotifier {
   @override
-  Future<void> markRoomRead(String roomId) async {}
+  Future<void> markRoomRead(
+    String roomId, {
+    bool publishReceipt = true,
+  }) async {}
 
   @override
   Future<void> stopLiveLocationShare({bool markEnded = true}) async {}
@@ -126,7 +129,10 @@ class FakeChatRepository extends Fake implements ChatRepository {
   Future<int> purgeExpiredMessages({String? targetRoomId}) async => 0;
 
   @override
-  Future<void> markRoomRead(String roomId) async {}
+  Future<void> markRoomRead(
+    String roomId, {
+    bool publishReceipt = true,
+  }) async {}
 
   @override
   bool canForwardMessage(

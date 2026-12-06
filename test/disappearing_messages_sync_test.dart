@@ -132,8 +132,11 @@ void main() {
       final emittedBatches = <List<Message>>[];
       controller.stream.listen(emittedBatches.add);
 
-      // Panggil eksekusi pembersihan terjadwal
-      await repo.executeRoomScheduledWipe(testRoomId);
+      // Panggil eksekusi pembersihan terjadwal dengan simulasi RPC sukses
+      await repo.executeRoomScheduledWipe(
+        testRoomId,
+        rpcOverride: (_) async => 1,
+      );
 
       // Verifikasi pool RAM seketika kosong dan stream memancarkan []
       expect(messagePool.isEmpty, isTrue);

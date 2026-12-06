@@ -33,7 +33,7 @@ class LocalMessageDatabase {
   static const String _groupSenderKeysTableName = 'group_sender_keys';
   static const String _groupSenderStatesTableName = 'group_sender_states';
   static const String _groupSkippedKeysTableName = 'group_skipped_keys';
-  static const int _dbVersion = 8;
+  static const int _dbVersion = 9;
   static const int _sqlInChunkSize = 500;
   bool _ftsAvailable = true;
 
@@ -43,6 +43,7 @@ class LocalMessageDatabase {
   Database? _db;
   Completer<Database>? _dbInitCompleter;
   bool _isDecoy = false;
+  final Map<String, DateTime> _localLastReadMemory = <String, DateTime>{};
 
   /// Status apakah database yang aktif saat ini adalah mode Decoy
   bool get isDecoy => _isDecoy;
@@ -155,6 +156,13 @@ class LocalMessageDatabase {
             try {
               await db.execute(
                 'ALTER TABLE $_tableName ADD COLUMN is_forwarded INTEGER NOT NULL DEFAULT 0',
+              );
+            } catch (_) {}
+          }
+          if (oldVersion < 9) {
+            try {
+              await db.execute(
+                'ALTER TABLE $_roomsCacheTableName ADD COLUMN local_last_read_at TEXT',
               );
             } catch (_) {}
           }
@@ -497,6 +505,7 @@ class LocalMessageDatabase {
         scheduled_wipe_mode TEXT DEFAULT 'off',
         scheduled_wipe_time TEXT,
         scheduled_wipe_target_at TEXT,
+        local_last_read_at TEXT,
         raw_json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       )
@@ -645,6 +654,7 @@ class LocalMessageDatabase {
             'scheduled_wipe_mode',
             'scheduled_wipe_time',
             'scheduled_wipe_target_at',
+            'local_last_read_at',
           ],
         );
         for (final row in existingRows) {
@@ -700,6 +710,9 @@ class LocalMessageDatabase {
           'scheduled_wipe_mode': wipeMode,
           'scheduled_wipe_time': wipeTime,
           'scheduled_wipe_target_at': wipeTarget,
+          'local_last_read_at':
+              (existingWipe?['local_last_read_at'] as String?) ??
+                  _localLastReadMemory[roomId]?.toUtc().toIso8601String(),
           'raw_json': rawJson,
           'updated_at': timestampStr,
         }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -707,6 +720,59 @@ class LocalMessageDatabase {
       await batch.commit(noResult: true);
     } catch (e) {
       _logger.w('Gagal menyimpan local rooms cache: $e');
+    }
+  }
+
+  /// Menyimpan penanda baca lokal room (digunakan agar badge unread milik
+  /// pengguna sendiri tetap bersih saat Bukti Baca dimatikan - P1-2).
+  Future<void> saveRoomLocalLastReadAt(
+    String roomId,
+    DateTime readAtUtc,
+  ) async {
+    final targetUtc = readAtUtc.toUtc();
+    final memExisting = _localLastReadMemory[roomId];
+    if (memExisting == null || targetUtc.isAfter(memExisting)) {
+      _localLastReadMemory[roomId] = targetUtc;
+    }
+    try {
+      final db = await database;
+      final existing = await getRoomLocalLastReadAt(roomId);
+      if (existing != null && !targetUtc.isAfter(existing.toUtc())) {
+        return;
+      }
+      await db.update(
+        _roomsCacheTableName,
+        {'local_last_read_at': targetUtc.toIso8601String()},
+        where: 'room_id = ?',
+        whereArgs: [roomId],
+      );
+    } catch (e) {
+      _logger.d('Gagal menyimpan local_last_read_at ($roomId): $e');
+    }
+  }
+
+  /// Mengambil penanda baca lokal room bila tersimpan di SQLCipher cache (P1-2).
+  Future<DateTime?> getRoomLocalLastReadAt(String roomId) async {
+    final memExisting = _localLastReadMemory[roomId];
+    try {
+      final db = await database;
+      final rows = await db.query(
+        _roomsCacheTableName,
+        columns: ['local_last_read_at'],
+        where: 'room_id = ?',
+        whereArgs: [roomId],
+        limit: 1,
+      );
+      if (rows.isEmpty) return memExisting;
+      final raw = rows.first['local_last_read_at'] as String?;
+      final dbTs = (raw == null || raw.isEmpty)
+          ? null
+          : DateTime.tryParse(raw)?.toUtc();
+      if (dbTs == null) return memExisting;
+      if (memExisting == null) return dbTs;
+      return memExisting.isAfter(dbTs) ? memExisting : dbTs;
+    } catch (_) {
+      return memExisting;
     }
   }
 
@@ -1584,6 +1650,7 @@ class LocalMessageDatabase {
             'scheduled_wipe_mode',
             'scheduled_wipe_time',
             'scheduled_wipe_target_at',
+            'local_last_read_at',
           ],
           where:
               "scheduled_wipe_mode != 'off' AND scheduled_wipe_target_at IS NOT NULL",

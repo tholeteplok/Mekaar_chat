@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
-import 'package:mime/mime.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import '../../core/constants/media_attachment_limits.dart';
@@ -59,32 +58,6 @@ class MediaUploadService {
       MediaAttachmentLimits.serverBucketHardLimitBytes;
 
   MediaUploadService(this._client);
-
-  /// Uploads [file] to chat-media bucket under [roomId] folder.
-  /// Returns the public URL of the uploaded file.
-  @Deprecated(
-    'Gunakan uploadEncryptedChatMedia agar tidak ada byte plaintext di bucket chat-media (S-05).',
-  )
-  Future<String> uploadChatMedia(File file, String roomId) async {
-    final length = await file.length();
-    if (length > maxFileSizeBytes) {
-      throw Exception('Ukuran berkas melebihi batas maksimal 15 MB.');
-    }
-
-    final mimeType = lookupMimeType(file.path) ?? 'application/octet-stream';
-    final ext = _extensionFromFileOrMime(file.path, mimeType);
-    final randomBlobId = const Uuid().v4();
-    final storagePath = 'blobs/$randomBlobId$ext';
-
-    final bytes = await file.readAsBytes();
-    await _client.storage.from('chat-media').uploadBinary(
-      storagePath,
-      bytes,
-      fileOptions: FileOptions(contentType: mimeType, upsert: false),
-    );
-
-    return _client.storage.from('chat-media').getPublicUrl(storagePath);
-  }
 
   /// Uploads and encrypts [file] before storing it in Supabase Storage.
   /// Menghapus jejak metadata (roomId, userId, timestamp, dan ekstensi file)
@@ -268,40 +241,6 @@ class MediaUploadService {
     } finally {
       httpClient.close(force: false);
     }
-  }
-
-  String _extensionFromFileOrMime(String filePath, String mimeType) {
-    final dotIdx = filePath.lastIndexOf('.');
-    if (dotIdx != -1 && dotIdx < filePath.length - 1) {
-      final ext = filePath.substring(dotIdx).toLowerCase();
-      if (!ext.contains(' ') && ext.length <= 10) {
-        return ext;
-      }
-    }
-    return _extensionFromMime(mimeType);
-  }
-
-  String _extensionFromMime(String mimeType) {
-    if (mimeType.startsWith('image/jpeg')) { return '.jpg'; }
-    if (mimeType.startsWith('image/png')) { return '.png'; }
-    if (mimeType.startsWith('image/gif')) { return '.gif'; }
-    if (mimeType.startsWith('image/webp')) { return '.webp'; }
-    if (mimeType.startsWith('video/mp4')) { return '.mp4'; }
-    if (mimeType.startsWith('audio/mpeg')) { return '.mp3'; }
-    if (mimeType.startsWith('audio/aac')) { return '.aac'; }
-    if (mimeType.startsWith('audio/wav')) { return '.wav'; }
-    if (mimeType.startsWith('audio/m4a') ||
-        mimeType.startsWith('audio/x-m4a')) { return '.m4a'; }
-    if (mimeType.contains('pdf')) { return '.pdf'; }
-    if (mimeType.contains('word') || mimeType.contains('document')) { return '.docx'; }
-    if (mimeType.contains('excel') || mimeType.contains('sheet')) { return '.xlsx'; }
-    if (mimeType.contains('presentation') || mimeType.contains('powerpoint')) { return '.pptx'; }
-    if (mimeType.contains('text/plain')) { return '.txt'; }
-    if (mimeType.contains('csv')) { return '.csv'; }
-    if (mimeType.contains('zip')) { return '.zip'; }
-    if (mimeType.contains('x-rar')) { return '.rar'; }
-    if (mimeType.contains('7z')) { return '.7z'; }
-    return '';
   }
 
   /// Deletes a file from chat-media bucket by its public URL.

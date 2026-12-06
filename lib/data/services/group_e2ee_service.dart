@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:logger/logger.dart';
 
@@ -335,12 +335,16 @@ class GroupE2eeService {
   }
 
   /// Mengenkripsi teks pesan grup menggunakan Sender Key aktif kita.
+  /// Parameter [fixedNonce] hanya diperbolehkan pada mode debug/pengujian deterministik.
   Future<GroupMessageEnvelope> encryptGroupMessage({
     required String groupId,
     String senderId = 'me',
     required String plaintext,
-    Uint8List? fixedNonce,
+    @visibleForTesting Uint8List? fixedNonce,
   }) {
+    if (fixedNonce != null && !kDebugMode) {
+      throw StateError('fixedNonce hanya diizinkan pada mode pengujian.');
+    }
     return _withChainLock('enc:$groupId', () async {
       final currentKey = await _getOrGenerateOurSenderKeyUnlocked(groupId);
 

@@ -65,12 +65,18 @@ Template aplikasi perpesanan berbasis Flutter, Rust, dan Supabase yang bisa kamu
 | Key Exchange (KEX) | Diffie-Hellman over Curve25519 (X25519) | RFC 7748 |
 | Symmetric Cipher | ChaCha20-Poly1305 AEAD | RFC 8439 (Zero-Knowledge Payload) |
 | Key Derivation (KDF) | Argon2id + PBKDF2 Hybrid Fallback | Tahan serangan perangkat keras ASIC/GPU |
-| Memory Protection | Zeroize on Drop (Rust Native Memory Guard) | Pencegahan kebocoran kunci di memory dump RAM |
-| File Shredder | Multi-pass DoD 5220.22-M Overwriting | Pemusnahan data fisik media anti-forensik |
+| Memory Protection | Zeroize on Drop (Rust Native Memory Guard untuk Vault, SOS, & Kunci Database; kunci pesan 1:1 dikelola runtime Dart) | Mitigasi kebocoran kunci sensitif di RAM |
+| File Shredder | Overwrite 2-pass (acak + nol) + truncate; pada media flash, jaminan utama adalah crypto-erase kunci SQLCipher | Penghapusan aman berkas sementara & cache |
 | Call Verification (SAS) | 4-Emoji / Symbol Short Authentication String | Verifikasi visual anti Man-In-The-Middle (MITM) |
 | Device Storage | Android Keystore / iOS Keychain | Hardware-backed TPM / Secure Enclave |
-| Passcode Security | SHA-256 + 32-Byte Dynamic Salt + Lockout | 5x salah input = kunci otomatis 30 menit |
+| Passcode Security | Argon2id (19 MiB, t=2, p=1) + Lockout | 5x salah input = kunci otomatis 30 menit |
 | Network Security | TLS 1.3 + Supabase Row Level Security (RLS) | Otorisasi ketat per-baris pada PostgreSQL |
+
+### Model Ancaman & Batasan
+1. **Enkripsi 1:1 tanpa Forward Secrecy penuh:** Kompromi kunci identitas perangkat yang telah tersimpan dapat membuka riwayat pesan yang sudah didekripsi/disimpan pada sesi perangkat tersebut.
+2. **Cadangan Kunci Server:** Backup kunci di server dibungkus menggunakan Argon2id dari PIN 6 digit pengguna — jika database server bocor, ketahanan cadangan terhadap *brute-force offline* sebanding dengan entropi PIN pengguna.
+3. **Legal Hold Operator:** Penahanan hukum (*legal hold*) dapat menahan penghapusan riwayat pada fitur *Burn on Exit* dan pembersihan terjadwal; aplikasi memberitahukan pengguna terdampak secara eksplisit saat penghapusan ditahan.
+4. **Sanitasi Media Flash:** Pada penyimpanan berbasis *flash* (SSD/UFS/eMMC), mekanisme *wear-leveling* OS membuat penimpaan berkas tidak menjamin penghapusan fisik instan — perlindungan utama mengandalkan *crypto-erase* pada kunci SQLCipher.
 
 ```mermaid
 sequenceDiagram

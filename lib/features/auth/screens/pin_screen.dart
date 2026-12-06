@@ -311,9 +311,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
           }
 
           // Anti-Timing Attack Floor: Samarkan perbedaan waktu eksekusi
-          // antara Master, Decoy, dan Duress PIN
+          // antara Master, Decoy, dan Duress PIN (kontrol keamanan, tidak bergantung reduceMotion)
           final elapsed = stopwatch.elapsedMilliseconds;
-          if (elapsed < 450 && !context.reduceMotion) {
+          if (elapsed < 450) {
             await Future.delayed(Duration(milliseconds: 450 - elapsed));
           }
 
@@ -342,7 +342,7 @@ class _PinScreenState extends ConsumerState<PinScreen> {
       } else {
         if (mounted) {
           final elapsed = stopwatch.elapsedMilliseconds;
-          if (elapsed < 450 && !context.reduceMotion) {
+          if (elapsed < 450) {
             await Future.delayed(Duration(milliseconds: 450 - elapsed));
           }
 

@@ -15,7 +15,11 @@ import '../../../data/services/location_service.dart';
 import '../../../data/services/media_upload_service.dart';
 import '../../../data/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../settings/providers/privacy_provider.dart';
 import 'forwarding_protection_provider.dart';
+
+/// Fungsi murni evaluasi apakah sinyal Bukti Baca boleh dipublikasikan ke server/Broadcast (P1-2).
+bool shouldPublishReadReceipt(bool receiptsEnabled) => receiptsEnabled;
 
 // ─────────────────────────────────────────
 // Repository Provider
@@ -1227,12 +1231,26 @@ class ChatActionsNotifier {
   Future<void> markRoomRead(String roomId) async {
     final now = DateTime.now().toUtc();
     unawaited(NotificationService.cancelMessageNotification(roomId));
-    await _chatRepository.markRoomRead(roomId);
-    try {
-      if (_ref.exists(otherParticipantLastReadProvider(roomId))) {
-        _ref.read(otherParticipantLastReadProvider(roomId).notifier).broadcastRead(now);
-      }
-    } catch (_) {}
+    await LocalMessageDatabase.instance.saveRoomLocalLastReadAt(roomId, now);
+
+    final publishReceipt = shouldPublishReadReceipt(
+      _ref.read(readReceiptsProvider),
+    );
+    await _chatRepository.markRoomRead(
+      roomId,
+      publishReceipt: publishReceipt,
+    );
+
+    if (publishReceipt) {
+      try {
+        if (_ref.exists(otherParticipantLastReadProvider(roomId))) {
+          _ref
+              .read(otherParticipantLastReadProvider(roomId).notifier)
+              .broadcastRead(now);
+        }
+      } catch (_) {}
+    }
+
     _ref.read(chatRoomsProvider.notifier).refreshRooms();
   }
 
