@@ -6,6 +6,10 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:solar_icons/solar_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/dimensions.dart';
+import '../../../core/constants/typography.dart';
+import '../../../core/navigation/app_navigator.dart';
+import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/utils/permissions.dart';
 import '../../../core/widgets/call_audio_output_sheet.dart';
@@ -18,6 +22,7 @@ import '../../../data/services/turn_credentials_service.dart';
 import '../../../data/services/webrtc_signaling_service.dart';
 import '../../../data/services/wakelock_service.dart';
 import '../../settings/providers/privacy_provider.dart';
+import '../../auth/providers/auto_lock_provider.dart';
 import '../providers/screen_protection_provider.dart';
 import '../providers/call_state_provider.dart';
 import '../utils/call_audio_output_helper.dart';
@@ -121,6 +126,11 @@ class CallScreen extends ConsumerStatefulWidget {
   final String receiverId;
   final bool isCaller;
   final String callType;
+  final bool isMinimized;
+  final bool hideMiniOverlay;
+  final VoidCallback? onMinimize;
+  final VoidCallback? onMaximize;
+  final VoidCallback? onCallClosed;
 
   const CallScreen({
     super.key,
@@ -131,6 +141,11 @@ class CallScreen extends ConsumerStatefulWidget {
     required this.receiverId,
     required this.isCaller,
     required this.callType,
+    this.isMinimized = false,
+    this.hideMiniOverlay = false,
+    this.onMinimize,
+    this.onMaximize,
+    this.onCallClosed,
   });
 
   @override
@@ -1188,10 +1203,25 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _hasPopped = true;
     setState(() => _allowPop = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && Navigator.of(context).canPop()) {
+      if (!mounted) return;
+      if (widget.onCallClosed != null) {
+        widget.onCallClosed!();
+      } else if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       }
     });
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!widget.isMinimized &&
+        widget.onMinimize != null &&
+        !_isEnding &&
+        !_isDisposed) {
+      widget.onMinimize!();
+      return true;
+    }
+    return super.didPopRoute();
   }
 
   Future<void> _cleanUp() async {
@@ -1290,6 +1320,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isMinimized) {
+      if (_shouldHideMiniOverlay()) {
+        return const SizedBox.shrink();
+      }
+      return _buildMinimizedPipOverlay(context);
+    }
+
     final protection = ref
         .watch(roomScreenProtectionProvider(widget.roomId))
         .valueOrNull;
@@ -1297,7 +1334,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) {
-          _hangup();
+          if (widget.onMinimize != null && !_isEnding) {
+            widget.onMinimize!();
+          } else {
+            _hangup();
+          }
         }
       },
       child: Scaffold(
@@ -1335,7 +1376,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                 ),
               ),
 
-            // 2. Bar Atas: E2EE Emoji Badge & Screen Protection Badge
+            // 2. Bar Atas: Tombol Minimize, E2EE Emoji Badge & Screen Protection Badge
             Positioned(
               top: 8,
               left: 16,
@@ -1344,13 +1385,50 @@ class _CallScreenState extends ConsumerState<CallScreen>
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    CallE2eeBadge(
-                      callId: _currentCallId ?? widget.roomId,
-                      myUserId: _myUserId ?? '',
-                      remoteUserId: widget.isCaller
-                          ? widget.receiverId
-                          : widget.callerId,
-                      chatName: widget.chatName,
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (widget.onMinimize != null && !_isEnding) ...[
+                          Semantics(
+                            label: 'Minimalkan panggilan',
+                            button: true,
+                            child: Tooltip(
+                              message: 'Minimalkan panggilan',
+                              child: Material(
+                                color: Colors.black.withValues(alpha: 0.45),
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: () {
+                                    HapticService.trigger(
+                                      MekaarHapticIntent.selection,
+                                    );
+                                    widget.onMinimize!();
+                                  },
+                                  child: const SizedBox(
+                                    width: 38,
+                                    height: 38,
+                                    child: Icon(
+                                      Icons.keyboard_arrow_down_rounded,
+                                      color: Colors.white,
+                                      size: 24,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        CallE2eeBadge(
+                          callId: _currentCallId ?? widget.roomId,
+                          myUserId: _myUserId ?? '',
+                          remoteUserId: widget.isCaller
+                              ? widget.receiverId
+                              : widget.callerId,
+                          chatName: widget.chatName,
+                        ),
+                      ],
                     ),
                     if (protection?.effective ?? true)
                       Flexible(
@@ -1678,6 +1756,321 @@ class _CallScreenState extends ConsumerState<CallScreen>
                   ),
                 ],
               ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool _shouldHideMiniOverlay() {
+    if (widget.hideMiniOverlay) return true;
+    final routeName = AppNavigator.currentRouteName;
+    if (routeName == AppRoutes.pin || routeName == AppRoutes.splash) {
+      return true;
+    }
+    try {
+      if (ref.read(authProvider).isDecoyActive) return true;
+      if (ref.read(autoLockControllerProvider).isLockScreenActive) return true;
+    } catch (_) {}
+    return false;
+  }
+
+  String get _miniStatusText {
+    if (_connectedAt != null) {
+      final seconds = DateTime.now().difference(_connectedAt!).inSeconds;
+      final m = (seconds ~/ 60).toString().padLeft(2, '0');
+      final s = (seconds % 60).toString().padLeft(2, '0');
+      return '$m:$s';
+    }
+    return _callStatus;
+  }
+
+  Widget _buildMinimizedPipOverlay(BuildContext context) {
+    return CallFloatingPipView(
+      isVideoCall: _isVideoCall,
+      chatName: widget.chatName,
+      avatarUrl: _avatarUrl,
+      statusText: _miniStatusText,
+      remoteRenderer: _remoteRenderer,
+      isEnding: _isEnding,
+      onMaximize: () {
+        HapticService.trigger(MekaarHapticIntent.selection);
+        widget.onMaximize?.call();
+      },
+      onHangup: _hangup,
+    );
+  }
+}
+
+/// Jendela melayang (*draggable*) saat panggilan video/suara diminimalkan.
+class CallFloatingPipView extends StatefulWidget {
+  final bool isVideoCall;
+  final String chatName;
+  final String? avatarUrl;
+  final String statusText;
+  final RTCVideoRenderer? remoteRenderer;
+  final bool isEnding;
+  final VoidCallback? onMaximize;
+  final VoidCallback? onHangup;
+
+  const CallFloatingPipView({
+    super.key,
+    required this.isVideoCall,
+    required this.chatName,
+    required this.statusText,
+    this.avatarUrl,
+    this.remoteRenderer,
+    this.isEnding = false,
+    this.onMaximize,
+    this.onHangup,
+  });
+
+  @override
+  State<CallFloatingPipView> createState() => _CallFloatingPipViewState();
+}
+
+class _CallFloatingPipViewState extends State<CallFloatingPipView> {
+  Offset? _pipOffset;
+  bool _isDragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final pipSize =
+        widget.isVideoCall ? const Size(124, 176) : const Size(220, 58);
+    final defaultOffset = Offset(
+      media.size.width - media.padding.right - pipSize.width - 12,
+      media.padding.top + 64,
+    );
+
+    final minX = media.padding.left + 12;
+    final maxX = (media.size.width - media.padding.right - pipSize.width - 12)
+        .clamp(minX, double.infinity);
+    final minY = media.padding.top + 12;
+    final maxY = (media.size.height - media.padding.bottom - pipSize.height - 12)
+        .clamp(minY, double.infinity);
+
+    final rawOffset = _pipOffset ?? defaultOffset;
+    final resolvedOffset = _isDragging
+        ? Offset(
+            rawOffset.dx.clamp(minX, maxX).toDouble(),
+            rawOffset.dy.clamp(minY, maxY).toDouble(),
+          )
+        : clampAndSnapPipOffset(
+            offset: rawOffset,
+            screenSize: media.size,
+            padding: media.padding,
+            pipSize: pipSize,
+          );
+
+    return Stack(
+      children: [
+        Positioned(
+          left: resolvedOffset.dx,
+          top: resolvedOffset.dy,
+          width: pipSize.width,
+          height: pipSize.height,
+          child: GestureDetector(
+            onPanStart: (_) {
+              setState(() {
+                _isDragging = true;
+                _pipOffset = resolvedOffset;
+              });
+            },
+            onPanUpdate: (details) {
+              final current = _pipOffset ?? resolvedOffset;
+              setState(() {
+                _pipOffset = current + details.delta;
+              });
+            },
+            onPanEnd: (_) {
+              final current = _pipOffset ?? resolvedOffset;
+              setState(() {
+                _isDragging = false;
+                _pipOffset = clampAndSnapPipOffset(
+                  offset: current,
+                  screenSize: media.size,
+                  padding: media.padding,
+                  pipSize: pipSize,
+                );
+              });
+            },
+            onPanCancel: () {
+              setState(() => _isDragging = false);
+            },
+            onTap: widget.onMaximize,
+            child: widget.isVideoCall
+                ? _buildVideoMiniCard(context)
+                : _buildVoiceMiniPill(context),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVideoMiniCard(BuildContext context) {
+    final renderer = widget.remoteRenderer;
+    final hasRemoteVideo = renderer != null && renderer.srcObject != null;
+
+    return Semantics(
+      label: 'Panggilan video diminimalkan, ketuk untuk memperbesar',
+      button: true,
+      child: Material(
+        color: MekaarColors.surfaceDark,
+        elevation: 10,
+        borderRadius: BorderRadius.circular(MekaarRadius.lg),
+        clipBehavior: Clip.antiAlias,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(MekaarRadius.lg),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.22),
+              width: 1.5,
+            ),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (hasRemoteVideo)
+                RTCVideoView(
+                  renderer,
+                  objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                )
+              else
+                Container(
+                  color: MekaarColors.backgroundDark,
+                  child: Center(
+                    child: Avatar(
+                      initial: widget.chatName.isNotEmpty
+                          ? widget.chatName[0].toUpperCase()
+                          : 'U',
+                      imageUrl: widget.avatarUrl,
+                      size: 56,
+                    ),
+                  ),
+                ),
+              Positioned(
+                top: 6,
+                right: 6,
+                child: _buildMiniHangupButton(size: 28, iconSize: 15),
+              ),
+              Positioned(
+                left: 6,
+                right: 6,
+                bottom: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.65),
+                    borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                  ),
+                  child: Text(
+                    widget.statusText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: MekaarTypography.caption.copyWith(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVoiceMiniPill(BuildContext context) {
+    return Semantics(
+      label: 'Panggilan suara diminimalkan, ketuk untuk memperbesar',
+      button: true,
+      child: Material(
+        color: MekaarColors.surfaceDark,
+        elevation: 10,
+        borderRadius: BorderRadius.circular(29),
+        clipBehavior: Clip.antiAlias,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(29),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.18),
+              width: 1.2,
+            ),
+          ),
+          child: Row(
+            children: [
+              Avatar(
+                initial: widget.chatName.isNotEmpty
+                    ? widget.chatName[0].toUpperCase()
+                    : 'U',
+                imageUrl: widget.avatarUrl,
+                size: 36,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.chatName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MekaarTypography.caption.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      widget.statusText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MekaarTypography.caption.copyWith(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 6),
+              _buildMiniHangupButton(size: 32, iconSize: 17),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMiniHangupButton({
+    required double size,
+    required double iconSize,
+  }) {
+    return Semantics(
+      label: 'Akhiri panggilan',
+      button: true,
+      child: Material(
+        color: MekaarColors.sosRed,
+        shape: const CircleBorder(),
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: widget.isEnding ? null : widget.onHangup,
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Icon(
+              MekaarIcons.callEnd,
+              color: Colors.white,
+              size: iconSize,
             ),
           ),
         ),

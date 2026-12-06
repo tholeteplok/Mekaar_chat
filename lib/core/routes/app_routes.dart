@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mekaar_chat/features/auth/screens/forgot_password_screen.dart';
 import 'package:mekaar_chat/features/auth/screens/new_password_screen.dart';
 import 'package:mekaar_chat/features/auth/screens/set_username_screen.dart';
@@ -43,7 +44,7 @@ import 'package:mekaar_chat/features/sos/screens/sos_active_screen.dart';
 import 'package:mekaar_chat/features/sos/screens/sos_drill_screen.dart';
 import 'package:mekaar_chat/features/sos/screens/video_emergency_screen.dart';
 import 'package:mekaar_chat/features/map/screens/location_map_screen.dart';
-import 'package:mekaar_chat/features/chat/screens/call_screen.dart';
+import 'package:mekaar_chat/features/chat/providers/call_state_provider.dart';
 import 'package:mekaar_chat/features/chat/screens/my_qr_screen.dart';
 import 'package:mekaar_chat/features/chat/screens/contact_qr_scan_screen.dart';
 import 'package:mekaar_chat/features/chat/screens/contact_settings_screen.dart';
@@ -229,16 +230,12 @@ class AppRoutes {
 
       case AppRoutes.call:
         final args = settings.arguments as Map<String, dynamic>? ?? {};
-        return MekaarPageRoute(
-          builder: (_) => CallScreen(
-            callId: args['callId'] as String?,
-            roomId: args['roomId'],
-            chatName: args['chatName'],
-            callerId: args['callerId'],
-            receiverId: args['receiverId'],
-            isCaller: args['isCaller'] ?? false,
-            callType: args['callType'] ?? 'voice',
-          ),
+        return PageRouteBuilder<void>(
+          opaque: false,
+          barrierColor: Colors.transparent,
+          transitionDuration: Duration.zero,
+          reverseTransitionDuration: Duration.zero,
+          pageBuilder: (_, _, _) => _ActiveCallLauncherPage(args: args),
         );
 
       case AppRoutes.guardian:
@@ -448,5 +445,55 @@ class AppRoutes {
           ),
         );
     }
+  }
+}
+
+/// Rute peluncur transparan untuk memulai/memaksimalkan sesi panggilan di
+/// [ActiveCallOverlay] tanpa mengganti/menumpuk halaman pada Navigator utama.
+class _ActiveCallLauncherPage extends ConsumerStatefulWidget {
+  const _ActiveCallLauncherPage({required this.args});
+
+  final Map<String, dynamic> args;
+
+  @override
+  ConsumerState<_ActiveCallLauncherPage> createState() =>
+      _ActiveCallLauncherPageState();
+}
+
+class _ActiveCallLauncherPageState
+    extends ConsumerState<_ActiveCallLauncherPage> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final args = widget.args;
+      final callId = args['callId'] as String?;
+      final roomId = args['roomId'] as String? ?? '';
+      ref.read(activeCallOverlayProvider.notifier).startSession(
+            ActiveCallSession(
+              callId: callId,
+              roomId: roomId,
+              chatName: args['chatName'] as String? ?? 'Panggilan',
+              callerId: args['callerId'] as String? ?? '',
+              receiverId: args['receiverId'] as String? ?? '',
+              isCaller: args['isCaller'] as bool? ?? false,
+              callType: args['callType'] as String? ?? 'voice',
+              sessionKey:
+                  '${callId ?? roomId}_${DateTime.now().microsecondsSinceEpoch}',
+            ),
+          );
+      final nav = Navigator.of(context);
+      if (nav.canPop()) {
+        nav.pop();
+      } else {
+        nav.pushReplacementNamed(AppRoutes.home);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const SizedBox.shrink();
   }
 }

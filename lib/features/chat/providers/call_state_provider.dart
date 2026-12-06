@@ -1,6 +1,135 @@
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Provider untuk melacak ID panggilan yang sedang aktif di perangkat ini.
 /// Digunakan oleh CallInvitationListener untuk menolak panggilan masuk baru (busy)
 /// jika user sedang aktif dalam panggilan lain.
 final activeCallIdProvider = StateProvider<String?>((ref) => null);
+
+/// Data sesi panggilan yang di-host di overlay persisten tingkat aplikasi
+/// sehingga status WebRTC, audio Bluetooth, dan renderer video tetap hidup
+/// saat pengguna meminimalkan panggilan untuk membuka chat lain.
+class ActiveCallSession {
+  final String? callId;
+  final String roomId;
+  final String chatName;
+  final String callerId;
+  final String receiverId;
+  final bool isCaller;
+  final String callType;
+  final String sessionKey;
+
+  const ActiveCallSession({
+    required this.callId,
+    required this.roomId,
+    required this.chatName,
+    required this.callerId,
+    required this.receiverId,
+    required this.isCaller,
+    required this.callType,
+    required this.sessionKey,
+  });
+
+  bool matchesTarget({String? callId, required String roomId}) {
+    if (callId != null &&
+        callId.isNotEmpty &&
+        this.callId != null &&
+        this.callId!.isNotEmpty) {
+      return this.callId == callId;
+    }
+    return this.roomId == roomId;
+  }
+}
+
+/// Status tampilan overlay panggilan aktif (layar penuh vs mini floating PiP).
+class ActiveCallOverlayState {
+  final ActiveCallSession? session;
+  final bool isMinimized;
+
+  const ActiveCallOverlayState({
+    this.session,
+    this.isMinimized = false,
+  });
+
+  bool get hasActiveSession => session != null;
+
+  ActiveCallOverlayState copyWith({
+    ActiveCallSession? session,
+    bool clearSession = false,
+    bool? isMinimized,
+  }) {
+    return ActiveCallOverlayState(
+      session: clearSession ? null : (session ?? this.session),
+      isMinimized: isMinimized ?? this.isMinimized,
+    );
+  }
+}
+
+/// Controller Riverpod untuk memulai, meminimalkan, memaksimalkan,
+/// dan menutup sesi panggilan di overlay persisten.
+class ActiveCallOverlayController
+    extends StateNotifier<ActiveCallOverlayState> {
+  ActiveCallOverlayController() : super(const ActiveCallOverlayState());
+
+  void startSession(ActiveCallSession session) {
+    final current = state.session;
+    if (current != null &&
+        current.matchesTarget(callId: session.callId, roomId: session.roomId)) {
+      if (state.isMinimized) {
+        state = state.copyWith(isMinimized: false);
+      }
+      return;
+    }
+    state = ActiveCallOverlayState(
+      session: session,
+      isMinimized: false,
+    );
+  }
+
+  void minimize() {
+    if (!state.hasActiveSession || state.isMinimized) return;
+    state = state.copyWith(isMinimized: true);
+  }
+
+  void maximize() {
+    if (!state.hasActiveSession || !state.isMinimized) return;
+    state = state.copyWith(isMinimized: false);
+  }
+
+  void endSession() {
+    if (!state.hasActiveSession && !state.isMinimized) return;
+    state = const ActiveCallOverlayState();
+  }
+}
+
+final activeCallOverlayProvider = StateNotifierProvider<
+    ActiveCallOverlayController, ActiveCallOverlayState>((ref) {
+  return ActiveCallOverlayController();
+});
+
+/// Menjepit posisi vertikal jendela melayang PiP di dalam area aman (`SafeArea`)
+/// dan menempelkannya (*snap*) ke tepi kiri atau kanan terdekat layar.
+Offset clampAndSnapPipOffset({
+  required Offset offset,
+  required Size screenSize,
+  required EdgeInsets padding,
+  required Size pipSize,
+  double margin = 12,
+}) {
+  final minX = padding.left + margin;
+  final maxX = math.max(
+    minX,
+    screenSize.width - padding.right - pipSize.width - margin,
+  );
+  final minY = padding.top + margin;
+  final maxY = math.max(
+    minY,
+    screenSize.height - padding.bottom - pipSize.height - margin,
+  );
+
+  final centerX = offset.dx + (pipSize.width / 2);
+  final snappedX = centerX < (screenSize.width / 2) ? minX : maxX;
+  final clampedY = offset.dy.clamp(minY, maxY).toDouble();
+  return Offset(snappedX, clampedY);
+}

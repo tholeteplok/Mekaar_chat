@@ -18,9 +18,11 @@ import 'data/services/aegis_memory_guard_service.dart';
 import 'data/services/database_key_service.dart';
 import 'data/services/local_message_database.dart';
 import 'features/chat/providers/app_realtime_listener.dart';
+import 'features/chat/providers/call_state_provider.dart';
 import 'features/chat/providers/chat_provider.dart';
 import 'data/services/notification_service.dart';
 import 'core/navigation/app_navigator.dart';
+import 'core/widgets/active_call_overlay.dart';
 import 'core/widgets/mekaar_update_overlay.dart';
 
 class MekaarApp extends ConsumerStatefulWidget {
@@ -36,6 +38,27 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
   Timer? _resumeRetryTimer;
   bool _wasOffline = false;
   bool _isAppSwitcherHidden = false;
+  int _popupRouteCount = 0;
+
+  late final NavigatorObserver _popupObserver = _PopupRouteDepthObserver(
+    onChanged: (delta) {
+      _popupRouteCount = (_popupRouteCount + delta).clamp(0, 99);
+    },
+  );
+
+  @override
+  Future<bool> didPopRoute() async {
+    try {
+      final overlayState = ref.read(activeCallOverlayProvider);
+      if (overlayState.hasActiveSession &&
+          !overlayState.isMinimized &&
+          _popupRouteCount == 0) {
+        ref.read(activeCallOverlayProvider.notifier).minimize();
+        return true;
+      }
+    } catch (_) {}
+    return super.didPopRoute();
+  }
 
   @override
   void initState() {
@@ -219,7 +242,7 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
 
     return MaterialApp(
       navigatorKey: AppNavigator.navigatorKey,
-      navigatorObservers: [AppNavigator.observer],
+      navigatorObservers: [AppNavigator.observer, _popupObserver],
       title: 'Mekaar',
       theme: themeData,
       darkTheme: MekaarTheme.darkTheme(AppFontFamily.defaultFontKey),
@@ -230,33 +253,57 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
       builder: (context, child) {
         final currentChild = child ?? const SizedBox();
 
-        return MekaarUpdateOverlay(
-          child: StreamBuilder<bool>(
-            stream: protectionController.captureState,
-            initialData: false,
-            builder: (context, captureSnapshot) {
-              return StreamBuilder<Map<String, RoomScreenProtection>>(
-                stream: protectionController.states,
-                builder: (context, _) {
-                  final isCaptureActive =
-                      (captureSnapshot.data ?? false) &&
-                      protectionController.hasProtectedSurface;
-                  final hideContent = isCaptureActive || _isAppSwitcherHidden;
-                  return Stack(
-                    children: [
-                      currentChild,
-                      ScreenCaptureProtectionOverlay(
-                        visible: hideContent,
-                        isAppSwitcherMode: !isCaptureActive && _isAppSwitcherHidden,
-                      ),
-                    ],
-                  );
-                },
-              );
-            },
+        return ActiveCallOverlay(
+          child: MekaarUpdateOverlay(
+            child: StreamBuilder<bool>(
+              stream: protectionController.captureState,
+              initialData: false,
+              builder: (context, captureSnapshot) {
+                return StreamBuilder<Map<String, RoomScreenProtection>>(
+                  stream: protectionController.states,
+                  builder: (context, _) {
+                    final isCaptureActive =
+                        (captureSnapshot.data ?? false) &&
+                        protectionController.hasProtectedSurface;
+                    final hideContent = isCaptureActive || _isAppSwitcherHidden;
+                    return Stack(
+                      children: [
+                        currentChild,
+                        ScreenCaptureProtectionOverlay(
+                          visible: hideContent,
+                          isAppSwitcherMode:
+                              !isCaptureActive && _isAppSwitcherHidden,
+                        ),
+                      ],
+                    );
+                  },
+                );
+              },
+            ),
           ),
         );
       },
     );
+  }
+}
+
+class _PopupRouteDepthObserver extends NavigatorObserver {
+  _PopupRouteDepthObserver({required this.onChanged});
+
+  final void Function(int delta) onChanged;
+
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) onChanged(1);
+  }
+
+  @override
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) onChanged(-1);
+  }
+
+  @override
+  void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    if (route is PopupRoute) onChanged(-1);
   }
 }
