@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
+import '../../../core/navigation/app_navigator.dart';
+import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -12,6 +14,7 @@ import '../../../data/repositories/contact_repository.dart';
 import '../../../data/repositories/private_contact_repository.dart';
 import '../../../data/services/supabase_service.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../auth/providers/auto_lock_provider.dart';
 import '../providers/private_vault_provider.dart';
 
 class PrivateVaultDialogs {
@@ -245,6 +248,23 @@ class PrivateVaultDialogs {
     int slot = 1,
     String? slotName,
   ]) async {
+    // Defense-in-depth: jangan pernah membuka dialog Private Vault di atas layar PIN/Splash
+    final routeName = AppNavigator.currentRouteName;
+    if (routeName == AppRoutes.pin || routeName == AppRoutes.splash) {
+      return false;
+    }
+    try {
+      final autoLock = ref != null
+          ? ref.read(autoLockControllerProvider)
+          : ProviderScope.containerOf(context, listen: false)
+              .read(autoLockControllerProvider);
+      if (autoLock.isLockScreenActive) {
+        return false;
+      }
+    } catch (_) {
+      // Tetap lanjut bila dipanggil di unit test terisolasi tanpa ProviderScope
+    }
+
     final displayName = slotName ?? 'Private Vault';
 
     final result = await showDialog<bool>(

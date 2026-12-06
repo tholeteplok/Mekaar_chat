@@ -237,6 +237,38 @@ void flushColdStartNotificationRoutes() {
   }
 }
 
+bool _shouldDeferRouteForLock(
+  BuildContext context,
+  NotificationRoute route, {
+  required bool bypassLockCheck,
+  bool triggerLockIfNeeded = false,
+}) {
+  final routeName = AppNavigator.currentRouteName;
+  final isLockRoute =
+      routeName == AppRoutes.pin || routeName == AppRoutes.splash;
+  try {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final autoLock = container.read(autoLockControllerProvider);
+    final isLocked = autoLock.isLockScreenActive ||
+        isLockRoute ||
+        (!bypassLockCheck && autoLock.isAppLockedWithContainer(container));
+    if (isLocked) {
+      autoLock.setPendingRoute(route);
+      if (triggerLockIfNeeded &&
+          !autoLock.isLockScreenActive &&
+          !isLockRoute) {
+        autoLock.lockApplicationWithContainer(container);
+      }
+      return true;
+    }
+    return false;
+  } catch (_) {
+    // Fail-closed: bila container/provider lock gagal dibaca, tahan rute rather than bypass.
+    _enqueueColdStartRoute(route);
+    return true;
+  }
+}
+
 /// Pusat navigasi untuk semua jenis tap notifikasi (local maupun FCM).
 ///
 /// `message` → buka chat room; `call` → buka layar panggilan masuk;
@@ -260,22 +292,13 @@ void handleNotificationRoute(
   // ── KEAMANAN KUNCI APLIKASI (App Lock Security Guard - Fail-Closed) ──
   // Cegah pembukaan pesan saat aplikasi sedang terkunci di PinScreen
   // atau saat Auto-Lock jatuh tempo di background.
-  if (!bypassLockCheck) {
-    try {
-      final container = ProviderScope.containerOf(context, listen: false);
-      final autoLock = container.read(autoLockControllerProvider);
-      if (autoLock.isAppLockedWithContainer(container)) {
-        autoLock.setPendingRoute(route);
-        if (!autoLock.isLockScreenActive) {
-          autoLock.lockApplicationWithContainer(container);
-        }
-        return;
-      }
-    } catch (_) {
-      // Fail-closed: bila container/provider lock gagal dibaca, tahan rute rather than bypass.
-      _enqueueColdStartRoute(route);
-      return;
-    }
+  if (_shouldDeferRouteForLock(
+    context,
+    route,
+    bypassLockCheck: bypassLockCheck,
+    triggerLockIfNeeded: !bypassLockCheck,
+  )) {
+    return;
   }
 
   switch (route.type) {
@@ -382,13 +405,13 @@ void handleNotificationRoute(
           } catch (_) {}
 
           if (!isSlotUnlocked) {
-            // Pastikan tidak pernah menumpuk dialog vault di atas PinScreen (N-11)
-            if (AppNavigator.currentRouteName == AppRoutes.pin) {
-              try {
-                final container =
-                    ProviderScope.containerOf(context, listen: false);
-                container.read(autoLockControllerProvider).setPendingRoute(route);
-              } catch (_) {}
+            // Re-cek lock pasca-await (fail-closed) agar dialog vault tidak pernah
+            // menumpuk di atas PinScreen akibat race condition app-resume (N-11)
+            if (_shouldDeferRouteForLock(
+              context,
+              route,
+              bypassLockCheck: bypassLockCheck,
+            )) {
               return;
             }
             // Arahkan ke layar utama dan minta kode akses slot Vault terlebih dahulu
@@ -400,6 +423,13 @@ void handleNotificationRoute(
             );
             if (!context.mounted) return;
             if (unlocked) {
+              if (_shouldDeferRouteForLock(
+                context,
+                route,
+                bypassLockCheck: bypassLockCheck,
+              )) {
+                return;
+              }
               try {
                 final container =
                     ProviderScope.containerOf(context, listen: false);
@@ -423,6 +453,13 @@ void handleNotificationRoute(
       } catch (_) {}
 
       if (context.mounted) {
+        if (_shouldDeferRouteForLock(
+          context,
+          route,
+          bypassLockCheck: bypassLockCheck,
+        )) {
+          return;
+        }
         Navigator.pushNamed(
           context,
           AppRoutes.chat,
@@ -450,6 +487,13 @@ void handleNotificationRoute(
       } catch (_) {}
 
       if (!context.mounted) return;
+      if (_shouldDeferRouteForLock(
+        context,
+        route,
+        bypassLockCheck: bypassLockCheck,
+      )) {
+        return;
+      }
 
       // PENGECAHAN TRANSISI: layar panggilan masuk sengaja memakai
       // MaterialPageRoute (platform-feel slide-up ala dialer OS), bukan

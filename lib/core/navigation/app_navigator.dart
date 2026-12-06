@@ -18,16 +18,22 @@ class AppNavigator {
 class _AppNavigatorObserver extends NavigatorObserver {
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    AppNavigator.currentRouteName = route.settings.name;
+    if (route is PageRoute) {
+      AppNavigator.currentRouteName = route.settings.name;
+    }
   }
 
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    AppNavigator.currentRouteName = newRoute?.settings.name;
+    if (newRoute is PageRoute) {
+      AppNavigator.currentRouteName = newRoute.settings.name;
+    }
   }
 
   @override
   void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    AppNavigator.currentRouteName = previousRoute?.settings.name;
+    if (route is PageRoute) {
+      AppNavigator.currentRouteName = previousRoute?.settings.name;
+    }
   }
 }
