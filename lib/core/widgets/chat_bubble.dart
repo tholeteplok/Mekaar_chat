@@ -405,41 +405,6 @@ class ChatBubble extends ConsumerWidget {
                   );
                 }
 
-                // Mode Inline ala WhatsApp: jika pesan teks biasa tanpa kutipan balas,
-                // teks dan waktu mengalir berdampingan dalam satu baris.
-                final isNormalText =
-                    message.type == MessageType.text &&
-                    !isOnlyEmoji &&
-                    !isSticker &&
-                    !isDeleted &&
-                    message.replyToId == null &&
-                    spec.headerWidget == null &&
-                    !message.isForwarded &&
-                    (isMe ||
-                        senderName == null ||
-                        senderName!.isEmpty);
-
-                if (isNormalText) {
-                  return Wrap(
-                    alignment: WrapAlignment.end,
-                    crossAxisAlignment: WrapCrossAlignment.end,
-                    spacing: 8,
-                    runSpacing: 2,
-                    children: [
-                      _buildContentWidget(
-                        context,
-                        textColor,
-                        fontFamily,
-                        spec.textStyle,
-                        isSticker: isSticker,
-                        emojiCount: emojiCount,
-                        singleCustom: singleCustom,
-                      ),
-                      buildTimestampWidget(),
-                    ],
-                  );
-                }
-
                 final metaWidget = buildTimestampWidget();
 
                 return Column(
@@ -539,16 +504,28 @@ class ChatBubble extends ConsumerWidget {
                         ),
                         const SizedBox(width: 3),
                       ],
+                      if (message.isEdited && !isDeleted) ...[
+                        Text(
+                          'diedit ',
+                          style: resolveBubbleTextStyle(
+                            fontSize: 10,
+                            fontStyle: FontStyle.italic,
+                            color: metaColor,
+                            fontFamily: fontFamily,
+                          ),
+                        ),
+                      ],
                       Text(
                         _bubbleTimeFormat.format(message.createdAt.toLocal()),
-                        style: TextStyle(
+                        style: resolveBubbleTextStyle(
                           fontSize: 9.5,
                           fontWeight: FontWeight.w500,
                           color: metaColor,
+                          fontFamily: fontFamily,
                         ),
                       ),
 
-                      if (isMe) ...[
+                      if (isMe && !isDeleted) ...[
                         const SizedBox(width: 4),
                         ReadReceiptIcon(
                           status: receiptStatus,

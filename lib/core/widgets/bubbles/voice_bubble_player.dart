@@ -9,20 +9,60 @@ import '../../../features/chat/providers/chat_provider.dart';
 import '../../constants/colors.dart';
 import '../../constants/dimensions.dart';
 import '../../constants/icons.dart';
+import '../../services/haptic_service.dart';
+import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 import 'view_once_store.dart';
 
-/// Voice Note Player (pemutar audio dengan status sekali lihat, waveform, dan progress)
+/// Daftar kecepatan putar voice note yang didukung sesuai README (1x -> 1.5x -> 2x).
+const List<double> kVoicePlaybackRates = <double>[1.0, 1.5, 2.0];
+
+/// Mengembalikan kecepatan putar berikutnya pada siklus 1x -> 1.5x -> 2x -> 1x.
+double nextVoicePlaybackRate(double current) {
+  final idx = kVoicePlaybackRates.indexWhere(
+    (r) => (r - current).abs() < 0.01,
+  );
+  if (idx == -1) return kVoicePlaybackRates.first;
+  return kVoicePlaybackRates[(idx + 1) % kVoicePlaybackRates.length];
+}
+
+/// Memformat label angka kecepatan putar ('1x', '1.5x', '2x').
+String formatVoicePlaybackRate(double rate) {
+  if ((rate - 1.5).abs() < 0.01) return '1.5x';
+  if ((rate - 2.0).abs() < 0.01) return '2x';
+  return '1x';
+}
+
+/// Menghitung target durasi [seek] berdasarkan posisi ketuk horizontal pada waveform.
+Duration resolveVoiceSeekTarget({
+  required double localDx,
+  required double waveformWidth,
+  required Duration totalDuration,
+}) {
+  if (waveformWidth <= 0 || totalDuration <= Duration.zero) {
+    return Duration.zero;
+  }
+  final fraction = (localDx / waveformWidth).clamp(0.0, 1.0);
+  return Duration(
+    milliseconds: (totalDuration.inMilliseconds * fraction).round(),
+  );
+}
+
+/// Voice Note Player (pemutar audio dengan status sekali lihat, waveform, kecepatan, dan seek)
 class VoiceBubblePlayer extends ConsumerStatefulWidget {
   final Message message;
   final bool isMe;
   final Color textColor;
+  final AudioPlayer? player;
+  final Future<File?> Function(Message message)? mediaLoaderOverride;
 
   const VoiceBubblePlayer({
     super.key,
     required this.message,
     required this.isMe,
     required this.textColor,
+    this.player,
+    this.mediaLoaderOverride,
   });
 
   @override
@@ -30,9 +70,14 @@ class VoiceBubblePlayer extends ConsumerStatefulWidget {
 }
 
 class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
-  final AudioPlayer _player = AudioPlayer();
+  static const double _waveformWidth = 100.0;
+
+  late final AudioPlayer _player;
+  late final bool _ownsPlayer;
+  final List<StreamSubscription<dynamic>> _subscriptions = [];
   bool _isPlaying = false;
   bool _isLoading = false;
+  double _playbackRate = 1.0;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
   File? _downloadedFile;
@@ -40,36 +85,52 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
   @override
   void initState() {
     super.initState();
-    _player.onPlayerStateChanged.listen((state) {
-      if (!mounted) return;
-      setState(() => _isPlaying = state == PlayerState.playing);
-    });
-    _player.onDurationChanged.listen((d) {
-      if (mounted) setState(() => _duration = d);
-    });
-    _player.onPositionChanged.listen((p) {
-      if (mounted) setState(() => _position = p);
-    });
-    _player.onPlayerComplete.listen((_) {
-      if (!mounted) return;
-      setState(() => _position = Duration.zero);
-      if (widget.message.isViewOnce) {
-        ViewOnceStore.markViewed(widget.message.id);
-        try {
-          ref.read(chatActionsProvider).markViewOnceOpened(widget.message.id);
-        } catch (_) {}
-        final temp = _downloadedFile;
-        if (temp != null && temp.existsSync()) {
-          unawaited(AegisShredderService.instance.shredFile(temp.path));
+    _ownsPlayer = widget.player == null;
+    _player = widget.player ?? AudioPlayer();
+    _subscriptions.add(
+      _player.onPlayerStateChanged.listen((state) {
+        if (!mounted) return;
+        setState(() => _isPlaying = state == PlayerState.playing);
+      }),
+    );
+    _subscriptions.add(
+      _player.onDurationChanged.listen((d) {
+        if (mounted) setState(() => _duration = d);
+      }),
+    );
+    _subscriptions.add(
+      _player.onPositionChanged.listen((p) {
+        if (mounted) setState(() => _position = p);
+      }),
+    );
+    _subscriptions.add(
+      _player.onPlayerComplete.listen((_) {
+        if (!mounted) return;
+        setState(() => _position = Duration.zero);
+        if (widget.message.isViewOnce) {
+          ViewOnceStore.markViewed(widget.message.id);
+          try {
+            ref.read(chatActionsProvider).markViewOnceOpened(widget.message.id);
+          } catch (_) {}
+          final temp = _downloadedFile;
+          if (temp != null && temp.existsSync()) {
+            unawaited(AegisShredderService.instance.shredFile(temp.path));
+          }
+          setState(() {});
         }
-        setState(() {});
-      }
-    });
+      }),
+    );
   }
 
   @override
   void dispose() {
-    _player.dispose();
+    for (final sub in _subscriptions) {
+      unawaited(sub.cancel());
+    }
+    _subscriptions.clear();
+    if (_ownsPlayer) {
+      _player.dispose();
+    }
     if (widget.message.isViewOnce) {
       final temp = _downloadedFile;
       if (temp != null && temp.existsSync()) {
@@ -79,27 +140,75 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
     super.dispose();
   }
 
+  Future<void> _cyclePlaybackRate() async {
+    HapticService.trigger(MekaarHapticIntent.selection);
+    final nextRate = nextVoicePlaybackRate(_playbackRate);
+    setState(() => _playbackRate = nextRate);
+    try {
+      await _player.setPlaybackRate(nextRate);
+    } catch (_) {}
+  }
+
+  Future<void> _handleWaveformTap(TapUpDetails details) async {
+    if (_duration <= Duration.zero) {
+      await _togglePlay();
+      return;
+    }
+    final target = resolveVoiceSeekTarget(
+      localDx: details.localPosition.dx,
+      waveformWidth: _waveformWidth,
+      totalDuration: _duration,
+    );
+    if (mounted) {
+      setState(() => _position = target);
+    }
+    try {
+      await _player.seek(target);
+    } catch (_) {
+      if (mounted) {
+        MekaarSnackbar.error(context, 'Pesan suara tidak dapat diputar');
+      }
+    }
+  }
+
   Future<void> _togglePlay() async {
     final url = widget.message.mediaUrl;
-    if (url == null || url.isEmpty) return;
+    if (url == null || url.isEmpty) {
+      if (mounted) {
+        MekaarSnackbar.error(context, 'Pesan suara tidak dapat diputar');
+      }
+      return;
+    }
     try {
       if (_isPlaying) {
         await _player.pause();
       } else {
         setState(() => _isLoading = true);
         final payload = parseMediaPayload(widget.message);
-        final file = await getOrDecryptMedia(
-          messageId: widget.message.id,
-          url: url,
-          isEncrypted: widget.message.isEncrypted,
-          fileKeyB64: payload.fileKeyB64,
-        );
-        if (file != null) {
-          _downloadedFile = file;
-          await _player.play(DeviceFileSource(file.path));
+        final file = widget.mediaLoaderOverride != null
+            ? await widget.mediaLoaderOverride!(widget.message)
+            : await getOrDecryptMedia(
+                messageId: widget.message.id,
+                url: url,
+                isEncrypted: widget.message.isEncrypted,
+                fileKeyB64: payload.fileKeyB64,
+              );
+        if (file == null) {
+          if (mounted) {
+            MekaarSnackbar.error(context, 'Pesan suara tidak dapat diputar');
+          }
+          return;
+        }
+        _downloadedFile = file;
+        await _player.play(DeviceFileSource(file.path));
+        if ((_playbackRate - 1.0).abs() >= 0.01) {
+          await _player.setPlaybackRate(_playbackRate);
         }
       }
     } catch (_) {
+      if (mounted) {
+        MekaarSnackbar.error(context, 'Pesan suara tidak dapat diputar');
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -206,43 +315,62 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
         const SizedBox(width: 4),
         GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: _togglePlay,
+          onTapUp: _handleWaveformTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SizedBox(
-                  width: 100,
-                  height: 20,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: List.generate(15, (index) {
-                      final played = (index / 15) <= _progress;
-                      return Container(
-                        width: 3,
-                        height: (4 + (index % 4) * 3.0).toDouble(),
-                        margin: const EdgeInsets.symmetric(horizontal: 1),
-                        decoration: BoxDecoration(
-                          color: played ? activeWave : inactiveWave,
-                          borderRadius: BorderRadius.circular(MekaarRadius.xxs),
-                        ),
-                      );
-                    }),
-                  ),
+            child: SizedBox(
+              width: _waveformWidth,
+              height: 20,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: List.generate(15, (index) {
+                  final played = (index / 15) <= _progress;
+                  return Container(
+                    width: 3,
+                    height: (4 + (index % 4) * 3.0).toDouble(),
+                    margin: const EdgeInsets.symmetric(horizontal: 1),
+                    decoration: BoxDecoration(
+                      color: played ? activeWave : inactiveWave,
+                      borderRadius: BorderRadius.circular(MekaarRadius.xxs),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Text(
+          _label(),
+          style: TextStyle(
+            color: widget.isMe
+                ? widget.textColor
+                : MekaarColors.textSecondaryOf(context),
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Semantics(
+          button: true,
+          label: 'Kecepatan putar ${formatVoicePlaybackRate(_playbackRate)}',
+          child: InkWell(
+            onTap: _cyclePlaybackRate,
+            borderRadius: BorderRadius.circular(MekaarRadius.pill),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              decoration: BoxDecoration(
+                color: mainColor.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(MekaarRadius.pill),
+              ),
+              child: Text(
+                formatVoicePlaybackRate(_playbackRate),
+                style: TextStyle(
+                  color: mainColor,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
                 ),
-                const SizedBox(width: 8),
-                Text(
-                  _label(),
-                  style: TextStyle(
-                    color: widget.isMe
-                        ? widget.textColor
-                        : MekaarColors.textSecondaryOf(context),
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),
