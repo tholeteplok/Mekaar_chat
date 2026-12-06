@@ -3,10 +3,12 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:solar_icons/solar_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/utils/permissions.dart';
+import '../../../core/widgets/call_audio_output_sheet.dart';
 import '../../../core/widgets/screen_protection_widgets.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/repositories/call_repository.dart';
@@ -18,6 +20,7 @@ import '../../../data/services/wakelock_service.dart';
 import '../../settings/providers/privacy_provider.dart';
 import '../providers/screen_protection_provider.dart';
 import '../providers/call_state_provider.dart';
+import '../utils/call_audio_output_helper.dart';
 import '../widgets/call_e2ee_badge.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/widgets/avatar.dart';
@@ -146,7 +149,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
   bool _remoteRendererInitialized = false;
   bool _mediaReady = false;
   bool _isMuted = false;
-  bool _isSpeakerOn = false;
+  String _activeAudioOutputKind = audioOutputEarpiece;
+  String _activeAudioOutputLabel = 'Earpiece';
+  bool _hasUserManuallySelectedAudioOutput = false;
+  DateTime? _audioStartupGraceUntil;
+  Timer? _deviceChangeDebounceTimer;
   bool _isVideoOn = false;
   bool _isEnding = false;
   bool _isCleanedUp = false;
@@ -189,7 +196,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _myUserId = ref.read(authProvider).user?.id;
     _currentCallId = widget.callId;
     _isVideoOn = _isVideoCall;
-    _isSpeakerOn = _isVideoCall;
+    _activeAudioOutputKind =
+        _isVideoCall ? audioOutputSpeaker : audioOutputEarpiece;
+    _activeAudioOutputLabel = defaultAudioOutputLabel(_activeAudioOutputKind);
 
     // Register active call ID in Riverpod
     final initialId = _currentCallId ?? widget.roomId;
@@ -506,7 +515,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
         return;
       }
 
-      await _selectAudioOutput(_isVideoCall ? 'speaker' : 'earpiece');
+      await _initializeAudioOutputRoute();
       if (_isDisposed || _isEnding) {
         _cleanUp();
         return;
@@ -639,6 +648,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
       }
     }
 
+    // Cek izin Bluetooth Connect (Android 12+) secara non-blocking
+    // agar AudioSwitch dapat merutekan suara & mic ke earphone Bluetooth.
+    final hasBt = await PermissionsHelper.hasBluetoothConnectPermission();
+    if (!hasBt) {
+      await PermissionsHelper.requestBluetoothConnect();
+    }
+
     return true;
   }
 
@@ -758,10 +774,133 @@ class _CallScreenState extends ConsumerState<CallScreen>
     };
   }
 
-  Future<void> _selectAudioOutput(String output) async {
+  Future<bool> _selectAudioOutput(String output) async {
     try {
       await Helper.selectAudioOutput(output);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<List<CallAudioOutputDevice>> _enumerateAudioOutputs() async {
+    try {
+      final rawDevices = await Helper.enumerateDevices('audiooutput');
+      final seenKinds = <String>{};
+      final result = <CallAudioOutputDevice>[];
+      for (final dev in rawDevices) {
+        final parsed = CallAudioOutputDevice.fromRaw(
+          deviceId: dev.deviceId,
+          label: dev.label,
+        );
+        if (seenKinds.add(parsed.kind)) {
+          result.add(parsed);
+        }
+      }
+      return result;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _initializeAudioOutputRoute() async {
+    _audioStartupGraceUntil =
+        DateTime.now().toUtc().add(const Duration(milliseconds: 2500));
+    final devices = await _enumerateAudioOutputs();
+    if (_isDisposed || _isEnding) return;
+
+    final availableKinds = devices.map((d) => d.kind).toList();
+    final initialKind = resolveInitialAudioOutput(
+      availableKinds: availableKinds,
+      isVideoCall: _isVideoCall,
+    );
+
+    await _selectAudioOutput(initialKind);
+    if (_isDisposed || _isEnding) return;
+
+    final matched = devices.cast<CallAudioOutputDevice?>().firstWhere(
+      (d) => d?.kind == initialKind,
+      orElse: () => null,
+    );
+
+    if (mounted) {
+      setState(() {
+        _activeAudioOutputKind = initialKind;
+        _activeAudioOutputLabel =
+            matched?.label ?? defaultAudioOutputLabel(initialKind);
+      });
+    } else {
+      _activeAudioOutputKind = initialKind;
+      _activeAudioOutputLabel =
+          matched?.label ?? defaultAudioOutputLabel(initialKind);
+    }
+
+    _attachAudioDeviceChangeListener();
+  }
+
+  void _attachAudioDeviceChangeListener() {
+    try {
+      navigator.mediaDevices.ondevicechange = _handleAudioDeviceChange;
     } catch (_) {}
+  }
+
+  void _handleAudioDeviceChange(dynamic _) {
+    if (_isDisposed || _isEnding || !_mediaReady) return;
+    _deviceChangeDebounceTimer?.cancel();
+    _deviceChangeDebounceTimer = Timer(
+      const Duration(milliseconds: 150),
+      () async {
+        if (_isDisposed || _isEnding || !_mediaReady) return;
+        final devices = await _enumerateAudioOutputs();
+        if (_isDisposed || _isEnding) return;
+
+        final availableKinds = devices.map((d) => d.kind).toList();
+        final graceUntil = _audioStartupGraceUntil;
+        final withinGrace =
+            graceUntil != null && DateTime.now().toUtc().isBefore(graceUntil);
+
+        final nextKind = resolveNextAudioOutputOnDeviceChange(
+          currentKind: _activeAudioOutputKind,
+          availableKinds: availableKinds,
+          isVideoCall: _isVideoCall,
+          userManuallySelected: _hasUserManuallySelectedAudioOutput,
+          withinStartupGraceWindow: withinGrace,
+        );
+
+        final effectiveKind = nextKind ?? _activeAudioOutputKind;
+        if (nextKind != null) {
+          await _selectAudioOutput(nextKind);
+          if (_isDisposed || _isEnding) return;
+        }
+
+        final matched = devices.cast<CallAudioOutputDevice?>().firstWhere(
+          (d) => d?.kind == effectiveKind,
+          orElse: () => null,
+        );
+
+        if (mounted) {
+          setState(() {
+            _activeAudioOutputKind = effectiveKind;
+            _activeAudioOutputLabel =
+                matched?.label ?? defaultAudioOutputLabel(effectiveKind);
+          });
+        }
+      },
+    );
+  }
+
+  IconData _audioOutputIcon(String kind) {
+    switch (normalizeAudioOutputKind(kind)) {
+      case audioOutputBluetooth:
+        return SolarIconsBold.bluetoothWave;
+      case audioOutputWiredHeadset:
+        return SolarIconsBold.headphonesRound;
+      case audioOutputSpeaker:
+        return MekaarIcons.speakerOn;
+      case audioOutputEarpiece:
+      default:
+        return MekaarIcons.speakerOff;
+    }
   }
 
   String _localizedCallState(String state) {
@@ -805,20 +944,128 @@ class _CallScreenState extends ConsumerState<CallScreen>
     }
   }
 
-  Future<void> _toggleSpeaker() async {
+  Future<void> _onAudioOutputTapped() async {
     if (!_mediaReady || _isEnding) {
       return;
     }
-    final speakerOn = !_isSpeakerOn;
-    try {
-      await Helper.selectAudioOutput(speakerOn ? 'speaker' : 'earpiece');
-    } catch (_) {
+    final devices = await _enumerateAudioOutputs();
+    if (!mounted || _isDisposed || _isEnding) return;
+
+    final hasBtPerm = await PermissionsHelper.hasBluetoothConnectPermission();
+    if (!mounted || _isDisposed || _isEnding) return;
+
+    final hasBluetoothDevice =
+        devices.any((d) => d.kind == audioOutputBluetooth);
+    final showBtPrompt = !hasBtPerm && !hasBluetoothDevice;
+
+    if (!shouldOpenAudioOutputPicker(
+      devices,
+      showBluetoothPermissionPrompt: showBtPrompt,
+    )) {
+      final nextKind = _activeAudioOutputKind == audioOutputSpeaker
+          ? audioOutputEarpiece
+          : audioOutputSpeaker;
+      final ok = await _selectAudioOutput(nextKind);
+      if (!ok || !mounted || _isDisposed || _isEnding) return;
+      setState(() {
+        _activeAudioOutputKind = nextKind;
+        _activeAudioOutputLabel = defaultAudioOutputLabel(nextKind);
+        _hasUserManuallySelectedAudioOutput = true;
+      });
+      HapticService.trigger(MekaarHapticIntent.selection);
       return;
     }
-    if (mounted && !_isEnding) {
-      setState(() => _isSpeakerOn = speakerOn);
-      HapticService.trigger(MekaarHapticIntent.selection);
+
+    final sheetDevices = devices.isNotEmpty
+        ? devices
+        : [
+            CallAudioOutputDevice.fromRaw(
+              deviceId: audioOutputSpeaker,
+              label: 'Speaker',
+            ),
+            CallAudioOutputDevice.fromRaw(
+              deviceId: audioOutputEarpiece,
+              label: 'Earpiece',
+            ),
+          ];
+
+    final selection = await CallAudioOutputSheet.show(
+      context: context,
+      devices: sheetDevices,
+      activeKind: _activeAudioOutputKind,
+      showBluetoothPermissionPrompt: showBtPrompt,
+    );
+    if (selection == null || !mounted || _isDisposed || _isEnding) return;
+
+    if (selection.requestBluetoothPermission) {
+      final granted = await PermissionsHelper.requestBluetoothConnect();
+      if (!mounted || _isDisposed || _isEnding) return;
+      if (!granted) {
+        final permanent =
+            await PermissionsHelper.isBluetoothConnectPermanentlyDenied();
+        if (permanent && mounted) {
+          MekaarSnackbar.info(
+            context,
+            'Izin perangkat di sekitar diblokir. Buka Pengaturan untuk mengaktifkan Bluetooth.',
+          );
+          await PermissionsHelper.openSettings();
+        }
+        return;
+      }
+
+      final refreshed = await _enumerateAudioOutputs();
+      if (!mounted || _isDisposed || _isEnding) return;
+      final btDevice = refreshed.cast<CallAudioOutputDevice?>().firstWhere(
+        (d) => d?.kind == audioOutputBluetooth,
+        orElse: () => null,
+      );
+      if (btDevice != null) {
+        final ok = await _selectAudioOutput(btDevice.deviceId);
+        if (ok && mounted && !_isEnding) {
+          setState(() {
+            _activeAudioOutputKind = btDevice.kind;
+            _activeAudioOutputLabel = btDevice.label;
+            _hasUserManuallySelectedAudioOutput = true;
+          });
+          HapticService.trigger(MekaarHapticIntent.selection);
+        }
+      } else {
+        MekaarSnackbar.info(
+          context,
+          'Izin Bluetooth aktif. Jika earphone belum muncul, sambungkan ulang earphone atau mulai panggilan baru.',
+        );
+      }
+      return;
     }
+
+    final selected = selection.selectedDevice;
+    if (selected == null) return;
+
+    // Verifikasi ulang perangkat masih terhubung tepat sebelum memilih (anti race unplug)
+    final latest = await _enumerateAudioOutputs();
+    if (!mounted || _isDisposed || _isEnding) return;
+    final stillAvailable = latest.cast<CallAudioOutputDevice?>().firstWhere(
+      (d) => d?.kind == selected.kind,
+      orElse: () => null,
+    );
+    if (latest.isNotEmpty && stillAvailable == null) {
+      MekaarSnackbar.warning(
+        context,
+        '${selected.label} tidak lagi terhubung.',
+      );
+      return;
+    }
+
+    final targetDevice = stillAvailable ?? selected;
+    final ok = await _selectAudioOutput(targetDevice.deviceId);
+    if (!ok || !mounted || _isDisposed || _isEnding) return;
+
+    setState(() {
+      _activeAudioOutputKind = targetDevice.kind;
+      _activeAudioOutputLabel = targetDevice.label;
+      _hasUserManuallySelectedAudioOutput = true;
+    });
+    HapticService.trigger(MekaarHapticIntent.selection);
   }
 
   void _toggleVideo() {
@@ -956,6 +1203,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _callTimeoutTimer?.cancel();
     _statusPollingTimer?.cancel();
     _durationTimer?.cancel();
+    _deviceChangeDebounceTimer?.cancel();
+    try {
+      navigator.mediaDevices.ondevicechange = null;
+    } catch (_) {}
     final statusCh = _statusChannel;
     _statusChannel = null;
     if (statusCh != null) {
@@ -1245,17 +1496,17 @@ class _CallScreenState extends ConsumerState<CallScreen>
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      // 1. Output Audio (Speaker / Earpiece)
+                      // 1. Output Audio (Bluetooth / Headset / Speaker / Earpiece)
                       _controlButton(
-                        icon: _isSpeakerOn
-                            ? MekaarIcons.speakerOn
-                            : MekaarIcons.speakerOff,
-                        label: _isSpeakerOn ? 'Speaker' : 'Earpiece',
-                        isActive: _isSpeakerOn,
-                        onTap: _mediaReady && !_isEnding ? _toggleSpeaker : null,
-                        tooltip: _isSpeakerOn
-                            ? 'Beralih ke Earpiece'
-                            : 'Nyalakan Speaker',
+                        icon: _audioOutputIcon(_activeAudioOutputKind),
+                        label: shortAudioOutputButtonLabel(
+                          _activeAudioOutputKind,
+                        ),
+                        isActive: _activeAudioOutputKind != audioOutputEarpiece,
+                        onTap: _mediaReady && !_isEnding
+                            ? _onAudioOutputTapped
+                            : null,
+                        tooltip: 'Output Audio: $_activeAudioOutputLabel',
                       ),
                       // 2. Kamera
                       _controlButton(

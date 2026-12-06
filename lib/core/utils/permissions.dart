@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:logger/logger.dart';
 
@@ -49,6 +51,17 @@ class PermissionsHelper {
     return await Permission.camera.isGranted;
   }
 
+  /// Cek apakah izin Bluetooth Connect (Android 12+) sudah digrant.
+  /// Pada platform non-Android mengembalikan true (tidak diperlukan).
+  static Future<bool> hasBluetoothConnectPermission() async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      return await Permission.bluetoothConnect.isGranted;
+    } catch (_) {
+      return true;
+    }
+  }
+
   // ─────────────────────────────────────────
   // Individual Requests
   // ─────────────────────────────────────────
@@ -66,6 +79,26 @@ class PermissionsHelper {
   static Future<bool> requestCamera() async {
     final status = await Permission.camera.request();
     return status.isGranted;
+  }
+
+  /// Minta izin Bluetooth Connect (Android 12+) secara non-blocking untuk routing earphone.
+  static Future<bool> requestBluetoothConnect() async {
+    if (kIsWeb || !Platform.isAndroid) return true;
+    try {
+      final status = await Permission.bluetoothConnect.request();
+      return status.isGranted;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<bool> isBluetoothConnectPermanentlyDenied() async {
+    if (kIsWeb || !Platform.isAndroid) return false;
+    try {
+      return await Permission.bluetoothConnect.isPermanentlyDenied;
+    } catch (_) {
+      return false;
+    }
   }
 
   // ─────────────────────────────────────────
