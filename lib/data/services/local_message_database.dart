@@ -1167,10 +1167,33 @@ class LocalMessageDatabase {
     }
   }
 
-  /// Ambil seluruh riwayat pesan untuk ruang tertentu, diurutkan kronologis (ASC)
-  Future<List<Message>> getMessagesForRoom(String roomId) async {
+  /// Ambil riwayat pesan untuk ruang tertentu, diurutkan kronologis (ASC).
+  /// Mendukung pagination window ([limit] & [beforeCreatedAt]) agar riwayat
+  /// ribuan pesan tidak dimuat seluruhnya ke RAM saat membuka ruangan.
+  Future<List<Message>> getMessagesForRoom(
+    String roomId, {
+    int? limit,
+    DateTime? beforeCreatedAt,
+  }) async {
     try {
       final db = await database;
+      if (limit != null) {
+        final whereParts = <String>['room_id = ?', 'is_silent_deleted = 0'];
+        final whereArgs = <Object?>[roomId];
+        if (beforeCreatedAt != null) {
+          whereParts.add('created_at < ?');
+          whereArgs.add(beforeCreatedAt.toUtc().toIso8601String());
+        }
+        final rows = await db.query(
+          _tableName,
+          where: whereParts.join(' AND '),
+          whereArgs: whereArgs,
+          orderBy: 'created_at DESC',
+          limit: limit,
+        );
+        return rows.map(_mapToMessage).toList().reversed.toList();
+      }
+
       final rows = await db.query(
         _tableName,
         where: 'room_id = ? AND is_silent_deleted = 0',
@@ -1182,6 +1205,35 @@ class LocalMessageDatabase {
     } catch (e) {
       _logger.w('Gagal memuat pesan dari SQLite (room: $roomId): $e');
       return [];
+    }
+  }
+
+  /// Cari timestamp [created_at] tertua untuk pesan yang cocok dengan [query]
+  /// di SQLite lokal agar pencarian dalam room dapat menjangkau pesan di luar
+  /// jendela pagination awal.
+  Future<DateTime?> findOldestMatchingMessageCreatedAt(
+    String roomId,
+    String query,
+  ) async {
+    final trimmed = query.trim().toLowerCase();
+    if (trimmed.isEmpty) return null;
+    try {
+      final db = await database;
+      final rows = await db.query(
+        _tableName,
+        columns: ['created_at'],
+        where:
+            'room_id = ? AND is_deleted = 0 AND is_silent_deleted = 0 AND LOWER(content) LIKE ?',
+        whereArgs: [roomId, '%$trimmed%'],
+        orderBy: 'created_at ASC',
+        limit: 1,
+      );
+      if (rows.isEmpty) return null;
+      final raw = rows.first['created_at'] as String?;
+      return raw != null ? DateTime.tryParse(raw)?.toUtc() : null;
+    } catch (e) {
+      _logger.w('Gagal mencari kecocokan pesan di SQLite (room: $roomId): $e');
+      return null;
     }
   }
 

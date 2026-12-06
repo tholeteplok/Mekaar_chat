@@ -24,6 +24,7 @@ import '../../../core/widgets/mekaar_camera_off_icon.dart';
 import '../../../core/widgets/screen_protection_widgets.dart';
 import '../../../data/models/contact_model.dart';
 import '../../../data/models/location_payload.dart';
+import '../../../data/repositories/chat_repository.dart';
 import '../../../data/repositories/contact_repository.dart';
 import '../../../data/repositories/forwarding_protection_repository.dart';
 import '../../../data/services/e2ee_key_trust_service.dart';
@@ -222,6 +223,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   Message? _replyMessage;
   Message? _editingMessage;
   PendingFailedSend? _pendingFailedSend;
+  bool _isLoadingOlderMessages = false;
   final Set<String> _selectedMessageIds = <String>{};
   final Set<String> _selectedCallIds = <String>{};
   static final Map<String, Set<String>> _hiddenCallsMemoryCache = {};
@@ -653,6 +655,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         );
     if (_showScrollButton.value != shouldShow) {
       _showScrollButton.value = shouldShow;
+    }
+    if (hasClients &&
+        _scrollController.position.maxScrollExtent > 0 &&
+        _scrollController.position.pixels >=
+            _scrollController.position.maxScrollExtent - 300) {
+      unawaited(_loadOlderMessagesIfNeeded());
+    }
+  }
+
+  Future<void> _loadOlderMessagesIfNeeded() async {
+    if (_isLoadingOlderMessages || !mounted) return;
+    final repo = ref.read(chatRepositoryProvider);
+    if (!repo.hasMoreOlderMessages(widget.chatId)) return;
+
+    setState(() => _isLoadingOlderMessages = true);
+    try {
+      await repo.loadOlderMessages(widget.chatId);
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _isLoadingOlderMessages = false);
+      }
     }
   }
 
@@ -2128,6 +2152,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 onReplyTap: (id) => _jumpToMessage(id),
                 entryLastReadAt: _entryLastReadAt,
                 currentUserId: currentUserId,
+                isLoadingOlderMessages: _isLoadingOlderMessages,
               ),
             ),
 
@@ -2323,6 +2348,41 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                               _activeHitIndex = 0;
                             });
                             if (!_isFilterMode && trimmed.isNotEmpty) {
+                              final repo = ref.read(chatRepositoryProvider);
+                              if (repo.hasMoreOlderMessages(widget.chatId)) {
+                                unawaited(() async {
+                                  await repo.loadOlderMessagesForSearch(
+                                    widget.chatId,
+                                    trimmed,
+                                  );
+                                  if (mounted &&
+                                      _isSearching &&
+                                      _searchQuery == trimmed) {
+                                    final latestMsgs = ref
+                                            .read(
+                                              chatMessagesProvider(widget.chatId),
+                                            )
+                                            .valueOrNull ??
+                                        rawMessages;
+                                    final pendingHidden = ref.read(
+                                      pendingHiddenMessagesProvider(
+                                        widget.chatId,
+                                      ),
+                                    );
+                                    final expandedHits = computeSearchHits(
+                                      messages: latestMsgs,
+                                      query: trimmed,
+                                      hiddenMessageIds: pendingHidden,
+                                    );
+                                    if (expandedHits.isNotEmpty) {
+                                      _jumpToMessage(
+                                        expandedHits[0].messageId,
+                                        fromBottom: true,
+                                      );
+                                    }
+                                  }
+                                }());
+                              }
                               final pendingHidden = ref.read(
                                 pendingHiddenMessagesProvider(widget.chatId),
                               );

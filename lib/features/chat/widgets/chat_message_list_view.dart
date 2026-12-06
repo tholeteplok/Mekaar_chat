@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 
+import '../../../core/constants/dimensions.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
 import '../../../core/widgets/mekaar_banner.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
@@ -140,6 +141,7 @@ class ChatMessageListView extends ConsumerStatefulWidget {
   final DateTime? entryLastReadAt;
   final String? currentUserId;
   final bool isFilterMode;
+  final bool isLoadingOlderMessages;
   final void Function(String senderId)? onSenderTap;
 
   const ChatMessageListView({
@@ -179,6 +181,7 @@ class ChatMessageListView extends ConsumerStatefulWidget {
     this.entryLastReadAt,
     this.currentUserId,
     this.isFilterMode = false,
+    this.isLoadingOlderMessages = false,
     this.onSenderTap,
   });
 
@@ -598,8 +601,28 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
                                         math.max(keyboardHeight, bottomPad) +
                                         emojiInset,
                                   ),
-                                  itemCount: itemEntries.length,
+                                  itemCount: itemEntries.length +
+                                      (widget.isLoadingOlderMessages ? 1 : 0),
                                   itemBuilder: (context, index) {
+                                    if (widget.isLoadingOlderMessages &&
+                                        index == itemEntries.length) {
+                                      return Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: MekaarSpacing.md,
+                                        ),
+                                        child: Center(
+                                          child: SizedBox(
+                                            width: 20,
+                                            height: 20,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2,
+                                              color:
+                                                  roomThemeSpec.primaryAccentColor,
+                                            ),
+                                          ),
+                                        ),
+                                      );
+                                    }
                                     return _buildLazyMessageItem(
                                       context: context,
                                       ref: ref,

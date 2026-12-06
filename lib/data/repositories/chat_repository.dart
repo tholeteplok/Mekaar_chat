@@ -65,6 +65,9 @@ class ChatRepository {
   /// agar pembaruan pesan (edit / live location) otomatis membatalkan cache basi.
   final Map<String, DateTime> _decryptedUpdatedAtCache = {};
 
+  /// Ukuran jendela awal & halaman pagination pesan per room (A3).
+  static const int defaultRoomPageSize = 300;
+
   /// Membersihkan seluruh cache sesi in-memory saat logout.
   void clearSessionCaches() {
     _decryptedContentCache.clear();
@@ -74,6 +77,11 @@ class ChatRepository {
     _activeRoomMessagePools.clear();
     _activeRoomSyncCallbacks.clear();
     _inFlightRoomSyncs.clear();
+    _roomHasMoreOlderMessages.clear();
+    _roomLoadingOlderMessages.clear();
+    _roomOldestCursor.clear();
+    _roomHistoryClearedAt.clear();
+    _roomHiddenMessageIds.clear();
     for (final controller in _activeRoomControllers.values) {
       if (!controller.isClosed) {
         unawaited(controller.close());
@@ -90,6 +98,11 @@ class ChatRepository {
   final Map<String, Future<void> Function({bool forceResubscribe})>
       _activeRoomSyncCallbacks = {};
   final Map<String, Future<void>> _inFlightRoomSyncs = {};
+  final Map<String, bool> _roomHasMoreOlderMessages = {};
+  final Map<String, bool> _roomLoadingOlderMessages = {};
+  final Map<String, DateTime> _roomOldestCursor = {};
+  final Map<String, DateTime?> _roomHistoryClearedAt = {};
+  final Map<String, Set<String>> _roomHiddenMessageIds = {};
 
   /// Cache versi enkripsi room (0 = legacy TLS+RLS, 1 = Signal Sender Keys E2EE)
   final Map<String, int> _roomEncryptionVersions = {};
@@ -1105,14 +1118,31 @@ class ChatRepository {
 
     const reconnectPolicy = ReconnectPolicy();
 
-    // Helper untuk memancarkan cache dari SQLite lokal seketika
+    // Helper untuk memancarkan cache dari SQLite lokal seketika (maks 300 terbaru)
     Future<void> emitLocalCache({
       DateTime? historyCleared,
       Set<String>? hiddenIds,
     }) async {
       try {
+        _roomHistoryClearedAt[roomId] = historyCleared;
+        if (hiddenIds != null) {
+          _roomHiddenMessageIds[roomId] = hiddenIds;
+        }
         final localMsgs = await LocalMessageDatabase.instance
-            .getMessagesForRoom(roomId);
+            .getMessagesForRoom(roomId, limit: defaultRoomPageSize);
+        if (localMsgs.isNotEmpty) {
+          final oldestFetched = localMsgs.first.createdAt.toUtc();
+          final existingCursor = _roomOldestCursor[roomId];
+          if (existingCursor == null || oldestFetched.isBefore(existingCursor)) {
+            _roomOldestCursor[roomId] = oldestFetched;
+          }
+          final reachedClearBoundary =
+              historyCleared != null && !oldestFetched.isAfter(historyCleared);
+          _roomHasMoreOlderMessages[roomId] =
+              !reachedClearBoundary && localMsgs.length >= defaultRoomPageSize;
+        } else {
+          _roomHasMoreOlderMessages[roomId] = false;
+        }
         if (localMsgs.isNotEmpty && !controller.isClosed) {
           final now = DateTime.now().toUtc();
           final validLocal = localMsgs.where((m) {
@@ -1606,6 +1636,9 @@ class ChatRepository {
             hiddenMsgIds = nextHidden;
           }
 
+          _roomHistoryClearedAt[roomId] = historyClearedAt;
+          _roomHiddenMessageIds[roomId] = hiddenMsgIds;
+
           if (historyClearedAt != null || hiddenMsgIds.isNotEmpty) {
             final ids = messagePool.keys.toList();
             bool mutated = false;
@@ -1663,6 +1696,11 @@ class ChatRepository {
         _activeRoomMessagePools.remove(roomId);
         _activeRoomSyncCallbacks.remove(roomId);
         _inFlightRoomSyncs.remove(roomId);
+        _roomHasMoreOlderMessages.remove(roomId);
+        _roomLoadingOlderMessages.remove(roomId);
+        _roomOldestCursor.remove(roomId);
+        _roomHistoryClearedAt.remove(roomId);
+        _roomHiddenMessageIds.remove(roomId);
       }
     };
 
@@ -1676,6 +1714,21 @@ class ChatRepository {
     final activePool = _activeRoomMessagePools[roomId];
     if (activePool != null && activePool.containsKey(messageId)) {
       return activePool[messageId];
+    }
+
+    // 0. Jika pesan lama berada di halaman pagination sebelumnya, muat halaman-halaman antara
+    if (activePool != null) {
+      while (!activePool.containsKey(messageId) &&
+          hasMoreOlderMessages(roomId)) {
+        final fetchedOrAdded = await loadOlderMessages(
+          roomId,
+          pageSize: ChatRepository.defaultRoomPageSize,
+        );
+        if (fetchedOrAdded <= 0) break;
+      }
+      if (activePool.containsKey(messageId)) {
+        return activePool[messageId];
+      }
     }
 
     // 1. Coba baca dari database SQLite lokal
@@ -3397,5 +3450,123 @@ class ChatRepository {
     } catch (_) {
       return null;
     }
+  }
+}
+
+/// Ekstensi pagination jendela pesan untuk [ChatRepository] (A3).
+/// Didefinisikan sebagai extension agar implementasi mock/fake `implements ChatRepository`
+/// pada test suite tidak wajib meng-override metode pagination ini.
+extension ChatRepositoryPagination on ChatRepository {
+  /// Menandakan apakah masih tersedia pesan lebih lama di SQLite lokal untuk [roomId].
+  bool hasMoreOlderMessages(String roomId) =>
+      _roomHasMoreOlderMessages[roomId] ?? false;
+
+  /// Memuat satu halaman pesan yang lebih lama ke dalam [_activeRoomMessagePools]
+  /// untuk [roomId] dan memancarkannya ke stream aktif. Mengembalikan jumlah pesan
+  /// baru yang berhasil ditambahkan ke pool.
+  Future<int> loadOlderMessages(
+    String roomId, {
+    int pageSize = ChatRepository.defaultRoomPageSize,
+  }) async {
+    final activePool = _activeRoomMessagePools[roomId];
+    if (activePool == null) return 0;
+    if (_roomLoadingOlderMessages[roomId] == true) return 0;
+
+    _roomLoadingOlderMessages[roomId] = true;
+    try {
+      DateTime? cursor = _roomOldestCursor[roomId];
+      if (cursor == null && activePool.isNotEmpty) {
+        cursor = activePool.values
+            .map((m) => m.createdAt.toUtc())
+            .reduce((a, b) => a.isBefore(b) ? a : b);
+      }
+      if (cursor == null) {
+        _roomHasMoreOlderMessages[roomId] = false;
+        return 0;
+      }
+
+      final fetched = await LocalMessageDatabase.instance.getMessagesForRoom(
+        roomId,
+        limit: pageSize,
+        beforeCreatedAt: cursor,
+      );
+      if (fetched.isEmpty) {
+        _roomHasMoreOlderMessages[roomId] = false;
+        return 0;
+      }
+
+      final oldestFetched = fetched.first.createdAt.toUtc();
+      _roomOldestCursor[roomId] = oldestFetched;
+
+      final historyCleared = _roomHistoryClearedAt[roomId];
+      final hiddenIds = _roomHiddenMessageIds[roomId];
+      final reachedClearBoundary =
+          historyCleared != null && !oldestFetched.isAfter(historyCleared);
+      _roomHasMoreOlderMessages[roomId] =
+          !reachedClearBoundary && fetched.length >= pageSize;
+
+      final now = DateTime.now().toUtc();
+      var addedCount = 0;
+      for (final lm in fetched) {
+        if (historyCleared != null && !lm.createdAt.isAfter(historyCleared)) {
+          continue;
+        }
+        if (lm.isSilentDeleted ||
+            (hiddenIds != null && hiddenIds.contains(lm.id))) {
+          continue;
+        }
+        if (lm.autoDeleteAt != null && lm.autoDeleteAt!.isBefore(now)) {
+          continue;
+        }
+        if (E2eeService.isUndecryptable(lm.content) ||
+            GroupE2eeService.isUndecryptable(lm.content)) {
+          unawaited(LocalMessageDatabase.instance.deleteMessage(lm.id));
+          continue;
+        }
+        _decryptedContentCache[lm.id] = lm.content;
+        _decryptedUpdatedAtCache[lm.id] = lm.updatedAt.toUtc();
+        if (!activePool.containsKey(lm.id)) {
+          addedCount++;
+        }
+        activePool[lm.id] = lm;
+      }
+
+      final activeCtrl = _activeRoomControllers[roomId];
+      if (addedCount > 0 && activeCtrl != null && !activeCtrl.isClosed) {
+        final sorted = activePool.values.toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        activeCtrl.add(sorted);
+      }
+
+      return addedCount;
+    } finally {
+      _roomLoadingOlderMessages[roomId] = false;
+    }
+  }
+
+  /// Memuat halaman-halaman antara jika [query] cocok dengan pesan di luar
+  /// jendela pagination yang saat ini termuat di memori.
+  Future<int> loadOlderMessagesForSearch(
+    String roomId,
+    String query, {
+    int pageSize = ChatRepository.defaultRoomPageSize,
+  }) async {
+    if (!hasMoreOlderMessages(roomId)) return 0;
+    final targetCreatedAt = await LocalMessageDatabase.instance
+        .findOldestMatchingMessageCreatedAt(roomId, query);
+    if (targetCreatedAt == null) return 0;
+
+    var totalAdded = 0;
+    while (hasMoreOlderMessages(roomId)) {
+      final oldestCursor = _roomOldestCursor[roomId];
+      if (oldestCursor != null && !targetCreatedAt.isBefore(oldestCursor)) {
+        break;
+      }
+      final prevCursor = oldestCursor;
+      final added = await loadOlderMessages(roomId, pageSize: pageSize);
+      totalAdded += added;
+      if (_roomOldestCursor[roomId] == prevCursor) break;
+    }
+    return totalAdded;
   }
 }
