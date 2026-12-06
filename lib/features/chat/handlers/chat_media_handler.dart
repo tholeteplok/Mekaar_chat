@@ -230,6 +230,7 @@ class ChatMediaHandler {
     String? albumId,
     Message? replyMessage,
     required int autoDeleteHours,
+    int? autoDeleteMinutes,
     required DateTime? scheduledWipeTargetAt,
     required VoidCallback onScrollToBottom,
     VoidCallback? onAfterSend,
@@ -288,6 +289,7 @@ class ChatMediaHandler {
             isViewOnce: isViewOnceToSend,
             replyToId: replyId,
             autoDeleteHours: autoDeleteHours,
+            autoDeleteMinutes: autoDeleteMinutes,
             scheduledWipeTargetAt: scheduledWipeTargetAt,
             isGroup: isGroup,
           );
@@ -335,6 +337,7 @@ class ChatMediaHandler {
     required String chatId,
     required bool isGroup,
     required int autoDeleteHours,
+    int? autoDeleteMinutes,
     required DateTime? scheduledWipeTargetAt,
     required VoidCallback onScrollToBottom,
     double? latitude,
@@ -361,6 +364,7 @@ class ChatMediaHandler {
             payloadContent,
             type: MessageType.location,
             autoDeleteHours: autoDeleteHours,
+            autoDeleteMinutes: autoDeleteMinutes,
             scheduledWipeTargetAt: scheduledWipeTargetAt,
             isGroup: isGroup,
           );

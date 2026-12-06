@@ -2341,6 +2341,7 @@ class ChatRepository {
     final roomsToCheck = targetRoomId != null
         ? [targetRoomId]
         : _activeRoomMessagePools.keys.toList();
+    var localExpiredCount = 0;
 
     for (final rId in roomsToCheck) {
       final pool = _activeRoomMessagePools[rId];
@@ -2354,6 +2355,7 @@ class ChatRepository {
             .toList();
 
         if (expiredIds.isNotEmpty) {
+          localExpiredCount += expiredIds.length;
           for (final id in expiredIds) {
             pool.remove(id);
             _decryptedContentCache.remove(id);
@@ -2390,6 +2392,11 @@ class ChatRepository {
         'purge_expired_messages',
       );
       final serverDeleted = (response as int?) ?? 0;
+      if (serverDeleted > 0 &&
+          localExpiredCount == 0 &&
+          wipedRoomIds.isEmpty) {
+        unawaited(reconnectActiveRoomStreams());
+      }
       return serverDeleted > wipedRoomIds.length
           ? serverDeleted
           : wipedRoomIds.length;
@@ -2567,6 +2574,36 @@ class ChatRepository {
         params: {'p_room_id': roomId, 'p_minutes': minutes},
       ),
     );
+
+    final activeWipeTargetUtc = await LocalMessageDatabase.instance
+        .updateRoomMessagesDisappearingDuration(roomId, minutes);
+
+    final pool = _activeRoomMessagePools[roomId];
+    final controller = _activeRoomControllers[roomId];
+    if (pool != null && pool.isNotEmpty) {
+      for (final msg in pool.values.toList()) {
+        if (minutes > 0) {
+          final disappearingAt = msg.createdAt.toUtc().add(
+            Duration(minutes: minutes),
+          );
+          final effective =
+              (activeWipeTargetUtc != null &&
+                  activeWipeTargetUtc.isBefore(disappearingAt))
+              ? activeWipeTargetUtc
+              : disappearingAt;
+          pool[msg.id] = msg.copyWith(autoDeleteAt: effective);
+        } else if (activeWipeTargetUtc != null) {
+          pool[msg.id] = msg.copyWith(autoDeleteAt: activeWipeTargetUtc);
+        } else {
+          pool[msg.id] = msg.copyWith(clearAutoDeleteAt: true);
+        }
+      }
+      if (controller != null && !controller.isClosed) {
+        final sorted = pool.values.toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        controller.add(sorted);
+      }
+    }
   }
 
   /// Ambil seluruh setelan privasi level ruangan dalam 1 query `chat_rooms`

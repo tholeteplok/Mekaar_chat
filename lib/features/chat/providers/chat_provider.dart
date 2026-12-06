@@ -789,6 +789,35 @@ final typingStateProvider =
       (ref, roomId) => TypingNotifier(ref, roomId),
     );
 
+/// Menghitung tenggat hapus otomatis paling cepat (`earliest`) antara
+/// durasi pesan menghilang ([autoDeleteMinutes]/[autoDeleteHours]) dan
+/// pembersihan terjadwal ([scheduledWipeTargetAt]) yang masih di masa depan.
+DateTime? resolveEffectiveAutoDeleteAt({
+  required DateTime nowUtc,
+  int? autoDeleteMinutes,
+  int? autoDeleteHours,
+  DateTime? scheduledWipeTargetAt,
+}) {
+  DateTime? disappearingTarget;
+  if (autoDeleteMinutes != null && autoDeleteMinutes > 0) {
+    disappearingTarget = nowUtc.add(Duration(minutes: autoDeleteMinutes));
+  } else if (autoDeleteHours != null && autoDeleteHours > 0) {
+    disappearingTarget = nowUtc.add(Duration(hours: autoDeleteHours));
+  }
+
+  final wipeTarget = (scheduledWipeTargetAt != null &&
+          scheduledWipeTargetAt.toUtc().isAfter(nowUtc))
+      ? scheduledWipeTargetAt.toUtc()
+      : null;
+
+  if (disappearingTarget != null && wipeTarget != null) {
+    return disappearingTarget.isBefore(wipeTarget)
+        ? disappearingTarget
+        : wipeTarget;
+  }
+  return disappearingTarget ?? wipeTarget;
+}
+
 // ─────────────────────────────────────────
 // Chat Actions (send, edit, react, delete, mark read)
 // ─────────────────────────────────────────
@@ -811,16 +840,12 @@ class ChatActionsNotifier {
     bool isGroup = false,
     bool isForwarded = false,
   }) async {
-    DateTime? autoDeleteAt;
-    final nowUtc = DateTime.now().toUtc();
-    if (scheduledWipeTargetAt != null &&
-        scheduledWipeTargetAt.toUtc().isAfter(nowUtc)) {
-      autoDeleteAt = scheduledWipeTargetAt.toUtc();
-    } else if (autoDeleteMinutes != null && autoDeleteMinutes > 0) {
-      autoDeleteAt = nowUtc.add(Duration(minutes: autoDeleteMinutes));
-    } else if (autoDeleteHours != null && autoDeleteHours > 0) {
-      autoDeleteAt = nowUtc.add(Duration(hours: autoDeleteHours));
-    }
+    final autoDeleteAt = resolveEffectiveAutoDeleteAt(
+      nowUtc: DateTime.now().toUtc(),
+      autoDeleteMinutes: autoDeleteMinutes,
+      autoDeleteHours: autoDeleteHours,
+      scheduledWipeTargetAt: scheduledWipeTargetAt,
+    );
 
     final sentMessage = await _chatRepository.sendMessage(
       roomId,

@@ -1402,6 +1402,80 @@ class LocalMessageDatabase {
     }
   }
 
+  /// Memperbarui `auto_delete_at` seluruh pesan non-deleted di suatu room secara
+  /// retroaktif saat durasi pesan menghilang (menit) diubah, sambil tetap menghormati
+  /// tenggat scheduled wipe bila lebih awal (`earliest`). Mengembalikan target scheduled
+  /// wipe aktif (UTC) jika ada agar pool memori RAM tetap konsisten.
+  Future<DateTime?> updateRoomMessagesDisappearingDuration(
+    String roomId,
+    int minutes,
+  ) async {
+    DateTime? activeWipeTargetUtc;
+    try {
+      final db = await database;
+      final nowUtc = DateTime.now().toUtc();
+      await db.transaction((txn) async {
+        try {
+          final roomRows = await txn.query(
+            _roomsCacheTableName,
+            columns: ['scheduled_wipe_mode', 'scheduled_wipe_target_at'],
+            where: 'room_id = ?',
+            whereArgs: [roomId],
+            limit: 1,
+          );
+          if (roomRows.isNotEmpty) {
+            final mode = roomRows.first['scheduled_wipe_mode'] as String? ?? 'off';
+            final targetStr = roomRows.first['scheduled_wipe_target_at'] as String?;
+            if (mode != 'off' && targetStr != null) {
+              final parsed = DateTime.tryParse(targetStr)?.toUtc();
+              if (parsed != null && parsed.isAfter(nowUtc)) {
+                activeWipeTargetUtc = parsed;
+              }
+            }
+          }
+        } catch (_) {}
+
+        final rows = await txn.query(
+          _tableName,
+          columns: ['id', 'created_at'],
+          where: 'room_id = ? AND is_deleted = 0',
+          whereArgs: [roomId],
+        );
+
+        for (final row in rows) {
+          final msgId = row['id'] as String?;
+          final createdStr = row['created_at'] as String?;
+          if (msgId == null || createdStr == null) continue;
+
+          DateTime? targetUtc;
+          if (minutes > 0) {
+            final createdUtc = DateTime.tryParse(createdStr)?.toUtc();
+            if (createdUtc == null) continue;
+            final disappearingAt = createdUtc.add(Duration(minutes: minutes));
+            final wipeAt = activeWipeTargetUtc;
+            targetUtc = (wipeAt != null && wipeAt.isBefore(disappearingAt))
+                ? wipeAt
+                : disappearingAt;
+          } else {
+            targetUtc = activeWipeTargetUtc;
+          }
+
+          await txn.update(
+            _tableName,
+            {'auto_delete_at': targetUtc?.toUtc().toIso8601String()},
+            where: 'id = ?',
+            whereArgs: [msgId],
+          );
+        }
+      });
+    } catch (e) {
+      _logger.w(
+        'Gagal menyinkronkan durasi pesan menghilang lokal untuk room $roomId: $e',
+      );
+    }
+    return activeWipeTargetUtc;
+  }
+
   /// Hapus pesan-pesan yang waktu autoDeleteAt atau pembersihan terjadwalnya sudah kedaluwarsa.
   /// Mengembalikan himpunan `roomId` yang terkena eksekusi pembersihan terjadwal lokal.
   Future<Set<String>> purgeExpiredMessages() async {

@@ -1195,6 +1195,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     albumId: albumId,
     replyMessage: _replyMessage,
     autoDeleteHours: _autoDeleteHours,
+    autoDeleteMinutes: _autoDeleteMinutes > 0 ? _autoDeleteMinutes : null,
     scheduledWipeTargetAt: _scheduledWipeTargetAt,
     onScrollToBottom: _scrollToBottom,
     onAfterSend: () {
@@ -1211,6 +1212,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         chatId: widget.chatId,
         isGroup: _effectiveIsGroup,
         autoDeleteHours: _autoDeleteHours,
+        autoDeleteMinutes: _autoDeleteMinutes > 0 ? _autoDeleteMinutes : null,
         scheduledWipeTargetAt: _scheduledWipeTargetAt,
         onScrollToBottom: _scrollToBottom,
         latitude: latitude,

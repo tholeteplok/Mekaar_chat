@@ -99,5 +99,63 @@ void main() {
         expect(failingCalls, equals(2));
       },
     );
+
+    test(
+      'resolveEffectiveAutoDeleteAt memilih tenggat paling awal antara disappearing dan scheduled wipe',
+      () {
+        final nowUtc = DateTime.parse('2026-12-06T03:01:56Z'); // 10:01:56 WIB
+        final tomorrow17WibUtc = DateTime.parse('2026-12-07T10:00:00Z'); // 17:00 WIB besok
+        final inTwoMinutesUtc = nowUtc.add(const Duration(minutes: 2));
+        final pastWipeUtc = nowUtc.subtract(const Duration(minutes: 5));
+
+        // 1. 5 menit + scheduled wipe besok 17:00 -> +5 menit menang (tidak memanjang ke 31 jam)
+        expect(
+          resolveEffectiveAutoDeleteAt(
+            nowUtc: nowUtc,
+            autoDeleteMinutes: 5,
+            autoDeleteHours: 1,
+            scheduledWipeTargetAt: tomorrow17WibUtc,
+          ),
+          equals(nowUtc.add(const Duration(minutes: 5))),
+        );
+
+        // 2. 60 menit + scheduled wipe 2 menit lagi -> scheduled wipe menang
+        expect(
+          resolveEffectiveAutoDeleteAt(
+            nowUtc: nowUtc,
+            autoDeleteMinutes: 60,
+            autoDeleteHours: 1,
+            scheduledWipeTargetAt: inTwoMinutesUtc,
+          ),
+          equals(inTwoMinutesUtc),
+        );
+
+        // 3. Hanya 45 menit tanpa scheduled wipe -> +45 menit
+        expect(
+          resolveEffectiveAutoDeleteAt(
+            nowUtc: nowUtc,
+            autoDeleteMinutes: 45,
+            autoDeleteHours: 1,
+          ),
+          equals(nowUtc.add(const Duration(minutes: 45))),
+        );
+
+        // 4. Hanya scheduled wipe di masa depan -> wipe target; di masa lalu -> null
+        expect(
+          resolveEffectiveAutoDeleteAt(
+            nowUtc: nowUtc,
+            scheduledWipeTargetAt: tomorrow17WibUtc,
+          ),
+          equals(tomorrow17WibUtc),
+        );
+        expect(
+          resolveEffectiveAutoDeleteAt(
+            nowUtc: nowUtc,
+            scheduledWipeTargetAt: pastWipeUtc,
+          ),
+          isNull,
+        );
+      },
+    );
   });
 }
