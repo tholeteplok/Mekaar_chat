@@ -168,6 +168,11 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
             ref.read(chatRepositoryProvider).reconnectActiveRoomStreams(),
           );
         } catch (_) {}
+        try {
+          if (!ref.read(autoLockControllerProvider).isLockScreenActive) {
+            unawaited(ref.read(chatRepositoryProvider).updateLastSeen());
+          }
+        } catch (_) {}
         unawaited(() async {
           try {
             final ok = await ChatRoomsNotifier.refreshRoomsWithResult(

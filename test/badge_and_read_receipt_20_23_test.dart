@@ -235,5 +235,73 @@ void main() {
         );
       },
     );
+
+    test(
+      'shouldMarkRoomReadOnDispose mencegah markRead saat Auto-Lock PIN, background, atau sudah pop',
+      () {
+        expect(
+          shouldMarkRoomReadOnDispose(
+            didMarkReadOnPop: false,
+            isLockScreenActive: false,
+            lifecycleState: AppLifecycleState.resumed,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldMarkRoomReadOnDispose(
+            didMarkReadOnPop: false,
+            isLockScreenActive: true,
+            lifecycleState: AppLifecycleState.resumed,
+          ),
+          isFalse,
+        );
+        expect(
+          shouldMarkRoomReadOnDispose(
+            didMarkReadOnPop: true,
+            isLockScreenActive: false,
+            lifecycleState: AppLifecycleState.resumed,
+          ),
+          isFalse,
+        );
+        for (final inactiveState in [
+          null,
+          AppLifecycleState.paused,
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.detached,
+        ]) {
+          expect(
+            shouldMarkRoomReadOnDispose(
+              didMarkReadOnPop: false,
+              isLockScreenActive: false,
+              lifecycleState: inactiveState,
+            ),
+            isFalse,
+          );
+        }
+      },
+    );
+
+    test(
+      'clampIncomingReadAt memotong future clock skew ke nowUtc dan mempertahankan timestamp valid',
+      () {
+        final nowUtc = DateTime.parse('2026-12-06T09:00:00Z');
+        final skewedFuture = DateTime.parse('2026-12-06T09:05:00Z');
+        final validPast = DateTime.parse('2026-12-06T08:58:00Z');
+
+        expect(
+          clampIncomingReadAt(skewedFuture, nowUtc: nowUtc),
+          equals(nowUtc),
+        );
+        expect(
+          clampIncomingReadAt(validPast, nowUtc: nowUtc),
+          equals(validPast),
+        );
+        expect(
+          clampIncomingReadAt(nowUtc, nowUtc: nowUtc),
+          equals(nowUtc),
+        );
+      },
+    );
   });
 }

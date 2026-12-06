@@ -37,6 +37,11 @@ class MasterSessionBootstrap {
       try {
         unawaited(ref.read(chatRepositoryProvider).reconnectActiveRoomStreams());
       } catch (_) {}
+      if (!isDecoy) {
+        try {
+          unawaited(ref.read(chatRepositoryProvider).updateLastSeen());
+        } catch (_) {}
+      }
     }
     if (isDuress) {
       unawaited(NotificationService.cancelAllNotifications());

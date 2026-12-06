@@ -50,6 +50,7 @@ import '../widgets/chat_e2ee_restore_sheet.dart';
 import '../widgets/chat_room_privacy_sheet.dart';
 import '../providers/e2ee_room_status_provider.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../auth/providers/auto_lock_provider.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../../settings/providers/chat_theme_provider.dart';
@@ -107,6 +108,19 @@ bool shouldAutoMarkRoomRead({
       isCurrentRoute;
 }
 
+/// Menentukan apakah `ChatScreen.dispose()` boleh menandai room sebagai dibaca.
+/// Mencegah Auto-Lock (`PinScreen`) atau background disposal memicu centang hijau
+/// sebelum pengguna benar-benar membuka dan membaca pesan.
+bool shouldMarkRoomReadOnDispose({
+  required bool didMarkReadOnPop,
+  required bool isLockScreenActive,
+  required AppLifecycleState? lifecycleState,
+}) {
+  return !didMarkReadOnPop &&
+      !isLockScreenActive &&
+      lifecycleState == AppLifecycleState.resumed;
+}
+
 class _ChatScreenState extends ConsumerState<ChatScreen>
     with WidgetsBindingObserver {
   late ProviderContainer _container;
@@ -126,6 +140,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   bool _isEmojiPickerOpen = false;
   bool _wasKeyboardOpenOnPause = false;
   bool _hasPendingAutoRead = false;
+  bool _didMarkReadOnPop = false;
   Message? _replyMessage;
   Message? _editingMessage;
   final Set<String> _selectedMessageIds = <String>{};
@@ -898,9 +913,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (_container.read(activeRoomIdProvider) == widget.chatId) {
       _container.read(activeRoomIdProvider.notifier).state = null;
     }
-    // Pastikan status pesan ditandai telah dibaca dan unread count disegarkan saat keluar dari room
-    _container.read(chatActionsProvider).markRoomRead(widget.chatId);
-    _container.read(chatRoomsProvider.notifier).refreshRooms();
+    // Pastikan status pesan ditandai telah dibaca dan unread count disegarkan hanya bila keluar aktif (bukan Auto-Lock PIN)
+    bool isLockActive = false;
+    try {
+      isLockActive = _container.read(autoLockControllerProvider).isLockScreenActive;
+    } catch (_) {}
+    if (shouldMarkRoomReadOnDispose(
+      didMarkReadOnPop: _didMarkReadOnPop,
+      isLockScreenActive: isLockActive,
+      lifecycleState: WidgetsBinding.instance.lifecycleState,
+    )) {
+      _container.read(chatActionsProvider).markRoomRead(widget.chatId);
+      _container.read(chatRoomsProvider.notifier).refreshRooms();
+    }
     _searchDebounceTimer?.cancel();
     _inChatSearchFocusNode.dispose();
     _composerFocusNode.removeListener(_onComposerFocusChanged);
@@ -1747,6 +1772,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final currentUserId = ref.read(authProvider).user?.id;
     final actions = ref.read(chatActionsProvider);
 
+    // Sinkronkan status Online lawan bicara secara reaktif saat sinyal read_receipt atau typing tiba
+    // (tetap tunduk pada aturan privasi last_seen dari server via getLastSeen).
+    if (!_effectiveIsGroup) {
+      ref.listen<DateTime?>(otherParticipantLastReadProvider(widget.chatId), (
+        prev,
+        next,
+      ) {
+        if (next != null && (prev == null || next.isAfter(prev))) {
+          unawaited(_controller.refreshOtherLastSeenNow());
+        }
+      });
+      ref.listen<bool>(typingStateProvider(widget.chatId), (prev, isTyping) {
+        if (isTyping && prev != true) {
+          unawaited(_controller.refreshOtherLastSeenNow());
+        }
+      });
+    }
+
     // Auto-read listener: saat pengguna aktif di dalam layar dan ada pesan baru masuk dari lawan bicara,
     // langsung tandai telah dibaca secara reaktif agar unread count tidak menumpuk saat keluar.
     ref.listen<AsyncValue<List<Message>>>(chatMessagesProvider(widget.chatId), (
@@ -1763,6 +1806,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             prevList == null || nextList.length > prevList.length;
         final lastIsFromOther = nextList.last.senderId != currentUserId;
         if (hasNewMessages && lastIsFromOther && mounted) {
+          if (!_effectiveIsGroup) {
+            unawaited(_controller.refreshOtherLastSeenNow());
+          }
           final canAutoRead = shouldAutoMarkRoomRead(
             mounted: mounted,
             lifecycleState: WidgetsBinding.instance.lifecycleState,
@@ -1834,6 +1880,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           MekaarSnackbar.hide(context);
           // Bersihkan status kamar aktif seketika layar mulai keluar (animasi pop)
           ref.read(activeRoomIdProvider.notifier).state = null;
+          _didMarkReadOnPop = true;
           ref.read(chatActionsProvider).markRoomRead(widget.chatId);
           ref.read(chatRoomsProvider.notifier).refreshRooms();
           if (_burnOnExit) {

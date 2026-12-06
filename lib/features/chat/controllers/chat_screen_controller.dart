@@ -42,9 +42,11 @@ class ChatScreenController extends ChangeNotifier {
       getOtherUserId?.call() ?? effectiveOtherUserId;
 
   Timer? _presenceHeartbeatTimer;
+  Timer? _otherLastSeenPollTimer;
   Timer? _purgeTimer;
   Timer? _scheduledWipeTimer;
   StreamSubscription? _roomSettingsSub;
+  DateTime? _lastReactiveLastSeenRefreshAt;
 
   int _autoDeleteHours = 0;
   int _autoDeleteMinutes = 0;
@@ -88,6 +90,8 @@ class ChatScreenController extends ChangeNotifier {
     _isPaused = true;
     _presenceHeartbeatTimer?.cancel();
     _presenceHeartbeatTimer = null;
+    _otherLastSeenPollTimer?.cancel();
+    _otherLastSeenPollTimer = null;
     _purgeTimer?.cancel();
     _purgeTimer = null;
   }
@@ -106,7 +110,39 @@ class ChatScreenController extends ChangeNotifier {
   /// Memulai ulang atau menjalankan siklus heartbeat secara eksplisit.
   void startPresenceHeartbeat() => _startPresenceHeartbeat();
 
-  /// Timer detak kehadiran (presence heartbeat) setiap 30 detik.
+  /// Memperbarui status online/terakhir dilihat lawan bicara secara instan saat ada
+  /// sinyal aktivitas (read receipt, typing, pesan masuk) dengan throttle 3 detik,
+  /// tetap tunduk penuh pada aturan privasi `getLastSeen` dari server.
+  Future<void> refreshOtherLastSeenNow({
+    Duration throttle = const Duration(seconds: 3),
+  }) async {
+    if (_isDisposed ||
+        _isPaused ||
+        !isMounted() ||
+        LocalMessageDatabase.instance.isDecoy ||
+        chatId == 'room_welcome_mekaar') {
+      return;
+    }
+    final otherId = currentOtherUserId;
+    if (otherId == null) return;
+
+    final now = DateTime.now();
+    final last = _lastReactiveLastSeenRefreshAt;
+    if (last != null && now.difference(last) < throttle) {
+      return;
+    }
+    _lastReactiveLastSeenRefreshAt = now;
+
+    try {
+      final lastSeen = await ref.read(chatRepositoryProvider).getLastSeen(otherId);
+      if (!_isDisposed && !_isPaused && isMounted()) {
+        otherLastSeenNotifier.value = lastSeen;
+      }
+    } catch (_) {}
+  }
+
+  /// Timer detak kehadiran (presence heartbeat) setiap 30 detik & polling baca
+  /// status lawan setiap 15 detik di dalam room 1:1.
   void _startPresenceHeartbeat() {
     if (_isDisposed ||
         _isPaused ||
@@ -121,23 +157,20 @@ class ChatScreenController extends ChangeNotifier {
         if (_isDisposed || _isPaused || !isMounted()) return;
 
         try {
-          final repo = ref.read(chatRepositoryProvider);
-          final otherId = currentOtherUserId;
-          if (otherId != null) {
-            final results = await Future.wait<dynamic>([
-              repo.updateLastSeen(),
-              repo.getLastSeen(otherId),
-            ]);
-            final lastSeen = results[1] as DateTime?;
-            if (!_isDisposed && !_isPaused && isMounted()) {
-              otherLastSeenNotifier.value = lastSeen;
-            }
-          } else {
-            await repo.updateLastSeen();
-          }
+          await ref.read(chatRepositoryProvider).updateLastSeen();
         } catch (_) {}
       },
     );
+
+    _otherLastSeenPollTimer?.cancel();
+    if (currentOtherUserId != null) {
+      _otherLastSeenPollTimer = Timer.periodic(
+        const Duration(seconds: 15),
+        (_) async {
+          await refreshOtherLastSeenNow(throttle: Duration.zero);
+        },
+      );
+    }
   }
 
   /// Timer periodik pembersihan pesan kedaluwarsa (purge) setiap 10 detik.
@@ -350,6 +383,7 @@ class ChatScreenController extends ChangeNotifier {
   void dispose() {
     _isDisposed = true;
     _presenceHeartbeatTimer?.cancel();
+    _otherLastSeenPollTimer?.cancel();
     _purgeTimer?.cancel();
     _scheduledWipeTimer?.cancel();
     _roomSettingsSub?.cancel();

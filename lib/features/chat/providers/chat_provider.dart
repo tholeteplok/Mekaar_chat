@@ -541,6 +541,14 @@ final pendingMessagesProvider =
       String
     >((ref, roomId) => PendingMessagesNotifier());
 
+/// Memotong timestamp `read_at` dari broadcast bila mendahului waktu sekarang
+/// (mencegah future clock skew dari perangkat lawan memicu centang hijau palsu).
+DateTime clampIncomingReadAt(DateTime readAt, {DateTime? nowUtc}) {
+  final utc = readAt.toUtc();
+  final bound = (nowUtc ?? DateTime.now()).toUtc();
+  return utc.isAfter(bound) ? bound : utc;
+}
+
 // ─────────────────────────────────────────
 // Read receipts: other participant's last_read_at (StateNotifier + Realtime Broadcast)
 // ─────────────────────────────────────────
@@ -562,7 +570,7 @@ class OtherParticipantLastReadNotifier extends StateNotifier<DateTime?> {
   }
 
   void _applyReadAt(DateTime readAt) {
-    final utc = readAt.toUtc();
+    final utc = clampIncomingReadAt(readAt);
     if (mounted && (state == null || utc.isAfter(state!))) {
       state = utc;
     }
