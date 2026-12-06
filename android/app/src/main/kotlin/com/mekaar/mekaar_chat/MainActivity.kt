@@ -284,6 +284,19 @@ class MainActivity : FlutterActivity() {
                         result.error("INVALID_PATH", "File path cannot be null", null)
                     }
                 }
+                "getAvailableStorageBytes" -> {
+                    try {
+                        val path = call.argument<String>("path")
+                        val targetDir = if (!path.isNullOrBlank()) File(path) else filesDir
+                        if (!targetDir.exists()) {
+                            targetDir.mkdirs()
+                        }
+                        val stat = android.os.StatFs(targetDir.absolutePath)
+                        result.success(stat.availableBytes)
+                    } catch (_: Exception) {
+                        result.success(null)
+                    }
+                }
                 else -> result.notImplemented()
             }
         }

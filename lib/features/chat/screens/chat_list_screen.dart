@@ -149,6 +149,16 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
 
     try {
       final updateService = ref.read(updateServiceProvider);
+      final whatsNew = await updateService.checkAndConsumePostUpdateWhatsNew();
+      if (whatsNew != null && mounted && !_updatePromptShownThisSession) {
+        _updatePromptShownThisSession = true;
+        await MekaarUpdateBottomSheet.showWhatsNew(
+          context: context,
+          whatsNew: whatsNew,
+        );
+        return;
+      }
+
       final shouldCheck = await updateService.shouldRunAutomaticUpdateCheck();
       if (!shouldCheck || !mounted || _updatePromptShownThisSession) return;
 

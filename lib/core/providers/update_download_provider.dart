@@ -115,6 +115,12 @@ class UpdateDownloadController extends StateNotifier<UpdateDownloadState> {
     final targetVersion = updateInfo.latestVersion;
     final expectedBytes = updateInfo.downloadSizeBytes;
 
+    // Simpan catatan rilis untuk lembaran "Apa yang baru" pasca-pembaruan (U-10)
+    await _updateService.cacheReleaseNotesForVersion(
+      version: targetVersion,
+      releaseNotes: updateInfo.releaseNotes,
+    );
+
     // Cek apakah file sudah 100% tersimpan sebelumnya dan lolos verifikasi SHA-256 + sertifikat
     final isAlreadyComplete = await _updateService.isApkFullyDownloaded(
       targetVersion,
@@ -140,6 +146,25 @@ class UpdateDownloadController extends StateNotifier<UpdateDownloadState> {
     // Periksa byte yang sudah tersimpan untuk resume
     final existingBytes =
         await _updateService.getDownloadedApkBytes(targetVersion);
+
+    // Preflight ruang kosong penyimpanan sebelum memulai unduhan (U-10)
+    if (expectedBytes > 0) {
+      final spaceCheck = await _updateService.checkStorageSpaceForUpdate(
+        expectedTotalBytes: expectedBytes,
+        existingBytes: existingBytes,
+      );
+      if (!spaceCheck.hasEnoughSpace) {
+        state = state.copyWith(
+          status: UpdateDownloadStatus.error,
+          info: updateInfo,
+          receivedBytes: existingBytes,
+          totalBytes: expectedBytes,
+          errorMessage: spaceCheck.errorMessage,
+          statusMessage: 'Ruang penyimpanan tidak cukup',
+        );
+        return;
+      }
+    }
 
     state = state.copyWith(
       status: UpdateDownloadStatus.downloading,
