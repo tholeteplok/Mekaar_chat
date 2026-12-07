@@ -4,8 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:mekaar_chat/core/constants/colors.dart';
 import 'package:mekaar_chat/core/constants/icons.dart';
 import 'package:mekaar_chat/core/constants/strings.dart';
+import 'package:mekaar_chat/core/widgets/custom_card.dart';
+import 'package:mekaar_chat/core/widgets/mekaar_banner.dart';
+import 'package:mekaar_chat/core/widgets/mekaar_card_divider.dart';
 import 'package:mekaar_chat/data/models/user_model.dart';
 import 'package:mekaar_chat/data/repositories/auth_repository.dart';
 import 'package:mekaar_chat/data/services/database_key_service.dart';
@@ -429,5 +433,72 @@ void main() {
       expect(subtitleRenderBox.size.height, greaterThan(0));
       expect(MekaarCopy.storageAndDataSubtitle.length, lessThanOrEqualTo(42));
     });
+
+    testWidgets(
+      'Design system compliance: primary clear-cache button, 2 CustomCard, MekaarBanner retention, and MekaarCardDivider',
+      (tester) async {
+        final service = _FakeV2StorageService(
+          masterSnapshot: const LocalStorageUsageSnapshot(
+            mediaCacheBytes: 1024,
+            mediaCacheFileCount: 1,
+            categories: {
+              MediaCacheCategory.photos: MediaCacheCategoryUsage(
+                bytes: 1024,
+                fileCount: 1,
+              ),
+            },
+            chatDatabaseBytes: 2048,
+            vaultBytes: 4096,
+            showVaultRow: true,
+          ),
+          guestSnapshot: const LocalStorageUsageSnapshot(
+            mediaCacheBytes: 0,
+            mediaCacheFileCount: 0,
+            showVaultRow: true,
+          ),
+          duressSnapshot: const LocalStorageUsageSnapshot(
+            mediaCacheBytes: 0,
+            mediaCacheFileCount: 0,
+            showVaultRow: false,
+          ),
+        );
+
+        await tester.pumpWidget(
+          buildScreen(unlockMode: AuthUnlockMode.master, service: service),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        // 1. Tombol bersihkan cache memakai warna primary (bukan sosCoral) + textOnBlue
+        final clearBtnFinder = find.byKey(
+          const ValueKey('clear_media_cache_btn'),
+        );
+        final clearBtn = tester.widget<FilledButton>(clearBtnFinder);
+        final btnContext = tester.element(clearBtnFinder);
+        final resolvedBg = clearBtn.style?.backgroundColor?.resolve({});
+        final resolvedFg = clearBtn.style?.foregroundColor?.resolve({});
+        expect(resolvedBg, isNot(equals(MekaarColors.sosCoral)));
+        expect(resolvedBg, equals(MekaarColors.primaryOf(btnContext)));
+        expect(resolvedFg, equals(MekaarColors.textOnBlue));
+
+        // 2. Hanya ada 2 CustomCard (Cache Media Lokal & Penyimpanan Aplikasi)
+        expect(find.byType(CustomCard), findsNWidgets(2));
+
+        // 4. Pemisah di dalam kartu memakai MekaarCardDivider (minimal 2 bila kategori kosong, 3 bila ada kategori)
+        expect(find.byType(MekaarCardDivider), findsNWidgets(3));
+
+        // 3. Scroll ke bawah agar ListView mematerialisasi banner Retensi Media Server (MekaarBanner sentral)
+        final bannerFinder = find.byKey(
+          const ValueKey('storage_server_retention_banner'),
+        );
+        await tester.scrollUntilVisible(
+          bannerFinder,
+          200.0,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(bannerFinder, findsOneWidget);
+        expect(find.byType(MekaarBanner), findsOneWidget);
+      },
+    );
   });
 }

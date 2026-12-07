@@ -10,7 +10,9 @@ import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_badge.dart';
+import '../../../core/widgets/mekaar_banner.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
+import '../../../core/widgets/mekaar_card_divider.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -81,7 +83,7 @@ class _StorageSettingsScreenState
       context: context,
       title: MekaarCopy.storageClearCacheConfirmTitle,
       message: MekaarCopy.storageClearCacheConfirmMessage,
-      isDestructive: true,
+      isDestructive: false,
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
@@ -89,8 +91,8 @@ class _StorageSettingsScreenState
         ),
         FilledButton(
           style: FilledButton.styleFrom(
-            backgroundColor: MekaarColors.sosRed,
-            foregroundColor: Colors.white,
+            backgroundColor: MekaarColors.primaryOf(context),
+            foregroundColor: MekaarColors.textOnBlue,
           ),
           onPressed: () => Navigator.pop(context, true),
           child: const Text('Bersihkan'),
@@ -307,10 +309,7 @@ class _StorageSettingsScreenState
                 ),
                 if (nonEmptyCategories.isNotEmpty) ...[
                   const SizedBox(height: MekaarSpacing.md),
-                  Divider(
-                    height: 1,
-                    color: MekaarColors.borderOf(context),
-                  ),
+                  const MekaarCardDivider(fullWidth: true),
                   const SizedBox(height: MekaarSpacing.sm),
                   ...nonEmptyCategories.map((entry) {
                     final cat = entry.key;
@@ -346,10 +345,7 @@ class _StorageSettingsScreenState
                   }),
                 ],
                 const SizedBox(height: MekaarSpacing.sm),
-                Divider(
-                  height: 1,
-                  color: MekaarColors.borderOf(context),
-                ),
+                const MekaarCardDivider(fullWidth: true),
                 InkWell(
                   key: const ValueKey('storage_auto_clean_tile'),
                   borderRadius: BorderRadius.circular(MekaarRadius.sm),
@@ -406,8 +402,8 @@ class _StorageSettingsScreenState
                   child: FilledButton.icon(
                     key: const ValueKey('clear_media_cache_btn'),
                     style: FilledButton.styleFrom(
-                      backgroundColor: MekaarColors.sosCoral,
-                      foregroundColor: Colors.white,
+                      backgroundColor: MekaarColors.primaryOf(context),
+                      foregroundColor: MekaarColors.textOnBlue,
                     ),
                     onPressed: (_isLoading || _isClearing)
                         ? null
@@ -423,7 +419,6 @@ class _StorageSettingsScreenState
               ],
             ),
           ),
-          const SizedBox(height: MekaarSpacing.md),
 
           // ──── Kartu 2: Penyimpanan Aplikasi (SQLCipher DB, Brankas, Total) ────
           CustomCard(
@@ -477,9 +472,9 @@ class _StorageSettingsScreenState
                                 )
                               : '—'),
                   ),
-                Divider(
-                  height: MekaarSpacing.md,
-                  color: MekaarColors.borderOf(context),
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: MekaarSpacing.xs),
+                  child: MekaarCardDivider(fullWidth: true),
                 ),
                 _buildUsageRow(
                   rowKey: const ValueKey('storage_total_row'),
@@ -496,21 +491,18 @@ class _StorageSettingsScreenState
               ],
             ),
           ),
-          const SizedBox(height: MekaarSpacing.md),
 
-          // ──── Kartu 3: Retensi Media Server ────
-          CustomCard(
-            child: Column(
+          // ──── Banner 3: Retensi Media Server ────
+          MekaarBanner(
+            key: const ValueKey('storage_server_retention_banner'),
+            margin: EdgeInsets.zero,
+            color: MekaarColors.safeTextOf(context),
+            icon: SolarIconsOutline.cloudStorage,
+            content: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
                   children: [
-                    Icon(
-                      SolarIconsOutline.cloudStorage,
-                      color: MekaarColors.guardianTeal,
-                      size: 22,
-                    ),
-                    const SizedBox(width: MekaarSpacing.sm),
                     Expanded(
                       child: Text(
                         MekaarCopy.storageServerRetentionTitle,
@@ -519,17 +511,18 @@ class _StorageSettingsScreenState
                         ),
                       ),
                     ),
-                    const MekaarBadge(
+                    const SizedBox(width: MekaarSpacing.sm),
+                    MekaarBadge(
                       label: 'TTL 7 Hari',
-                      color: MekaarColors.guardianTeal,
+                      color: MekaarColors.safeTextOf(context),
                     ),
                   ],
                 ),
-                const SizedBox(height: MekaarSpacing.sm),
+                const SizedBox(height: MekaarSpacing.xs),
                 Text(
                   MekaarCopy.storageServerRetentionSubtitle,
                   style: MekaarTypography.bodySM.copyWith(
-                    color: MekaarColors.textMutedOf(context),
+                    color: MekaarColors.textSecondaryOf(context),
                   ),
                 ),
               ],
