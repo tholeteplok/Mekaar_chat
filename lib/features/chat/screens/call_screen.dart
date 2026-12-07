@@ -457,10 +457,19 @@ class _CallScreenState extends ConsumerState<CallScreen>
         throw StateError('Pengguna tidak tersedia');
       }
 
+      final userRequestedRelay =
+          await ref.read(relayCallsProvider.notifier).ensureLoaded();
+      if (_isDisposed || _isEnding) {
+        _cleanUp();
+        return;
+      }
+
       final dynamicTurn =
           TurnCredentialsService.cachedEntry ??
           await TurnCredentialsService.fetchIceServerEntry(
-            timeout: Duration(seconds: widget.isCaller ? 6 : 3),
+            timeout: Duration(
+              seconds: (widget.isCaller || userRequestedRelay) ? 6 : 3,
+            ),
           );
       if (_isDisposed || _isEnding) {
         _cleanUp();
@@ -470,8 +479,14 @@ class _CallScreenState extends ConsumerState<CallScreen>
       // Anti-IP Leak: jika saklar relay aktif dan TURN privat tersedia,
       // paksa seluruh trafik via TURN Relay (iceTransportPolicy: relay).
       final isRelayOnly = WebRtcConfig.resolveEffectiveRelayOnly(
-        userRequestedRelay: ref.read(relayCallsProvider),
+        userRequestedRelay: userRequestedRelay,
       );
+      if (userRequestedRelay && !isRelayOnly && mounted) {
+        MekaarSnackbar.warning(
+          context,
+          'Server TURN privat tidak tersedia saat ini. Panggilan dilanjutkan tanpa mode paksa relay.',
+        );
+      }
       final rtcConfiguration = WebRtcConfig.buildIceConfiguration(
         relayOnly: isRelayOnly,
         dynamicTurn: dynamicTurn,
@@ -1282,11 +1297,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
     switch (state) {
       case AppLifecycleState.paused:
-      case AppLifecycleState.inactive:
-        // Pause local video tracks when app is backgrounded to conserve bandwidth and privacy
+        // Hanya jeda kamera lokal saat app benar-benar di background (paused),
+        // bukan saat inactive (notifikasi/dialog sistem) agar layar lawan tidak hitam.
         for (final track in localStream.getVideoTracks()) {
           track.enabled = false;
         }
+        break;
+      case AppLifecycleState.inactive:
         break;
       case AppLifecycleState.resumed:
         // Restore local video tracks when app returns to foreground if video was enabled
@@ -1346,7 +1363,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
         body: Stack(
           children: [
             // 1. Lapisan Background (Stream video penuh atau Background Blur Dinamis)
-            if (_isVideoCall && _remoteRenderer.srcObject != null)
+            if (_isVideoCall && _hasRemoteVideoTrack)
               Positioned.fill(
                 child: RTCVideoView(
                   _remoteRenderer,
@@ -1359,7 +1376,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
               ),
 
             // Gradient overlay halus jika video aktif
-            if (_isVideoCall && _remoteRenderer.srcObject != null)
+            if (_isVideoCall && _hasRemoteVideoTrack)
               Positioned.fill(
                 child: Container(
                   decoration: BoxDecoration(
@@ -1445,7 +1462,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
             ),
 
             // 3. Konten Utama: Avatar, Status, Nama (Hanya tampil jika bukan video penuh)
-            if (!_isVideoCall || _remoteRenderer.srcObject == null)
+            if (!_isVideoCall || !_hasRemoteVideoTrack)
               Positioned(
                 top: 110,
                 left: 20,
@@ -1786,6 +1803,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
     return _callStatus;
   }
 
+  bool get _hasRemoteVideoTrack {
+    final stream = _remoteRenderer.srcObject;
+    return stream != null && stream.getVideoTracks().isNotEmpty;
+  }
+
   Widget _buildMinimizedPipOverlay(BuildContext context) {
     return CallFloatingPipView(
       isVideoCall: _isVideoCall,
@@ -1911,7 +1933,10 @@ class _CallFloatingPipViewState extends State<CallFloatingPipView> {
 
   Widget _buildVideoMiniCard(BuildContext context) {
     final renderer = widget.remoteRenderer;
-    final hasRemoteVideo = renderer != null && renderer.srcObject != null;
+    final hasRemoteVideo =
+        renderer != null &&
+        renderer.srcObject != null &&
+        renderer.srcObject!.getVideoTracks().isNotEmpty;
 
     return Semantics(
       label: 'Panggilan video diminimalkan, ketuk untuk memperbesar',

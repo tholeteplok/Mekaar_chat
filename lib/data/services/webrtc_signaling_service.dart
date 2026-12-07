@@ -123,12 +123,57 @@ class WebRtcSignalingService {
     }
   }
 
+  Future<MediaStream>? _unifiedRemoteStreamFuture;
+
+  @visibleForTesting
+  Future<MediaStream> Function(String label)? createRemoteStreamOverride;
+
+  @visibleForTesting
+  set peerConnectionForTest(RTCPeerConnection? pc) => _peerConnection = pc;
+
+  @visibleForTesting
+  int get localCandidateCount => _myLocalCandidates.length;
+
+  @visibleForTesting
+  void addLocalCandidateForTest(Map<String, dynamic> candidateData) {
+    _myLocalCandidates.add(candidateData);
+  }
+
   @visibleForTesting
   void handleTrackEvent(RTCTrackEvent event) {
     if (event.streams.isNotEmpty) {
       remoteStream = event.streams[0];
       if (onRemoteStream != null) {
         onRemoteStream!(remoteStream!);
+      }
+      return;
+    }
+
+    // Unified Plan fallback: beberapa platform mengirim onTrack tanpa streams[].
+    // Kumpulkan track ke satu stream terpadu agar audio/video tetap dirender.
+    unawaited(_attachUnifiedTrackWithoutStream(event.track));
+  }
+
+  Future<void> _attachUnifiedTrackWithoutStream(MediaStreamTrack track) async {
+    try {
+      final streamFactory =
+          createRemoteStreamOverride ?? createLocalMediaStream;
+      final streamFuture =
+          _unifiedRemoteStreamFuture ??= streamFactory('remote_unified');
+      final stream = await streamFuture;
+      if (_isCleaningUp || _isCleanedUp) return;
+
+      final alreadyAdded = stream.getTracks().any((t) => t.id == track.id);
+      if (!alreadyAdded) {
+        await stream.addTrack(track);
+      }
+      if (_isCleaningUp || _isCleanedUp) return;
+
+      remoteStream = stream;
+      onRemoteStream?.call(stream);
+    } catch (e) {
+      if (kDebugMode) {
+        debugPrint('[WebRTC] Gagal menyusun remote stream tanpa msid: $e');
       }
     }
   }
@@ -355,6 +400,10 @@ class WebRtcSignalingService {
 
     try {
       _hasCreatedOffer = true;
+      // Bersihkan kandidat basi SEBELUM setLocalDescription agar kandidat ICE
+      // awal (termasuk `typ relay` dari TURN) tidak terhapus sebelum ditransmisikan.
+      _myLocalCandidates.clear();
+
       final offer = await connection.createOffer();
       await connection.setLocalDescription(offer);
 
@@ -362,7 +411,6 @@ class WebRtcSignalingService {
 
       _cachedOffer = offerData;
 
-      _myLocalCandidates.clear();
       _startHandshakeRetry(myUserId, 'offer', offerData);
       _retransmitLocalCandidates(myUserId);
     } catch (error) {

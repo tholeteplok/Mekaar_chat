@@ -320,29 +320,49 @@ final stealthChatPreviewProvider =
 class RelayCallsOnlyNotifier extends StateNotifier<bool> {
   static const String key = 'relay_calls_only';
   final SharedPreferences? _prefs;
+  Future<bool>? _loadFuture;
+  bool _hasExplicitUpdate = false;
 
   RelayCallsOnlyNotifier([this._prefs]) : super(false) {
     if (_prefs != null) {
       state = _prefs.getBool(key) ?? false;
+      _loadFuture = Future<bool>.value(state);
     } else {
-      _load();
+      _loadFuture = _load();
     }
   }
 
-  Future<void> _load() async {
+  Future<bool> _load() async {
     final prefs = await SharedPreferences.getInstance();
-    state = prefs.getBool(key) ?? false;
+    final saved = prefs.getBool(key) ?? false;
+    if (!_hasExplicitUpdate) {
+      state = saved;
+      return saved;
+    }
+    return state;
+  }
+
+  /// Memastikan preferensi relay dari [SharedPreferences] sudah dimuat sebelum dibaca.
+  Future<bool> ensureLoaded() async {
+    if (_prefs != null) {
+      return state;
+    }
+    return _loadFuture ??= _load();
   }
 
   Future<void> toggle() async {
+    _hasExplicitUpdate = true;
     final prefs = _prefs ?? await SharedPreferences.getInstance();
     state = !state;
+    _loadFuture = Future<bool>.value(state);
     await prefs.setBool(key, state);
   }
 
   Future<void> setEnabled(bool enabled) async {
+    _hasExplicitUpdate = true;
     final prefs = _prefs ?? await SharedPreferences.getInstance();
     state = enabled;
+    _loadFuture = Future<bool>.value(enabled);
     await prefs.setBool(key, enabled);
   }
 }
