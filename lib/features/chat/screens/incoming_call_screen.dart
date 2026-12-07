@@ -4,17 +4,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/motion.dart';
+import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/avatar.dart';
+import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/repositories/call_repository.dart';
 import '../../../data/services/notification_service.dart';
 import '../../../data/services/wakelock_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/call_state_provider.dart';
+import '../providers/chat_provider.dart';
 import '../widgets/private_vault_dialogs.dart';
+
+/// Daftar template balasan cepat saat menolak panggilan masuk (Celah #6).
+const List<String> kIncomingCallQuickReplies = <String>[
+  'Maaf, belum bisa angkat sekarang. Saya hubungi balik sebentar lagi.',
+  'Sedang di jalan, nanti saya telepon kembali.',
+  'Sedang sibuk, kirim pesan saja ya.',
+  'Bisa chat saja dulu?',
+];
 
 class IncomingCallScreen extends ConsumerStatefulWidget {
   final String callId;
@@ -226,6 +238,70 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     }
   }
 
+  void _showDeclineWithMessageSheet() {
+    if (_isResponding || _effectiveVaultLocked) return;
+    HapticService.trigger(MekaarHapticIntent.selection);
+    MekaarBottomSheet.show<void>(
+      context: context,
+      title: 'Tolak dengan pesan',
+      builder: (sheetCtx) {
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final template in kIncomingCallQuickReplies)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        alignment: Alignment.centerLeft,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(MekaarRadius.md),
+                        ),
+                        side: BorderSide(
+                          color: MekaarColors.dividerOf(sheetCtx),
+                        ),
+                      ),
+                      onPressed: () {
+                        Navigator.of(sheetCtx).pop();
+                        _declineWithMessage(template);
+                      },
+                      child: Text(
+                        template,
+                        style: MekaarTypography.bodyMD.copyWith(
+                          color: MekaarColors.textPrimaryOf(sheetCtx),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  void _declineWithMessage(String messageText) {
+    if (_isResponding || _effectiveVaultLocked) return;
+    try {
+      unawaited(
+        ref
+            .read(chatRepositoryProvider)
+            .sendMessage(widget.roomId, messageText)
+            .then<void>((_) {}, onError: (_) {}),
+      );
+    } catch (_) {}
+    _declineCall();
+  }
+
   @override
   void dispose() {
     _ringingBroadcastTimer?.cancel();
@@ -377,6 +453,38 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                           ),
                         ],
                       ),
+
+                      if (!_effectiveVaultLocked)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 12, bottom: 4),
+                          child: Semantics(
+                            label: 'Tolak panggilan dengan pesan cepat',
+                            button: true,
+                            child: Tooltip(
+                              message: 'Tolak dengan pesan',
+                              child: TextButton.icon(
+                                onPressed: _isResponding
+                                    ? null
+                                    : _showDeclineWithMessageSheet,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: Colors.white,
+                                  backgroundColor:
+                                      Colors.white.withValues(alpha: 0.14),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 16,
+                                    vertical: 10,
+                                  ),
+                                  shape: const StadiumBorder(),
+                                ),
+                                icon: const Icon(
+                                  SolarIconsOutline.chatRoundDots,
+                                  size: 16,
+                                ),
+                                label: const Text('Tolak dengan pesan'),
+                              ),
+                            ),
+                          ),
+                        ),
 
                       // Tombol Slide Up Terima / Tolak Panggilan
                       Padding(

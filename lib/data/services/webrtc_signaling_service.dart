@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../core/constants/webrtc_config.dart';
+import '../../core/utils/call_e2ee_helper.dart';
 
 class WebRtcSignalingService {
   final SupabaseClient _client;
@@ -50,8 +51,48 @@ class WebRtcSignalingService {
   Function(MediaStream stream)? onLocalStream;
   Function(MediaStream stream)? onRemoteStream;
   Function(String state)? onCallStateChange;
+  Function(String? combinedFingerprint)? onDtlsFingerprintReady;
   Function()? onHangup;
   Function(Object error)? onError;
+
+  String? _localDtlsFingerprint;
+  String? _remoteDtlsFingerprint;
+  String? _lastEmittedCombinedFingerprint;
+
+  /// Gabungan sidik jari DTLS lokal + remote yang simetris untuk kedua perangkat.
+  String? get combinedDtlsFingerprint => CallE2eeHelper.combineDtlsFingerprints(
+        _localDtlsFingerprint,
+        _remoteDtlsFingerprint,
+      );
+
+  void _recordLocalSdpFingerprint(String? sdp) {
+    final fp = CallE2eeHelper.extractDtlsFingerprintFromSdp(sdp);
+    if (fp == null) return;
+    _localDtlsFingerprint = fp;
+    _emitCombinedFingerprintIfChanged();
+  }
+
+  void _recordRemoteSdpFingerprint(String? sdp) {
+    final fp = CallE2eeHelper.extractDtlsFingerprintFromSdp(sdp);
+    if (fp == null) return;
+    _remoteDtlsFingerprint = fp;
+    _emitCombinedFingerprintIfChanged();
+  }
+
+  void _emitCombinedFingerprintIfChanged() {
+    final combined = combinedDtlsFingerprint;
+    if (combined == _lastEmittedCombinedFingerprint) return;
+    _lastEmittedCombinedFingerprint = combined;
+    if (!_isCleaningUp && !_isCleanedUp) {
+      onDtlsFingerprintReady?.call(combined);
+    }
+  }
+
+  @visibleForTesting
+  void recordSdpFingerprintsForTest({String? localSdp, String? remoteSdp}) {
+    if (localSdp != null) _recordLocalSdpFingerprint(localSdp);
+    if (remoteSdp != null) _recordRemoteSdpFingerprint(remoteSdp);
+  }
 
   WebRtcSignalingService(this._client, {Map<String, dynamic>? configuration})
     : _configuration = configuration ?? WebRtcConfig.buildIceConfiguration();
@@ -406,6 +447,7 @@ class WebRtcSignalingService {
 
       final offer = await connection.createOffer();
       await connection.setLocalDescription(offer);
+      _recordLocalSdpFingerprint(offer.sdp);
 
       final offerData = {'sdp': offer.sdp, 'type': offer.type};
 
@@ -530,6 +572,7 @@ class WebRtcSignalingService {
             await connection.setRemoteDescription(
               RTCSessionDescription(data['sdp'], data['type']),
             );
+            _recordRemoteSdpFingerprint(data['sdp'] as String?);
             _remoteDescriptionSet = true;
             await _flushPendingCandidates();
           }
@@ -578,11 +621,13 @@ class WebRtcSignalingService {
     await connection.setRemoteDescription(
       RTCSessionDescription(data['sdp'], data['type']),
     );
+    _recordRemoteSdpFingerprint(data['sdp'] as String?);
     _remoteDescriptionSet = true;
     await _flushPendingCandidates();
 
     final answer = await connection.createAnswer();
     await connection.setLocalDescription(answer);
+    _recordLocalSdpFingerprint(answer.sdp);
 
     final answerData = {'sdp': answer.sdp, 'type': answer.type};
     _cachedAnswer = answerData;
@@ -717,6 +762,9 @@ class WebRtcSignalingService {
     _localHostCandidates = 0;
     _localSrflxCandidates = 0;
     _localRelayCandidates = 0;
+    _localDtlsFingerprint = null;
+    _remoteDtlsFingerprint = null;
+    _lastEmittedCombinedFingerprint = null;
 
     final channel = _channel;
     _channel = null;

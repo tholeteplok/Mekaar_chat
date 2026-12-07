@@ -34,6 +34,40 @@ class CallE2eeHelper {
     '🪴', '🎋', '🎍', '🍂', '🍃', '🪻', '🪷', '🪸',
   ];
 
+  static final RegExp _sha256FingerprintRegex = RegExp(
+    r'^a=fingerprint:sha-256\s+([0-9A-Fa-f:]+)\s*$',
+    multiLine: true,
+    caseSensitive: false,
+  );
+
+  /// Mengekstrak sidik jari sertifikat DTLS (`a=fingerprint:sha-256 ...`) dari SDP.
+  /// Mengembalikan format ternormalisasi `sha-256:<HEX>` atau `null` jika tidak ada.
+  static String? extractDtlsFingerprintFromSdp(String? sdp) {
+    if (sdp == null || sdp.trim().isEmpty) return null;
+    final match = _sha256FingerprintRegex.firstMatch(sdp);
+    final rawHex = match?.group(1)?.trim();
+    if (rawHex == null || rawHex.isEmpty) return null;
+    return 'sha-256:${rawHex.toUpperCase()}';
+  }
+
+  /// Menggabungkan fingerprint DTLS lokal & remote secara simetris (urut leksikografis).
+  /// Mengembalikan `null` jika salah satu pihak belum menyelesaikan negosiasi SDP.
+  static String? combineDtlsFingerprints(
+    String? localFingerprint,
+    String? remoteFingerprint,
+  ) {
+    final localTrimmed = localFingerprint?.trim();
+    final remoteTrimmed = remoteFingerprint?.trim();
+    if (localTrimmed == null ||
+        localTrimmed.isEmpty ||
+        remoteTrimmed == null ||
+        remoteTrimmed.isEmpty) {
+      return null;
+    }
+    final sorted = [localTrimmed, remoteTrimmed]..sort();
+    return '${sorted[0]}|${sorted[1]}';
+  }
+
   /// Menghasilkan 4 emoji deterministik dari parameter panggilan.
   /// Urutan [userId1] dan [userId2] diurutkan secara leksikografis sehingga
   /// kedua belah pihak (pemanggil dan penerima) menghasilkan 4 emoji yang persis sama.

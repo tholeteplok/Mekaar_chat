@@ -27,20 +27,26 @@ class CallE2eeBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final emojis = CallE2eeHelper.getCallEmojis(
-      callId: callId,
-      userId1: myUserId,
-      userId2: remoteUserId,
-      sdpFingerprint: sdpFingerprint,
-    );
+    final hasBoundFingerprint =
+        sdpFingerprint != null && sdpFingerprint!.trim().isNotEmpty;
+    final emojis = hasBoundFingerprint
+        ? CallE2eeHelper.getCallEmojis(
+            callId: callId,
+            userId1: myUserId,
+            userId2: remoteUserId,
+            sdpFingerprint: sdpFingerprint,
+          )
+        : const <String>[];
 
     return Semantics(
-      label: 'Verifikasi enkripsi end-to-end panggilan',
+      label: hasBoundFingerprint
+          ? 'Verifikasi enkripsi end-to-end panggilan: ${emojis.join(' ')}'
+          : 'Menyiapkan enkripsi end-to-end panggilan',
       button: true,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: () => _showE2eeModal(context, emojis),
+          onTap: () => _showE2eeModal(context, emojis, hasBoundFingerprint),
           borderRadius: BorderRadius.circular(16),
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
@@ -55,18 +61,26 @@ class CallE2eeBadge extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(
+                Icon(
                   SolarIconsOutline.lock,
                   size: 13,
-                  color: MekaarColors.safeTeal,
+                  color: hasBoundFingerprint
+                      ? MekaarColors.safeTeal
+                      : MekaarColors.stealthWarning,
                 ),
                 const SizedBox(width: 6),
                 Text(
-                  emojis.join(' '),
-                  style: const TextStyle(
-                    fontSize: 13,
-                    letterSpacing: 1.5,
-                  ),
+                  hasBoundFingerprint ? emojis.join(' ') : 'Menyiapkan...',
+                  style: hasBoundFingerprint
+                      ? const TextStyle(
+                          fontSize: 13,
+                          letterSpacing: 1.5,
+                        )
+                      : const TextStyle(
+                          fontSize: 11.5,
+                          color: Colors.white70,
+                          fontWeight: FontWeight.w500,
+                        ),
                 ),
               ],
             ),
@@ -76,7 +90,11 @@ class CallE2eeBadge extends StatelessWidget {
     );
   }
 
-  void _showE2eeModal(BuildContext context, List<String> emojis) {
+  void _showE2eeModal(
+    BuildContext context,
+    List<String> emojis,
+    bool hasBoundFingerprint,
+  ) {
     HapticService.trigger(MekaarHapticIntent.selection);
     MekaarBottomSheet.show(
       context: context,
@@ -90,13 +108,18 @@ class CallE2eeBadge extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: MekaarColors.safeTeal.withValues(alpha: 0.12),
+                  color: (hasBoundFingerprint
+                          ? MekaarColors.safeTeal
+                          : MekaarColors.stealthWarning)
+                      .withValues(alpha: 0.12),
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   SolarIconsBold.shieldCheck,
                   size: 40,
-                  color: MekaarColors.safeTeal,
+                  color: hasBoundFingerprint
+                      ? MekaarColors.safeTeal
+                      : MekaarColors.stealthWarning,
                 ),
               ),
               const SizedBox(height: 16),
@@ -110,34 +133,48 @@ class CallE2eeBadge extends StatelessWidget {
                     width: 1,
                   ),
                 ),
-                child: Text(
-                  emojis.join('   '),
-                  style: const TextStyle(
-                    fontSize: 32,
-                    letterSpacing: 4,
-                  ),
-                ),
+                child: hasBoundFingerprint
+                    ? Text(
+                        emojis.join('   '),
+                        style: const TextStyle(
+                          fontSize: 32,
+                          letterSpacing: 4,
+                        ),
+                      )
+                    : Text(
+                        'Menunggu pertukaran kunci DTLS...',
+                        textAlign: TextAlign.center,
+                        style: MekaarTypography.bodySM.copyWith(
+                          color: MekaarColors.textSecondaryOf(ctx),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
               ),
               const SizedBox(height: 16),
               Text(
-                'Panggilan ini dilindungi enkripsi end-to-end langsung antar-perangkat (WebRTC DTLS-SRTP). '
-                'Pihak ketiga—bahkan server Mekaar sekalipun—tidak dapat mendengar atau melihat percakapan ini.',
+                hasBoundFingerprint
+                    ? 'Panggilan ini dilindungi enkripsi end-to-end langsung antar-perangkat (WebRTC DTLS-SRTP). '
+                        'Keempat emoji di atas diturunkan langsung dari sidik jari sertifikat DTLS kedua perangkat.'
+                    : 'Pertukaran kunci enkripsi WebRTC DTLS-SRTP sedang berlangsung. '
+                        'Empat emoji verifikasi kriptografis akan muncul segera setelah negosiasi sesi kedua perangkat selesai.',
                 textAlign: TextAlign.center,
                 style: MekaarTypography.bodySM.copyWith(
                   color: MekaarColors.textSecondaryOf(ctx),
                   height: 1.45,
                 ),
               ),
-              const SizedBox(height: 12),
-              Text(
-                'Jika 4 emoji di atas persis sama dengan yang tampil di layar $chatName, sambungan Anda terbukti 100% otentik dan bebas penyadapan.',
-                textAlign: TextAlign.center,
-                style: MekaarTypography.bodySM.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: MekaarColors.textPrimaryOf(ctx),
-                  height: 1.45,
+              if (hasBoundFingerprint) ...[
+                const SizedBox(height: 12),
+                Text(
+                  'Jika 4 emoji di atas persis sama dengan yang tampil di layar $chatName, kunci sesi media kedua perangkat cocok dan terlindungi dari penyadapan aktif.',
+                  textAlign: TextAlign.center,
+                  style: MekaarTypography.bodySM.copyWith(
+                    fontWeight: FontWeight.w600,
+                    color: MekaarColors.textPrimaryOf(ctx),
+                    height: 1.45,
+                  ),
                 ),
-              ),
+              ],
               const SizedBox(height: 24),
               SizedBox(
                 width: double.infinity,
