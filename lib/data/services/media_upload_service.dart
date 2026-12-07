@@ -116,11 +116,69 @@ class MediaUploadService {
     return (url: publicUrl, keyB64: encryptedResult.keyB64);
   }
 
+  @visibleForTesting
+  Future<Map<String, String>> resolveAbortableUploadHeaders() async {
+    final headers = Map<String, String>.from(_client.storage.headers);
+
+    var apiKey = headers['apikey'] ?? headers['Apikey'];
+    if (apiKey == null || apiKey.trim().isEmpty) {
+      try {
+        apiKey = _client.auth.headers['apikey'];
+      } catch (_) {}
+    }
+
+    String? accessToken;
+    try {
+      final session = _client.auth.currentSession;
+      if (session != null) {
+        if (session.isExpired) {
+          try {
+            final refreshed = await _client.auth.refreshSession();
+            accessToken = refreshed.session?.accessToken ?? session.accessToken;
+          } catch (_) {
+            accessToken = session.accessToken;
+          }
+        } else {
+          accessToken = session.accessToken;
+        }
+      }
+    } catch (_) {}
+
+    if (apiKey != null && apiKey.trim().isNotEmpty) {
+      headers.putIfAbsent('apikey', () => apiKey!.trim());
+    }
+
+    final hasAuthorization = headers.keys.any(
+      (k) =>
+          k.toLowerCase() == 'authorization' &&
+          (headers[k]?.trim().isNotEmpty ?? false),
+    );
+    if (!hasAuthorization) {
+      final bearerToken =
+          (accessToken != null && accessToken.trim().isNotEmpty)
+          ? accessToken.trim()
+          : apiKey?.trim();
+      if (bearerToken != null && bearerToken.isNotEmpty) {
+        headers['Authorization'] = 'Bearer $bearerToken';
+      }
+    }
+
+    headers[HttpHeaders.contentTypeHeader] = 'application/octet-stream';
+    headers['x-upsert'] = 'false';
+    headers.putIfAbsent('cache-control', () => '3600');
+    return headers;
+  }
+
   Future<void> _uploadBytesAbortable({
     required String storagePath,
     required Uint8List bytes,
     required MediaUploadCancelToken cancelToken,
   }) async {
+    final uploadHeaders = await resolveAbortableUploadHeaders();
+    if (cancelToken.isCancelled) {
+      throw const MediaUploadCancelledException();
+    }
+
     final baseUrl = _client.storage.url.replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.parse('$baseUrl/object/$chatMediaBucket/$storagePath');
     final httpClient = HttpClient()
@@ -134,11 +192,9 @@ class MediaUploadService {
 
     try {
       final request = await httpClient.postUrl(uri);
-      _client.storage.headers.forEach((key, value) {
+      uploadHeaders.forEach((key, value) {
         request.headers.set(key, value);
       });
-      request.headers.set(HttpHeaders.contentTypeHeader, 'application/octet-stream');
-      request.headers.set('x-upsert', 'false');
       request.contentLength = bytes.length;
 
       const chunkSize = 32768;
