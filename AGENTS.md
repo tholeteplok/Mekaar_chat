@@ -59,6 +59,7 @@ lib/
   - Dialog: `MekaarDialog.showConfirmation` (Dilarang `AlertDialog` / `showDialog`).
   - Bottom Sheet: `MekaarBottomSheet.show` (Dilarang `showModalBottomSheet`).
   - Tokens: Gunakan `MekaarColors`, `MekaarDimensions`, `MekaarTypography`, `MekaarMotion`, `MekaarShadows`.
+- **Ikon Solar**: Gunakan konstanta `MekaarIcons` (`lib/core/constants/icons.dart`) yang memetakan paket `solar_icons` 0.2.0. Jika glyph yang dibutuhkan **TIDAK** tersedia di paket itu, dilarang menggantinya dengan glyph lain yang sekilas mirip (pelanggaran nyata yang pernah terjadi: `micOff` dipetakan ke `SolarIconsBold.muted` — glyph speaker-X). Ambil SVG resmi dari https://solar-icons.dev/icons (samakan nama ikon dan gaya, utamakan Bold), simpan sebagai aset di `assets/icon/`, dan render dengan `flutter_svg` + `colorFilter`.
 - **Protokol Perubahan Desain (Design-First Gatekeeper)**:
   - Jika sebuah fitur baru membutuhkan varian atau komponen UI yang belum ada di `lib/core/widgets/` atau `lib/core/constants/`:
     1. **Dilarang** membuat styling lokal langsung di file screen fitur.
