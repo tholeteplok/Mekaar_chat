@@ -35,10 +35,11 @@ class MekaarFloatingUpdatePill extends ConsumerWidget {
     final isError = downloadState.status == UpdateDownloadStatus.error;
     final pct = (downloadState.progress * 100).toInt().clamp(0, 100);
 
+    final errorColor = Theme.of(context).colorScheme.error;
     final Color accentColor = isCompleted
         ? MekaarColors.successTextOf(context)
         : (isError
-              ? MekaarColors.sosCoral
+              ? errorColor
               : (isPaused
                     ? MekaarColors.warning
                     : MekaarColors.accentOf(context)));
@@ -47,7 +48,7 @@ class MekaarFloatingUpdatePill extends ConsumerWidget {
     final borderColor = isCompleted
         ? MekaarColors.successTextOf(context).withValues(alpha: 0.5)
         : (isError
-              ? MekaarColors.sosCoral.withValues(alpha: 0.5)
+              ? errorColor.withValues(alpha: 0.5)
               : (isPaused
                     ? MekaarColors.warning.withValues(alpha: 0.5)
                     : (isDark
@@ -133,9 +134,9 @@ class MekaarFloatingUpdatePill extends ConsumerWidget {
     }
 
     if (isError) {
-      return const Icon(
+      return Icon(
         SolarIconsBold.dangerCircle,
-        color: MekaarColors.sosCoral,
+        color: Theme.of(context).colorScheme.error,
         size: 22,
       );
     }

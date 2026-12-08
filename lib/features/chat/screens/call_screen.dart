@@ -1882,9 +1882,14 @@ class _CallScreenState extends ConsumerState<CallScreen>
                           ),
                           // 2. Kamera
                           _controlButton(
-                            icon: (_isVideoCall && !_isVideoOn)
-                                ? MekaarIcons.videocamOff
-                                : MekaarIcons.videocam,
+                            icon: MekaarIcons.videocamBold,
+                            iconBuilder: (_isVideoCall && !_isVideoOn)
+                                ? (color) => MekaarIcons.videocamOffWidget(
+                                      size: 24,
+                                      color: color,
+                                      cutColor: Colors.white,
+                                    )
+                                : null,
                             label: _isVideoCall
                                 ? (_isVideoOn ? 'Kamera' : 'Kamera Mati')
                                 : 'Kamera',
@@ -1901,7 +1906,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                           ),
                           // 3. Mikrofon
                           _controlButton(
-                            icon: MekaarIcons.mic,
+                            icon: MekaarIcons.micBold,
                             iconBuilder: _isMuted
                                 ? (color) => MekaarIcons.micOffWidget(
                                       size: 24,

@@ -4,6 +4,7 @@ import '../../../data/services/image_picker_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
@@ -150,7 +151,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
             const Divider(height: 1),
             ListTile(
               leading: const Icon(
-                SolarIconsOutline.trashBinTrash,
+                MekaarIcons.delete,
                 color: MekaarColors.sosRed,
               ),
               title: const Text(
@@ -588,7 +589,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                         padding: EdgeInsets.zero,
                         child: SettingsNavTile(
                           key: const ValueKey('profile_delete_account_tile'),
-                          icon: SolarIconsOutline.trashBinTrash,
+                          icon: MekaarIcons.delete,
                           isDestructive: true,
                           title: MekaarCopy.deleteAccountTitle,
                           subtitle: MekaarCopy.deleteAccountSubtitle,

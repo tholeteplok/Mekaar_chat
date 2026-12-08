@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
@@ -1927,7 +1928,7 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: const Icon(
-                SolarIconsOutline.trashBinTrash,
+                MekaarIcons.delete,
                 color: MekaarColors.sosRed,
                 size: 22,
               ),

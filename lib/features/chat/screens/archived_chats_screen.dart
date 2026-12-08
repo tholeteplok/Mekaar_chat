@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
@@ -154,7 +155,7 @@ class _ArchivedChatsScreenState extends ConsumerState<ArchivedChatsScreen> {
           ),
           ListTile(
             leading: const Icon(
-              SolarIconsOutline.trashBinTrash,
+              MekaarIcons.delete,
               color: MekaarColors.sosRed,
             ),
             title: Text(

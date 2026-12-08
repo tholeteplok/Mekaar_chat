@@ -5,6 +5,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solar_icons/solar_icons.dart';
 
+import 'package:mekaar_chat/core/constants/icons.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_selection_header.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_selection_indicator.dart';
 import 'package:mekaar_chat/data/models/blocked_user_model.dart';
@@ -163,7 +164,7 @@ void main() {
               maxVisibleInlineActions: 2,
               actions: [
                 MekaarSelectionAction(
-                  icon: SolarIconsOutline.trashBinTrash,
+                  icon: MekaarIcons.delete,
                   label: 'Hapus',
                   tooltip: 'Hapus',
                   isDestructive: true,

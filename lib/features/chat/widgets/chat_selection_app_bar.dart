@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/typography.dart';
 
 /// AppBar khusus mode seleksi multi-pesan pada ChatScreen
@@ -157,7 +158,7 @@ class ChatSelectionAppBar extends StatelessWidget {
               ),
             IconButton(
               icon: Icon(
-                SolarIconsOutline.trashBinTrash,
+                MekaarIcons.delete,
                 size: 22,
                 color: MekaarColors.sosRed,
               ),

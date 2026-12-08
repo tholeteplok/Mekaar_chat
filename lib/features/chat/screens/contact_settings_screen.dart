@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
@@ -1118,7 +1119,7 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                   children: [
                     if (_hasDirectRoom) ...[
                       SettingsNavTile(
-                        icon: SolarIconsOutline.trashBinTrash,
+                        icon: MekaarIcons.delete,
                         isDestructive: true,
                         title: 'Hapus Chat (Hanya Saya)',
                         subtitle:

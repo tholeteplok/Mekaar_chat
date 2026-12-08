@@ -714,7 +714,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
           if (unreadCount > 0)
             ListTile(
               leading: const Icon(
-                SolarIconsOutline.checkCircle,
+                MekaarIcons.checkBold,
                 color: AppColors.blue,
               ),
               title: const Text('Tandai Sudah Dibaca'),
@@ -824,7 +824,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
           // 6. Hapus Obrolan
           ListTile(
             leading: const Icon(
-              SolarIconsOutline.trashBinTrash,
+              MekaarIcons.delete,
               color: MekaarColors.sosRed,
             ),
             title: const Text(
@@ -1033,7 +1033,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
                       ),
                       MekaarSelectionAction(
                         key: const ValueKey('chat_bulk_delete_btn'),
-                        icon: SolarIconsOutline.trashBinTrash,
+                        icon: MekaarIcons.delete,
                         label: 'Hapus',
                         tooltip: 'Hapus Obrolan',
                         isDestructive: true,
@@ -1071,7 +1071,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
                       if (hasSelectedUnread)
                         MekaarSelectionAction(
                           key: const ValueKey('chat_bulk_mark_read_btn'),
-                          icon: SolarIconsOutline.checkCircle,
+                          icon: MekaarIcons.checkBold,
                           label: 'Tandai Dibaca',
                           tooltip: 'Tandai Sudah Dibaca',
                           onPressed: () => _handleBulkMarkAsRead(selectedRooms),

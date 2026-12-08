@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
@@ -319,7 +320,7 @@ class _DecoyPinScreenState extends ConsumerState<DecoyPinScreen> {
           const SizedBox(height: 12),
           OutlinedButton.icon(
             onPressed: _isSetting ? null : _disable,
-            icon: const Icon(SolarIconsOutline.trashBinTrash),
+            icon: const Icon(MekaarIcons.delete),
             label: const Text('Nonaktifkan PIN Tamu'),
             style: OutlinedButton.styleFrom(
               foregroundColor: MekaarColors.sosRed,

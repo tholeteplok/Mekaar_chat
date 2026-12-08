@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mekaar_chat/core/constants/icons.dart';
 import 'package:mekaar_chat/features/chat/widgets/chat_floating_reaction_pill.dart';
 import 'package:mekaar_chat/features/chat/widgets/chat_reconnecting_badge.dart';
 import 'package:mekaar_chat/features/chat/widgets/chat_selection_app_bar.dart';
@@ -73,7 +74,7 @@ void main() {
       expect(vaulted, true);
 
       // Tap Delete button
-      await tester.tap(find.byIcon(SolarIconsOutline.trashBinTrash));
+      await tester.tap(find.byIcon(MekaarIcons.delete));
       expect(deleted, true);
     });
 

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/services/update_service.dart';
 import '../constants/colors.dart';
 import '../constants/dimensions.dart';
+import '../constants/icons.dart';
 import '../constants/typography.dart';
 import '../navigation/app_navigator.dart';
 import '../providers/update_download_provider.dart';
@@ -293,10 +294,11 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
             ? 'Mengunduh pembaruan...'
             : (isPaused ? 'Dihentikan sementara' : ''));
 
+    final errorColor = Theme.of(context).colorScheme.error;
     final Color statusColor = isCompleted
         ? MekaarColors.successTextOf(context)
         : (hasError
-            ? MekaarColors.sosCoral
+            ? errorColor
             : (isPaused ? MekaarColors.warning : accentColor));
 
     final isMandatory = widget.info.isMandatory;
@@ -346,13 +348,13 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
               color: isCompleted
                   ? MekaarColors.successTextOf(context).withValues(alpha: 0.16)
                   : (hasError
-                      ? MekaarColors.sosCoral.withValues(alpha: 0.15)
+                      ? errorColor.withValues(alpha: 0.15)
                       : accentColor.withValues(alpha: 0.14)),
               border: Border.all(
                 color: isCompleted
                     ? MekaarColors.successTextOf(context).withValues(alpha: 0.35)
                     : (hasError
-                        ? MekaarColors.sosCoral.withValues(alpha: 0.35)
+                        ? errorColor.withValues(alpha: 0.35)
                         : accentColor.withValues(alpha: 0.30)),
                 width: 2,
               ),
@@ -363,12 +365,14 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
                     ? SolarIconsBold.fileCheck
                     : (hasError
                         ? SolarIconsBold.fileCorrupted
-                        : (isDownloading || isPaused
-                            ? SolarIconsBold.fileDownload
-                            : SolarIconsBold.smartphoneUpdate)),
+                        : (isPaused
+                            ? SolarIconsBold.pause
+                            : (isDownloading
+                                ? SolarIconsBold.fileDownload
+                                : SolarIconsBold.smartphoneUpdate))),
                 color: isCompleted
                     ? MekaarColors.successTextOf(context)
-                    : (hasError ? MekaarColors.sosCoral : accentColor),
+                    : (hasError ? errorColor : accentColor),
                 size: 34,
               ),
             ),
@@ -400,18 +404,18 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: MekaarColors.sosCoral.withValues(alpha: 0.12),
+              color: errorColor.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(MekaarRadius.md),
               border: Border.all(
-                color: MekaarColors.sosCoral.withValues(alpha: 0.35),
+                color: errorColor.withValues(alpha: 0.35),
               ),
             ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  SolarIconsBold.shieldWarning,
-                  color: MekaarColors.sosCoral,
+                Icon(
+                  MekaarIcons.warning,
+                  color: errorColor,
                   size: 18,
                 ),
                 const SizedBox(width: 8),
@@ -422,7 +426,7 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
                         ? widget.info.mandatoryNotice!.trim()
                         : 'Versi aplikasi Anda (${widget.info.currentVersion}) sudah berada di bawah batas minimum didukung (${widget.info.minSupportedVersion ?? widget.info.latestVersion}). Perbarui sekarang untuk melanjutkan.',
                     style: MekaarTypography.caption.copyWith(
-                      color: MekaarColors.sosCoral,
+                      color: errorColor,
                       fontWeight: FontWeight.w600,
                       height: 1.35,
                     ),
@@ -452,13 +456,13 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: MekaarColors.sosRed.withValues(alpha: 0.1),
+                color: errorColor.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(MekaarRadius.md),
               ),
               child: Text(
                 downloadState.errorMessage ?? 'Gagal mengunduh pembaruan',
                 style: MekaarTypography.caption.copyWith(
-                  color: MekaarColors.sosRed,
+                  color: errorColor,
                   fontWeight: FontWeight.w600,
                 ),
                 textAlign: TextAlign.center,
@@ -576,7 +580,7 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(42),
-                    foregroundColor: MekaarColors.sosCoral,
+                    foregroundColor: Theme.of(context).colorScheme.error,
                     side: BorderSide(
                       color: MekaarColors.borderOf(context),
                     ),
@@ -833,13 +837,13 @@ class _ReleaseNotesListView extends StatelessWidget {
             final Color dotColor;
             switch (item.category) {
               case ReleaseCategory.fix:
-                dotColor = MekaarColors.sosCoral;
+                dotColor = MekaarColors.blue;
               case ReleaseCategory.feat:
                 dotColor = MekaarColors.successTextOf(context);
               case ReleaseCategory.perf:
                 dotColor = MekaarColors.warning;
               case ReleaseCategory.ui:
-                dotColor = MekaarColors.blue;
+                dotColor = MekaarColors.purple;
               case ReleaseCategory.general:
                 dotColor = MekaarColors.textSecondaryOf(context);
             }

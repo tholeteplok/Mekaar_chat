@@ -4,6 +4,7 @@ import '../../../data/services/supabase_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/themes.dart';
 import '../../../core/constants/typography.dart';
@@ -699,7 +700,7 @@ class ChatAppBar extends ConsumerWidget {
                   child: Row(
                     children: [
                       Icon(
-                        SolarIconsOutline.trashBinTrash,
+                        MekaarIcons.delete,
                         size: 20,
                         color: MekaarColors.sosRed,
                       ),

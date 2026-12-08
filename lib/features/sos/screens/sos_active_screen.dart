@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/constants/motion.dart';
 import '../../../core/routes/app_routes.dart';
@@ -289,6 +290,7 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
 
   Widget _buildTelemetryChip({
     required IconData icon,
+    Widget? iconWidget,
     required Color iconColor,
     required String label,
     required String sublabel,
@@ -308,7 +310,7 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
         children: [
           Row(
             children: [
-              Icon(icon, color: iconColor, size: 20),
+              iconWidget ?? Icon(icon, color: iconColor, size: 20),
               const Spacer(),
               Container(
                 width: 8,
@@ -619,11 +621,15 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
                             const SizedBox(width: 12),
                             Expanded(
                               child: _buildTelemetryChip(
-                                icon: sosState.isAudioStreaming
-                                    ? SolarIconsBold.microphone
-                                    : sosState.micPermissionDenied
-                                        ? SolarIconsBold.muted
-                                        : SolarIconsOutline.muted,
+                                icon: MekaarIcons.micBold,
+                                iconWidget: sosState.isAudioStreaming
+                                    ? null
+                                    : MekaarIcons.micOffWidget(
+                                        size: 20,
+                                        color: sosState.micPermissionDenied
+                                            ? MekaarColors.stealthWarning
+                                            : MekaarColors.stealthTextMuted,
+                                      ),
                                 iconColor: sosState.isAudioStreaming
                                     ? MekaarColors.stealthSuccess
                                     : sosState.micPermissionDenied

@@ -3,8 +3,15 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:solar_icons/solar_icons.dart';
 
 /// MekaarIcons — sumber tunggal ikon brand MEKAAR.
-/// Semua ikon berasal dari SolarIcons (Outline/Bold), tidak ada Material Icons.
-/// Gunakan konstanta ini di seluruh aplikasi untuk konsistensi visual.
+/// Mayoritas ikon berasal dari paket SolarIcons (`solar_icons` 0.2.0) atau SVG resmi
+/// Solar di `assets/icon/`. Pengecualian Material Icons yang disengaja:
+/// - `plus` / `plusBold` (`Icons.add_rounded`)
+/// - Bukti baca (`receiptSent`, `receiptDelivered`, `receiptRead`, `doneAll`, `read`)
+///   memakai `Icons.check` / `Icons.done_all` mengikuti konvensi universal ✓✓ WhatsApp.
+///
+/// Gunakan konstanta kanonis di seluruh aplikasi:
+/// - Hapus: [MekaarIcons.delete] (`trashBinMinimalistic`)
+/// - Konfirmasi/sukses utama: [MekaarIcons.checkBold] (`checkCircle` Bold)
 class MekaarIcons {
   MekaarIcons._();
 
@@ -50,8 +57,11 @@ class MekaarIcons {
   /// Ikon ceklis ganda pesan telah dibaca (read)
   static const receiptRead = Icons.done_all;
 
-  /// Ceklis (konfirmasi, selesai)
+  /// Ceklis (konfirmasi, Outline)
   static const check = SolarIconsOutline.checkCircle;
+
+  /// Ceklis konfirmasi/sukses kanonis (Bold — untuk permukaan utama)
+  static const checkBold = SolarIconsBold.checkCircle;
 
   /// Ceklis ganda (sudah dibaca / delivered)
   static const doneAll = Icons.done_all;
@@ -91,11 +101,35 @@ class MekaarIcons {
   static const search = SolarIconsOutline.magnifier;
 
   // ============ Media & Panggilan ============
-  /// Video kamera
+  /// Video kamera (Outline)
   static const videocam = SolarIconsOutline.videocamera;
 
-  /// Video kamera mati / nonaktif
-  static const videocamOff = SolarIconsBold.videocamera;
+  /// Video kamera (Bold — kontrol panggilan)
+  static const videocamBold = SolarIconsBold.videocamera;
+
+  /// Video kamera mati / nonaktif — komposisi Bold `videocamera` + coretan diagonal
+  /// (Solar Icons tidak memiliki glyph resmi `videocamera-off`).
+  static Widget videocamOffWidget({
+    double size = 24,
+    Color? color,
+    Color? cutColor,
+  }) => SizedBox(
+    width: size,
+    height: size,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Icon(SolarIconsBold.videocamera, size: size, color: color),
+        CustomPaint(
+          size: Size.square(size),
+          painter: _DiagonalSlashPainter(
+            color: color ?? Colors.white,
+            cutColor: cutColor,
+          ),
+        ),
+      ],
+    ),
+  );
 
   /// Balik kamera depan / belakang (flip camera)
   static const cameraRotate = SolarIconsOutline.cameraRotate;
@@ -106,8 +140,11 @@ class MekaarIcons {
   /// Akhiri panggilan
   static const callEnd = SolarIconsBold.endCall;
 
-  /// Mikrofon
+  /// Mikrofon (Outline)
   static const mic = SolarIconsOutline.microphone;
+
+  /// Mikrofon (Bold — kontrol panggilan)
+  static const micBold = SolarIconsBold.microphone;
 
   /// Mikrofon mati / bisu (mute) — SVG resmi Solar microphone-off (Bold)
   static const String micOffSvgAsset = 'assets/icon/microphone-off.svg';
@@ -133,12 +170,6 @@ class MekaarIcons {
 
   /// Rute audio headset kabel (perangkat, Bold)
   static const audioWiredHeadset = SolarIconsBold.headphonesRound;
-
-  /// Volume keras (legacy alias)
-  static const volumeUp = SolarIconsOutline.volumeLoud;
-
-  /// Volume pelan (legacy alias)
-  static const volumeDown = SolarIconsOutline.volumeSmall;
 
   /// Putar
   static const play = SolarIconsOutline.play;
@@ -193,9 +224,6 @@ class MekaarIcons {
 
   /// Papan ketik / keyboard (saat panel emoji terbuka)
   static const keyboard = SolarIconsOutline.keyboard;
-
-  /// Data seluler (G)
-  static const mobileData = SolarIconsOutline.globus; // alternatif
 
   /// Lingkaran (dot indikator)
   static const circle = SolarIconsOutline.recordCircle; // atau recordCircle1
@@ -253,10 +281,6 @@ class MekaarIcons {
   /// Video cam outlined
   static const videocamOutlined = SolarIconsOutline.videocamera;
 
-  /// Video cam off
-  static const videocamOffOutlined =
-      SolarIconsOutline.videocamera; // alternatif
-
   /// Play circle outline
   static const playCircleOutline = SolarIconsOutline.play;
 
@@ -293,26 +317,17 @@ class MekaarIcons {
   /// Arrow back ios new
   static const arrowBackIosNew = SolarIconsOutline.altArrowLeft;
 
-  /// G mobiledata
-  static const gMobiledata = SolarIconsOutline.globus;
-
   /// Volume up
   static const volumeUpSmall = SolarIconsOutline.volumeLoud;
 
   /// Volume down
   static const volumeDownSmall = SolarIconsOutline.volumeSmall;
 
-  /// Mic
-  static const micSmall = SolarIconsOutline.microphone;
-
   /// Call end
   static const callEndSmall = SolarIconsOutline.endCall;
 
   /// Videocam
   static const videocamSmall = SolarIconsOutline.videocamera;
-
-  /// Videocam off
-  static const videocamOffSmall = SolarIconsOutline.videocamera;
 
   /// Broken image
   static const brokenImageSmall = SolarIconsOutline.galleryRemove;
@@ -322,4 +337,38 @@ class MekaarIcons {
 
   /// Circle (small)
   static const circleSmall = SolarIconsOutline.recordCircle;
+}
+
+class _DiagonalSlashPainter extends CustomPainter {
+  final Color color;
+  final Color? cutColor;
+
+  const _DiagonalSlashPainter({required this.color, this.cutColor});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final start = Offset(size.width * 0.14, size.height * 0.14);
+    final end = Offset(size.width * 0.86, size.height * 0.86);
+    final strokeWidth = size.width * 0.10;
+
+    if (cutColor != null) {
+      final haloPaint = Paint()
+        ..color = cutColor!
+        ..strokeWidth = strokeWidth + (size.width * 0.10)
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      canvas.drawLine(start, end, haloPaint);
+    }
+
+    final slashPaint = Paint()
+      ..color = color
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+    canvas.drawLine(start, end, slashPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _DiagonalSlashPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.cutColor != cutColor;
 }

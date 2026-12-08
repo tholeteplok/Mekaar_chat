@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:photo_view/photo_view.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/media_attachment_limits.dart';
 import '../../../core/constants/typography.dart';
@@ -195,7 +196,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
             ),
             actions: [
               IconButton(
-                icon: const Icon(SolarIconsOutline.trashBinTrash),
+                icon: const Icon(MekaarIcons.delete),
                 tooltip: 'Hapus dari Brankas',
                 onPressed: () {
                   Navigator.pop(context);
@@ -743,7 +744,7 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                     child: Row(
                       children: [
                         const Icon(
-                          SolarIconsOutline.trashBinTrash,
+                          MekaarIcons.delete,
                           color: MekaarColors.sosRed,
                           size: 18,
                         ),

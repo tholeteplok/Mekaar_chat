@@ -1,3 +1,3 @@
-- Tampilan: Pembaruan desain tema komik — Kertas halftone, panel bertepi tegas, kotak narasi tanggal, kutipan "Kilas Balik", reaksi starburst kontras tinggi, awan mengetik, potret & papan nama grup, serta masthead dan kolom tulis bergaya komik.
-- Perbaikan: Riwayat panggilan PiP — Riwayat panggilan kini langsung muncul di ruang obrolan meski panggilan diakhiri lewat jendela mengambang.
-- Perbaikan: Keyboard saat masuk panggilan — Keyboard kini otomatis tertutup saat masuk atau memperbesar layar panggilan agar layar panggilan tidak terhalang.
+- Tampilan: Ikon kontrol panggilan lebih jelas — Tombol loudspeaker memakai ikon corong suara standar, kamera mati kini memiliki tanda coret diagonal, dan seluruh tombol kontrol panggilan diseragamkan lebih tegas.
+- Tampilan: Ikon dan warna pembaruan lebih rapi — Status jeda unduhan menampilkan ikon jeda, pemberitahuan batas versi memakai tanda peringatan standar, dan warna kategori catatan rilis dibedakan lebih jelas.
+- Perbaikan: Konsistensi ikon mikrofon SOS dan tombol hapus — Indikator mikrofon mati/ditolak pada layar SOS memakai ikon mikrofon tercoret, dan ikon hapus kini seragam di seluruh aplikasi.

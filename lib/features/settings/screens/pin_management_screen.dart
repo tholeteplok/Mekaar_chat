@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
@@ -662,7 +663,7 @@ class _PinManagementScreenState extends ConsumerState<PinManagementScreen> {
                   const SizedBox(width: 10),
                   IconButton(
                     onPressed: _handleDisableGuestPin,
-                    icon: const Icon(SolarIconsOutline.trashBinTrash, size: 20),
+                    icon: const Icon(MekaarIcons.delete, size: 20),
                     color: MekaarColors.sosRed,
                     tooltip: 'Nonaktifkan PIN Tamu',
                     style: IconButton.styleFrom(
@@ -805,7 +806,7 @@ class _PinManagementScreenState extends ConsumerState<PinManagementScreen> {
                       IconButton(
                         onPressed: _handleDisableDuressPin,
                         icon:
-                            const Icon(SolarIconsOutline.trashBinTrash, size: 20),
+                            const Icon(MekaarIcons.delete, size: 20),
                         color: MekaarColors.sosRed,
                         tooltip: 'Nonaktifkan PIN Darurat',
                         style: IconButton.styleFrom(

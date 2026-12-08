@@ -372,7 +372,7 @@ class _StorageSettingsScreenState
                 onPressed: (_isLoading || _isClearing)
                     ? null
                     : _confirmClearCache,
-                icon: const Icon(SolarIconsOutline.trashBinTrash, size: 18),
+                icon: const Icon(MekaarIcons.delete, size: 18),
                 label: Text(
                   _isClearing
                       ? 'Membersihkan...'
