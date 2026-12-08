@@ -90,6 +90,15 @@ lib/
   - Jalankan `flutter analyze` (wajib 0 issues).
   - Jalankan `flutter test` (seluruh test wajib lulus di lokal sebelum melakukan commit/push).
 
+## What's New per Rilis (wajib)
+
+Setiap merge ke `main` yang menghasilkan rilis WAJIB menyertakan pembaruan berkas `WHATSNEW.md` di akar repo pada commit yang sama / rangkaian commit rilis yang sama. Isi `WHATSNEW.md` adalah catatan "Apa yang baru" untuk pengguna, ditulis ulang penuh setiap rilis (bukan ditambah di bawah isi lama):
+- Bahasa Indonesia, bahasa pengguna — jelaskan perubahan yang terasa oleh pengguna, bukan judul commit, bukan hash, bukan nomor temuan internal.
+- Satu baris per perubahan, format bullet `- `, diawali kata kategori yang dikenali aplikasi: `Fitur baru:`, `Perbaikan:`, `Tampilan:`, atau `Kecepatan:`.
+- Maksimal 6 butir; gabungkan perbaikan kecil sejenis menjadi satu butir.
+- Rilis yang hanya berisi perbaikan internal tanpa dampak pengguna tetap menulis minimal satu butir `Perbaikan:` yang jujur (mis. perbaikan stabilitas dengan menyebut area yang terdampak).
+Rilis tanpa pembaruan `WHATSNEW.md` dianggap BELUM SELESAI.
+
 ## Platform-Specific Notes
 
 - Linux dependency override `record_linux: 1.3.1` (pubspec.yaml line 147) — keep it; removing breaks Linux audio record.

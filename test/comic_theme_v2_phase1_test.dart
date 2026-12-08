@@ -139,6 +139,19 @@ void main() {
       expect(darkVariant.bg, isA<Color>());
     });
 
+    test('Token starburst Light & Dark tidak memakai latar kuning agar emoji kuning kontras', () {
+      const yellowHex = Color(0xFFFFD23F);
+      expect(MekaarComicPalette.light.starburstFill, equals(const Color(0xFFFFFFFF)));
+      expect(MekaarComicPalette.light.starburstBorder, equals(const Color(0xFF111111)));
+      expect(MekaarComicPalette.light.starburstText, equals(const Color(0xFF111111)));
+      expect(MekaarComicPalette.light.starburstFill, isNot(equals(yellowHex)));
+
+      expect(MekaarComicPalette.dark.starburstFill, equals(const Color(0xFF2B1D3D)));
+      expect(MekaarComicPalette.dark.starburstBorder, equals(const Color(0xFFFFD23F)));
+      expect(MekaarComicPalette.dark.starburstText, equals(const Color(0xFFFFF3D1)));
+      expect(MekaarComicPalette.dark.starburstFill, isNot(equals(yellowHex)));
+    });
+
     test('MekaarTypography.comicDisplay memakai aset lokal Baloo2', () {
       final style = MekaarTypography.comicDisplay(color: Colors.black);
       expect(style.fontFamily, equals(MekaarTypography.brandFontFamily));

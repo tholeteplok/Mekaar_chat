@@ -261,6 +261,7 @@ jobs:
           draft: false
           prerelease: false
           generate_release_notes: true
+          body_path: WHATSNEW.md
           files: |
             build/app/outputs/flutter-apk/Mekaar-*-arm64-v8a.apk
             build/app/outputs/flutter-apk/Mekaar-*-armeabi-v7a.apk
