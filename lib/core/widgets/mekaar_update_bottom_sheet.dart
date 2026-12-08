@@ -792,6 +792,7 @@ class _UnifiedUpdateSheetState extends ConsumerState<_UnifiedUpdateSheet> {
       releaseNotes: widget.info.releaseNotes,
       isDark: isDark,
       maxHeight: 120,
+      compact: true,
     );
   }
 }
@@ -801,11 +802,13 @@ class _ReleaseNotesListView extends StatelessWidget {
     required this.releaseNotes,
     required this.isDark,
     this.maxHeight = 120,
+    this.compact = false,
   });
 
   final String releaseNotes;
   final bool isDark;
   final double maxHeight;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -841,8 +844,11 @@ class _ReleaseNotesListView extends StatelessWidget {
                 dotColor = MekaarColors.textSecondaryOf(context);
             }
 
+            final hasDetail =
+                !compact && item.detail != null && item.detail!.isNotEmpty;
+
             return Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
+              padding: EdgeInsets.symmetric(vertical: hasDetail ? 5 : 3),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -857,14 +863,55 @@ class _ReleaseNotesListView extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      item.text,
-                      style: MekaarTypography.bodySM.copyWith(
-                        color: MekaarColors.textSecondaryOf(context),
-                        fontSize: 12.5,
-                        height: 1.35,
-                      ),
-                    ),
+                    child: compact
+                        ? Text(
+                            item.title,
+                            style: MekaarTypography.bodySM.copyWith(
+                              color: MekaarColors.textPrimaryOf(context),
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                              height: 1.35,
+                            ),
+                          )
+                        : (hasDetail
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      item.title,
+                                      style: MekaarTypography.bodySM.copyWith(
+                                        color: MekaarColors.textPrimaryOf(
+                                          context,
+                                        ),
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.3,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      item.detail!,
+                                      style: MekaarTypography.bodySM.copyWith(
+                                        color: MekaarColors.textSecondaryOf(
+                                          context,
+                                        ),
+                                        fontSize: 12.5,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ],
+                                )
+                              : Text(
+                                  item.text,
+                                  style: MekaarTypography.bodySM.copyWith(
+                                    color: MekaarColors.textSecondaryOf(
+                                      context,
+                                    ),
+                                    fontSize: 12.5,
+                                    height: 1.35,
+                                  ),
+                                )),
                   ),
                 ],
               ),
@@ -881,10 +928,24 @@ class _WhatsNewSheet extends StatelessWidget {
 
   final PostUpdateWhatsNew whatsNew;
 
+  String _formatDisplayVersion(String raw) {
+    var clean = raw.trim();
+    if (clean.toLowerCase().startsWith('v')) {
+      clean = clean.substring(1).trim();
+    }
+    final plusIdx = clean.indexOf('+');
+    if (plusIdx > 0) {
+      clean = clean.substring(0, plusIdx).trim();
+    }
+    return clean;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final isDark = MekaarColors.isDarkContext(context);
     const accentColor = MekaarColors.primary;
+    final displayVersion = _formatDisplayVersion(whatsNew.version);
+    final displayPrevVersion = _formatDisplayVersion(whatsNew.previousVersion);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -892,7 +953,7 @@ class _WhatsNewSheet extends StatelessWidget {
       children: [
         Center(
           child: Text(
-            'Apa yang baru di v${whatsNew.version}',
+            'Apa yang baru di v$displayVersion',
             style: MekaarTypography.headingSM.copyWith(
               fontWeight: FontWeight.bold,
               color: MekaarColors.textPrimaryOf(context),
@@ -903,7 +964,7 @@ class _WhatsNewSheet extends StatelessWidget {
         const SizedBox(height: 6),
         Center(
           child: Text(
-            'Diperbarui dari v${whatsNew.previousVersion}',
+            'Diperbarui dari v$displayPrevVersion',
             style: MekaarTypography.caption.copyWith(
               color: MekaarColors.textSecondaryOf(context),
             ),
@@ -937,6 +998,7 @@ class _WhatsNewSheet extends StatelessWidget {
           releaseNotes: whatsNew.releaseNotes,
           isDark: isDark,
           maxHeight: 220,
+          compact: false,
         ),
         const SizedBox(height: 18),
         ElevatedButton(

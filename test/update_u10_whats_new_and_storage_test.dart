@@ -237,8 +237,9 @@ void main() {
       await tester.tap(find.text('Buka WhatsNew'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Apa yang baru di v2.0.0+10'), findsOneWidget);
-      expect(find.text('Diperbarui dari v1.9.0+9'), findsOneWidget);
+      expect(find.text('Apa yang baru di v2.0.0'), findsOneWidget);
+      expect(find.text('Apa yang baru di v2.0.0+10'), findsNothing);
+      expect(find.text('Diperbarui dari v1.9.0'), findsOneWidget);
       expect(find.textContaining('Cek ruang kosong'), findsOneWidget);
       expect(find.textContaining('Proxy GitHub Releases'), findsOneWidget);
       expect(find.text('Mengerti'), findsOneWidget);
@@ -246,7 +247,73 @@ void main() {
       await tester.tap(find.text('Mengerti'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Apa yang baru di v2.0.0+10'), findsNothing);
+      expect(find.text('Apa yang baru di v2.0.0'), findsNothing);
     });
+
+    testWidgets(
+      'Updater hanya menampilkan poin ringkas, sedangkan pasca-install menampilkan judul + rincian lengkap',
+      (tester) async {
+        const structuredNotes =
+            '- Tampilan: Pembaruan desain tema komik — Kertas halftone, kotak narasi, reaksi starburst, dan awan mengetik.';
+        const info = AppUpdateInfo(
+          hasUpdate: true,
+          currentVersion: '2.7.27',
+          latestVersion: '2.8.0',
+          releaseName: 'MEKAAR v2.8.0',
+          releaseNotes: structuredNotes,
+          downloadUrl: 'https://example.com/app.apk',
+          htmlUrl: 'https://github.com/tholeteplok/Mekaar_chat/releases',
+        );
+        const whatsNew = PostUpdateWhatsNew(
+          version: '2.8.0',
+          previousVersion: '2.7.27',
+          releaseNotes: structuredNotes,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Builder(
+                builder: (context) => Scaffold(
+                  body: Column(
+                    children: [
+                      ElevatedButton(
+                        onPressed: () => MekaarUpdateBottomSheet.show(
+                          context: context,
+                          info: info,
+                        ),
+                        child: const Text('Buka Updater'),
+                      ),
+                      ElevatedButton(
+                        onPressed: () => MekaarUpdateBottomSheet.showWhatsNew(
+                          context: context,
+                          whatsNew: whatsNew,
+                        ),
+                        child: const Text('Buka PascaInstall'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        await tester.tap(find.text('Buka Updater'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pembaruan desain tema komik'), findsOneWidget);
+        expect(find.textContaining('Kertas halftone'), findsNothing);
+
+        await tester.tap(find.text('Ingatkan Nanti'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('Buka PascaInstall'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pembaruan desain tema komik'), findsOneWidget);
+        expect(find.textContaining('Kertas halftone'), findsOneWidget);
+      },
+    );
   });
 }

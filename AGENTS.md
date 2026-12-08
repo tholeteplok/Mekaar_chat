@@ -95,6 +95,7 @@ lib/
 Setiap merge ke `main` yang menghasilkan rilis WAJIB menyertakan pembaruan berkas `WHATSNEW.md` di akar repo pada commit yang sama / rangkaian commit rilis yang sama. Isi `WHATSNEW.md` adalah catatan "Apa yang baru" untuk pengguna, ditulis ulang penuh setiap rilis (bukan ditambah di bawah isi lama):
 - Bahasa Indonesia, bahasa pengguna — jelaskan perubahan yang terasa oleh pengguna, bukan judul commit, bukan hash, bukan nomor temuan internal.
 - Satu baris per perubahan, format bullet `- `, diawali kata kategori yang dikenali aplikasi: `Fitur baru:`, `Perbaikan:`, `Tampilan:`, atau `Kecepatan:`.
+- Gunakan pola `- Kategori: Poin ringkas — Penjelasan terperinci.` agar sheet updater menampilkan poin ringkas langsung pada intinya, sedangkan sheet "Apa yang baru" pasca-install menampilkan judul + rincian lengkap.
 - Maksimal 6 butir; gabungkan perbaikan kecil sejenis menjadi satu butir.
 - Rilis yang hanya berisi perbaikan internal tanpa dampak pengguna tetap menulis minimal satu butir `Perbaikan:` yang jujur (mis. perbaikan stabilitas dengan menyebut area yang terdampak).
 Rilis tanpa pembaruan `WHATSNEW.md` dianggap BELUM SELESAI.

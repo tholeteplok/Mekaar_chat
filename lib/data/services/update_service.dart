@@ -1642,10 +1642,37 @@ class UpdateService {
           category = ReleaseCategory.ui;
         }
 
-        // Buang prefix conventional commit seperti "feat(chat): "
-        line = line.replaceFirst(RegExp(r'^[a-zA-Z]+(\([^\)]+\))?:\s*'), '');
+        // Buang prefix kategori / conventional commit seperti "feat(chat): " atau "Fitur baru: "
+        line = line.replaceFirst(
+          RegExp(
+            r'^(?:fitur\s+baru|[a-zA-Z]+(?:\([^\)]+\))?):\s*',
+            caseSensitive: false,
+          ),
+          '',
+        );
 
-        items.add(ReleaseNoteItem(category: category, text: line));
+        String itemTitle = line;
+        String? itemDetail;
+        final emDashIdx = line.indexOf(' — ');
+        final dashIdx = emDashIdx > 0 ? emDashIdx : line.indexOf(' -- ');
+        final sepLen = emDashIdx > 0 ? 3 : 4;
+        if (dashIdx > 0) {
+          final left = line.substring(0, dashIdx).trim();
+          final right = line.substring(dashIdx + sepLen).trim();
+          if (left.isNotEmpty && right.isNotEmpty) {
+            itemTitle = left;
+            itemDetail = right;
+          }
+        }
+
+        items.add(
+          ReleaseNoteItem(
+            category: category,
+            text: line,
+            title: itemTitle,
+            detail: itemDetail,
+          ),
+        );
       }
     }
 
@@ -1667,9 +1694,13 @@ enum ReleaseCategory { fix, feat, perf, ui, general }
 class ReleaseNoteItem {
   final ReleaseCategory category;
   final String text;
+  final String title;
+  final String? detail;
 
   const ReleaseNoteItem({
     required this.category,
     required this.text,
-  });
+    String? title,
+    this.detail,
+  }) : title = title ?? text;
 }

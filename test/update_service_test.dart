@@ -142,6 +142,31 @@ void main() {
       expect(items.first.category, equals(ReleaseCategory.general));
       expect(items.first.text, contains('stabilitas'));
     });
+
+    test('Memisahkan poin ringkas (title) dan rincian (detail) dengan pemisah em-dash serta membersihkan prefix Fitur baru', () {
+      const notes = '''
+- Tampilan: Pembaruan desain tema komik — Kertas halftone, panel bertepi tegas, reaksi starburst, dan awan mengetik.
+- Fitur baru: Mode fokus panggilan — Tombol bisukan cepat di jendela mengambang.
+- Perbaikan: Sinkronisasi riwayat pesan lebih stabil
+''';
+      final items = updateService.parseReleaseNotes(notes);
+      expect(items.length, equals(3));
+
+      expect(items[0].category, equals(ReleaseCategory.ui));
+      expect(items[0].title, equals('Pembaruan desain tema komik'));
+      expect(
+        items[0].detail,
+        equals('Kertas halftone, panel bertepi tegas, reaksi starburst, dan awan mengetik.'),
+      );
+
+      expect(items[1].category, equals(ReleaseCategory.feat));
+      expect(items[1].title, equals('Mode fokus panggilan'));
+      expect(items[1].detail, equals('Tombol bisukan cepat di jendela mengambang.'));
+
+      expect(items[2].category, equals(ReleaseCategory.fix));
+      expect(items[2].title, equals('Sinkronisasi riwayat pesan lebih stabil'));
+      expect(items[2].detail, isNull);
+    });
   });
 }
 

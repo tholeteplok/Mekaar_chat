@@ -1,4 +1,3 @@
-- Tampilan: Tema Komik hadir dengan wajah baru bergaya buku komik—lengkap dengan kertas halftone, panel bertepi tegas, kotak narasi tanggal, kutipan "Kilas Balik", reaksi starburst kontras tinggi, serta awan indikator mengetik.
-- Tampilan: Obrolan grup, foto, video, header obrolan, dan kolom tulis pesan kini ikut menyesuaikan gaya buku komik saat Tema Komik aktif.
-- Perbaikan: Riwayat panggilan kini langsung muncul di ruang obrolan meskipun panggilan diakhiri melalui jendela mengambang (PiP).
-- Perbaikan: Keyboard kini otomatis tertutup saat masuk atau memperbesar layar panggilan agar layar panggilan tidak terhalang.
+- Tampilan: Pembaruan desain tema komik — Kertas halftone, panel bertepi tegas, kotak narasi tanggal, kutipan "Kilas Balik", reaksi starburst kontras tinggi, awan mengetik, potret & papan nama grup, serta masthead dan kolom tulis bergaya komik.
+- Perbaikan: Riwayat panggilan PiP — Riwayat panggilan kini langsung muncul di ruang obrolan meski panggilan diakhiri lewat jendela mengambang.
+- Perbaikan: Keyboard saat masuk panggilan — Keyboard kini otomatis tertutup saat masuk atau memperbesar layar panggilan agar layar panggilan tidak terhalang.
