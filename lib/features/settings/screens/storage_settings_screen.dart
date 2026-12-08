@@ -8,11 +8,9 @@ import '../../../core/constants/icons.dart';
 import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
-import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_badge.dart';
 import '../../../core/widgets/mekaar_banner.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
-import '../../../core/widgets/mekaar_card_divider.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -257,50 +255,37 @@ class _StorageSettingsScreenState
         snapshot?.nonEmptyCategories ?? const [];
 
     return MekaarScaffold(
+      flat: true,
       appBar: const SettingsTopBar(title: MekaarCopy.storageScreenTitle),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          MekaarSpacing.lg,
-          MekaarSpacing.lg,
-          MekaarSpacing.lg,
-          MekaarSpacing.xxxl,
-        ),
+        padding: const EdgeInsets.only(bottom: MekaarSpacing.xxxl),
         children: [
-          // ──── Kartu 1: Cache Media Lokal + Rincian Kategori + Auto-Clean ────
-          CustomCard(
+          // ──── Seksi 1: Cache Media Lokal + Rincian Kategori + Auto-Clean ────
+          SettingsSectionHeader(
+            title: MekaarCopy.storageLocalCacheTitle,
+            padding: const EdgeInsets.fromLTRB(
+              20,
+              MekaarSpacing.lg,
+              20,
+              MekaarSpacing.xs,
+            ),
+            trailing: MekaarBadge(
+              label: sizeLabel,
+              color: MekaarColors.accentTextOf(context),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Icon(
-                      SolarIconsOutline.ssdRound,
-                      color: MekaarColors.accentTextOf(context),
-                      size: 22,
-                    ),
-                    const SizedBox(width: MekaarSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        MekaarCopy.storageLocalCacheTitle,
-                        style: MekaarTypography.headingSM.copyWith(
-                          color: MekaarColors.textPrimaryOf(context),
-                        ),
-                      ),
-                    ),
-                    MekaarBadge(
-                      label: sizeLabel,
-                      color: MekaarColors.accentTextOf(context),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: MekaarSpacing.xs),
                 Text(
                   '$fileCount berkas sementara terdekripsi di perangkat ini.',
                   style: MekaarTypography.labelMD.copyWith(
                     color: MekaarColors.textSecondaryOf(context),
                   ),
                 ),
-                const SizedBox(height: MekaarSpacing.sm),
+                const SizedBox(height: MekaarSpacing.xs),
                 Text(
                   MekaarCopy.storageLocalCacheSubtitle,
                   style: MekaarTypography.bodySM.copyWith(
@@ -308,8 +293,6 @@ class _StorageSettingsScreenState
                   ),
                 ),
                 if (nonEmptyCategories.isNotEmpty) ...[
-                  const SizedBox(height: MekaarSpacing.md),
-                  const MekaarCardDivider(fullWidth: true),
                   const SizedBox(height: MekaarSpacing.sm),
                   ...nonEmptyCategories.map((entry) {
                     final cat = entry.key;
@@ -344,158 +327,128 @@ class _StorageSettingsScreenState
                     );
                   }),
                 ],
-                const SizedBox(height: MekaarSpacing.sm),
-                const MekaarCardDivider(fullWidth: true),
-                InkWell(
-                  key: const ValueKey('storage_auto_clean_tile'),
-                  borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                  onTap: _showAutoCleanSheet,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Row(
-                      children: [
-                        Icon(
-                          SolarIconsOutline.clockCircle,
-                          size: 18,
-                          color: MekaarColors.accentTextOf(context),
-                        ),
-                        const SizedBox(width: MekaarSpacing.sm),
-                        Expanded(
-                          child: Text(
-                            MekaarCopy.storageAutoCleanTitle,
-                            style: MekaarTypography.bodyMD.copyWith(
-                              fontWeight: FontWeight.w500,
-                              color: MekaarColors.textPrimaryOf(context),
-                            ),
-                          ),
-                        ),
-                        Text(
-                          _autoCleanInterval.label,
-                          style: MekaarTypography.labelMD.copyWith(
-                            color: MekaarColors.accentTextOf(context),
-                          ),
-                        ),
-                        const SizedBox(width: 4),
-                        Icon(
-                          SolarIconsOutline.altArrowRight,
-                          size: 16,
-                          color: MekaarColors.textMutedOf(context),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                if (_lastCleanedAt != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: MekaarSpacing.xs),
-                    child: Text(
-                      'Terakhir dibersihkan: ${LocalStorageUsageService.formatRelativeCleanedAt(_lastCleanedAt!)}',
-                      key: const ValueKey('storage_last_cleaned_label'),
-                      style: MekaarTypography.caption.copyWith(
-                        color: MekaarColors.textMutedOf(context),
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: MekaarSpacing.md),
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    key: const ValueKey('clear_media_cache_btn'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: MekaarColors.primaryOf(context),
-                      foregroundColor: MekaarColors.textOnBlue,
-                    ),
-                    onPressed: (_isLoading || _isClearing)
-                        ? null
-                        : _confirmClearCache,
-                    icon: const Icon(SolarIconsOutline.trashBinTrash, size: 18),
-                    label: Text(
-                      _isClearing
-                          ? 'Membersihkan...'
-                          : MekaarCopy.storageClearCacheAction,
-                    ),
-                  ),
-                ),
               ],
             ),
           ),
+          const SizedBox(height: MekaarSpacing.xs),
+          SettingsNavTile(
+            key: const ValueKey('storage_auto_clean_tile'),
+            icon: SolarIconsOutline.clockCircle,
+            title: MekaarCopy.storageAutoCleanTitle,
+            valueText: _autoCleanInterval.label,
+            onTap: _showAutoCleanSheet,
+          ),
+          if (_lastCleanedAt != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                20,
+                0,
+                20,
+                MekaarSpacing.xs,
+              ),
+              child: Text(
+                'Terakhir dibersihkan: ${LocalStorageUsageService.formatRelativeCleanedAt(_lastCleanedAt!)}',
+                key: const ValueKey('storage_last_cleaned_label'),
+                style: MekaarTypography.caption.copyWith(
+                  color: MekaarColors.textMutedOf(context),
+                ),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              20,
+              MekaarSpacing.sm,
+              20,
+              MekaarSpacing.md,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: const ValueKey('clear_media_cache_btn'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: MekaarColors.primaryOf(context),
+                  foregroundColor: MekaarColors.textOnBlue,
+                ),
+                onPressed: (_isLoading || _isClearing)
+                    ? null
+                    : _confirmClearCache,
+                icon: const Icon(SolarIconsOutline.trashBinTrash, size: 18),
+                label: Text(
+                  _isClearing
+                      ? 'Membersihkan...'
+                      : MekaarCopy.storageClearCacheAction,
+                ),
+              ),
+            ),
+          ),
 
-          // ──── Kartu 2: Penyimpanan Aplikasi (SQLCipher DB, Brankas, Total) ────
-          CustomCard(
+          const SettingsDivider(indent: 20),
+
+          // ──── Seksi 2: Penyimpanan Aplikasi (SQLCipher DB, Brankas, Total) ────
+          Column(
             key: const ValueKey('storage_app_usage_card'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SettingsSectionHeader(
+                title: MekaarCopy.storageAppSectionTitle,
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
                   children: [
-                    Icon(
-                      SolarIconsOutline.database,
-                      color: MekaarColors.accentTextOf(context),
-                      size: 22,
+                    _buildUsageRow(
+                      rowKey: const ValueKey('storage_db_row'),
+                      icon: SolarIconsOutline.chatSquareCode,
+                      iconColor: MekaarColors.textSecondaryOf(context),
+                      label: MekaarCopy.storageChatDatabaseTitle,
+                      value: _isLoading
+                          ? '...'
+                          : (snapshot?.chatDatabaseBytes != null
+                                ? LocalStorageUsageService.formatBytes(
+                                    snapshot!.chatDatabaseBytes!,
+                                  )
+                                : '—'),
                     ),
-                    const SizedBox(width: MekaarSpacing.sm),
-                    Expanded(
-                      child: Text(
-                        MekaarCopy.storageAppSectionTitle,
-                        style: MekaarTypography.headingSM.copyWith(
-                          color: MekaarColors.textPrimaryOf(context),
-                        ),
+                    if (snapshot?.showVaultRow == true)
+                      _buildUsageRow(
+                        rowKey: const ValueKey('storage_vault_row'),
+                        icon: SolarIconsOutline.lock,
+                        iconColor: MekaarColors.textSecondaryOf(context),
+                        label: MekaarCopy.storageVaultFilesTitle,
+                        value: _isLoading
+                            ? '...'
+                            : (snapshot?.vaultBytes != null
+                                  ? LocalStorageUsageService.formatBytes(
+                                      snapshot!.vaultBytes!,
+                                    )
+                                  : '—'),
                       ),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: MekaarSpacing.xs),
+                      child: SettingsDivider(indent: 0),
+                    ),
+                    _buildUsageRow(
+                      rowKey: const ValueKey('storage_total_row'),
+                      icon: SolarIconsOutline.pieChart2,
+                      iconColor: MekaarColors.accentTextOf(context),
+                      label: MekaarCopy.storageTotalTitle,
+                      value: _isLoading
+                          ? '...'
+                          : LocalStorageUsageService.formatBytes(
+                              snapshot?.totalStorageBytes ?? 0,
+                            ),
+                      emphasize: true,
                     ),
                   ],
                 ),
-                const SizedBox(height: MekaarSpacing.sm),
-                _buildUsageRow(
-                  rowKey: const ValueKey('storage_db_row'),
-                  icon: SolarIconsOutline.chatSquareCode,
-                  iconColor: MekaarColors.textSecondaryOf(context),
-                  label: MekaarCopy.storageChatDatabaseTitle,
-                  value: _isLoading
-                      ? '...'
-                      : (snapshot?.chatDatabaseBytes != null
-                            ? LocalStorageUsageService.formatBytes(
-                                snapshot!.chatDatabaseBytes!,
-                              )
-                            : '—'),
-                ),
-                if (snapshot?.showVaultRow == true)
-                  _buildUsageRow(
-                    rowKey: const ValueKey('storage_vault_row'),
-                    icon: SolarIconsOutline.lock,
-                    iconColor: MekaarColors.textSecondaryOf(context),
-                    label: MekaarCopy.storageVaultFilesTitle,
-                    value: _isLoading
-                        ? '...'
-                        : (snapshot?.vaultBytes != null
-                              ? LocalStorageUsageService.formatBytes(
-                                  snapshot!.vaultBytes!,
-                                )
-                              : '—'),
-                  ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: MekaarSpacing.xs),
-                  child: MekaarCardDivider(fullWidth: true),
-                ),
-                _buildUsageRow(
-                  rowKey: const ValueKey('storage_total_row'),
-                  icon: SolarIconsOutline.pieChart2,
-                  iconColor: MekaarColors.accentTextOf(context),
-                  label: MekaarCopy.storageTotalTitle,
-                  value: _isLoading
-                      ? '...'
-                      : LocalStorageUsageService.formatBytes(
-                          snapshot?.totalStorageBytes ?? 0,
-                        ),
-                  emphasize: true,
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
 
-          // ──── Banner 3: Retensi Media Server ────
+          // ──── Seksi 3: Retensi Media Server ────
           MekaarBanner(
             key: const ValueKey('storage_server_retention_banner'),
-            margin: EdgeInsets.zero,
+            margin: const EdgeInsets.fromLTRB(20, MekaarSpacing.lg, 20, 0),
             color: MekaarColors.safeTextOf(context),
             icon: SolarIconsOutline.cloudStorage,
             content: Column(

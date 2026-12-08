@@ -9,7 +9,6 @@ import 'package:mekaar_chat/core/constants/icons.dart';
 import 'package:mekaar_chat/core/constants/strings.dart';
 import 'package:mekaar_chat/core/widgets/custom_card.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_banner.dart';
-import 'package:mekaar_chat/core/widgets/mekaar_card_divider.dart';
 import 'package:mekaar_chat/data/models/user_model.dart';
 import 'package:mekaar_chat/data/repositories/auth_repository.dart';
 import 'package:mekaar_chat/data/services/database_key_service.dart';
@@ -435,7 +434,7 @@ void main() {
     });
 
     testWidgets(
-      'Design system compliance: primary clear-cache button, 2 CustomCard, MekaarBanner retention, and MekaarCardDivider',
+      'Design system compliance: primary clear-cache button, flat canvas (0 CustomCard), SettingsNavTile, and MekaarBanner retention',
       (tester) async {
         final service = _FakeV2StorageService(
           masterSnapshot: const LocalStorageUsageSnapshot(
@@ -481,11 +480,10 @@ void main() {
         expect(resolvedBg, equals(MekaarColors.primaryOf(btnContext)));
         expect(resolvedFg, equals(MekaarColors.textOnBlue));
 
-        // 2. Hanya ada 2 CustomCard (Cache Media Lokal & Penyimpanan Aplikasi)
-        expect(find.byType(CustomCard), findsNWidgets(2));
-
-        // 4. Pemisah di dalam kartu memakai MekaarCardDivider (minimal 2 bila kategori kosong, 3 bila ada kategori)
-        expect(find.byType(MekaarCardDivider), findsNWidgets(3));
+        // 2. Layar pengaturan tampil flat langsung di canvas tanpa CustomCard (0 kartu)
+        expect(find.byType(CustomCard), findsNothing);
+        expect(find.byType(SettingsSectionHeader), findsNWidgets(2));
+        expect(find.byType(SettingsNavTile), findsOneWidget);
 
         // 3. Scroll ke bawah agar ListView mematerialisasi banner Retensi Media Server (MekaarBanner sentral)
         final bannerFinder = find.byKey(
