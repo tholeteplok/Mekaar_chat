@@ -1,3 +1,7 @@
+import 'package:flutter/widgets.dart';
+
+import '../../../core/constants/icons.dart';
+
 /// Jenis output audio resmi yang dikenali oleh `flutter_webrtc` AudioSwitch (Android).
 const String audioOutputBluetooth = 'bluetooth';
 const String audioOutputWiredHeadset = 'wired-headset';
@@ -79,6 +83,21 @@ String shortAudioOutputButtonLabel(String kind) {
     case audioOutputEarpiece:
     default:
       return 'Earpiece';
+  }
+}
+
+/// Satu sumber kebenaran ikon perangkat rute output audio panggilan (T3, gaya Bold).
+IconData audioOutputIconForKind(String kind) {
+  switch (normalizeAudioOutputKind(kind)) {
+    case audioOutputBluetooth:
+      return MekaarIcons.audioBluetooth;
+    case audioOutputWiredHeadset:
+      return MekaarIcons.audioWiredHeadset;
+    case audioOutputSpeaker:
+      return MekaarIcons.audioSpeaker;
+    case audioOutputEarpiece:
+    default:
+      return MekaarIcons.audioEarpiece;
   }
 }
 

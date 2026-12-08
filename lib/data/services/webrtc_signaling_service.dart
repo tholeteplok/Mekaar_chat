@@ -52,12 +52,36 @@ class WebRtcSignalingService {
   Function(MediaStream stream)? onRemoteStream;
   Function(String state)? onCallStateChange;
   Function(String? combinedFingerprint)? onDtlsFingerprintReady;
+  Function(bool micMuted)? onRemoteMediaStateChanged;
   Function()? onHangup;
   Function(Object error)? onError;
 
   String? _localDtlsFingerprint;
   String? _remoteDtlsFingerprint;
   String? _lastEmittedCombinedFingerprint;
+  bool _remoteMicMuted = false;
+
+  /// Status bisu mikrofon lawan bicara secara efemeral (T1, tidak disimpan).
+  bool get remoteMicMuted => _remoteMicMuted;
+
+  /// Mengirim status mikrofon lokal (`media_state`) ke lawan bicara via broadcast kanal.
+  Future<void> sendMediaState(String myUserId, {required bool micMuted}) async {
+    if (_isCleaningUp || _isCleanedUp) return;
+    await _sendSignal(myUserId, 'media_state', {'micMuted': micMuted});
+  }
+
+  @visibleForTesting
+  void setChannelForTest(RealtimeChannel channel) {
+    _channel = channel;
+  }
+
+  @visibleForTesting
+  void handleRemoteMediaStateForTest(bool micMuted) {
+    _remoteMicMuted = micMuted;
+    if (!_isCleaningUp && !_isCleanedUp) {
+      onRemoteMediaStateChanged?.call(micMuted);
+    }
+  }
 
   /// Gabungan sidik jari DTLS lokal + remote yang simetris untuk kedua perangkat.
   String? get combinedDtlsFingerprint => CallE2eeHelper.combineDtlsFingerprints(
@@ -599,6 +623,16 @@ class WebRtcSignalingService {
             onHangup!();
           }
           break;
+
+        case 'media_state':
+          if (data != null) {
+            final muted = data['micMuted'] == true;
+            _remoteMicMuted = muted;
+            if (!_isCleaningUp && !_isCleanedUp) {
+              onRemoteMediaStateChanged?.call(muted);
+            }
+          }
+          break;
       }
     } catch (error) {
       _emitError(error);
@@ -765,6 +799,7 @@ class WebRtcSignalingService {
     _localDtlsFingerprint = null;
     _remoteDtlsFingerprint = null;
     _lastEmittedCombinedFingerprint = null;
+    _remoteMicMuted = false;
 
     final channel = _channel;
     _channel = null;

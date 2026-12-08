@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:solar_icons/solar_icons.dart';
 
 import '../../features/chat/utils/call_audio_output_helper.dart';
 import '../constants/colors.dart';
@@ -78,7 +77,7 @@ class CallAudioOutputSheet {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: _AudioOutputRow(
-                  icon: SolarIconsBold.bluetoothWave,
+                  icon: MekaarIcons.audioBluetooth,
                   title: 'Bluetooth',
                   subtitle: 'Ketuk untuk mengizinkan akses perangkat di sekitar',
                   isSelected: false,
@@ -99,19 +98,7 @@ class CallAudioOutputSheet {
     );
   }
 
-  static IconData _iconForKind(String kind) {
-    switch (normalizeAudioOutputKind(kind)) {
-      case audioOutputBluetooth:
-        return SolarIconsBold.bluetoothWave;
-      case audioOutputWiredHeadset:
-        return SolarIconsBold.headphonesRound;
-      case audioOutputSpeaker:
-        return MekaarIcons.speakerOn;
-      case audioOutputEarpiece:
-      default:
-        return MekaarIcons.speakerOff;
-    }
-  }
+  static IconData _iconForKind(String kind) => audioOutputIconForKind(kind);
 }
 
 class _AudioOutputRow extends StatelessWidget {

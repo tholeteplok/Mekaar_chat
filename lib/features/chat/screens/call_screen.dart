@@ -3,7 +3,6 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:solar_icons/solar_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
@@ -216,6 +215,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
   bool _hasPopped = false;
   bool _statusIsError = false;
   bool _isReconnecting = false;
+  bool _remoteMicMuted = false;
   bool _controlsVisible = true;
   Offset? _selfViewOffset;
   bool _isDraggingSelfView = false;
@@ -771,6 +771,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
         _dtlsCombinedFingerprint = combined;
       });
     };
+    _remoteMicMuted = signaling.remoteMicMuted;
+    signaling.onRemoteMediaStateChanged = (muted) {
+      if (!mounted || _isDisposed) return;
+      setState(() {
+        _remoteMicMuted = muted;
+      });
+    };
 
     signaling.onCallStateChange = (state) {
       if (!mounted || _isDisposed || _isEnding) {
@@ -801,6 +808,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
         _connectedAt ??= DateTime.now();
         _callTimeoutTimer?.cancel();
         _startDurationTimer();
+        if (_myUserId != null && _myUserId!.isNotEmpty) {
+          unawaited(signaling.sendMediaState(_myUserId!, micMuted: _isMuted));
+        }
         if (_currentCallId != null && !widget.isCaller) {
           unawaited(
             ref
@@ -981,19 +991,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     );
   }
 
-  IconData _audioOutputIcon(String kind) {
-    switch (normalizeAudioOutputKind(kind)) {
-      case audioOutputBluetooth:
-        return SolarIconsBold.bluetoothWave;
-      case audioOutputWiredHeadset:
-        return SolarIconsBold.headphonesRound;
-      case audioOutputSpeaker:
-        return MekaarIcons.speakerOn;
-      case audioOutputEarpiece:
-      default:
-        return MekaarIcons.speakerOff;
-    }
-  }
+  IconData _audioOutputIcon(String kind) => audioOutputIconForKind(kind);
 
   String _localizedCallState(String state) => localizedCallStatusLabel(state);
 
@@ -1009,9 +1007,15 @@ class _CallScreenState extends ConsumerState<CallScreen>
     for (final track in audioTracks) {
       track.enabled = enabled;
     }
+    final nextMuted = !enabled;
     if (mounted) {
-      setState(() => _isMuted = !enabled);
+      setState(() => _isMuted = nextMuted);
       HapticService.trigger(MekaarHapticIntent.selection);
+    }
+    if (_myUserId != null && _myUserId!.isNotEmpty) {
+      unawaited(
+        _signaling?.sendMediaState(_myUserId!, micMuted: nextMuted),
+      );
     }
   }
 
@@ -1318,10 +1322,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
       signaling.onLocalStream = null;
       signaling.onRemoteStream = null;
       signaling.onDtlsFingerprintReady = null;
+      signaling.onRemoteMediaStateChanged = null;
       signaling.onCallStateChange = null;
       signaling.onHangup = null;
       await signaling.cleanUp();
     }
+    _remoteMicMuted = false;
     if (_localRendererInitialized) {
       _localRenderer.srcObject = null;
     }
@@ -1607,6 +1613,19 @@ class _CallScreenState extends ConsumerState<CallScreen>
                 ),
               ),
 
+            // Chip info lawan bicara mematikan mikrofon di atas video aktif (T1)
+            if (_isVideoCall && _hasRemoteVideoTrack && _remoteMicMuted)
+              Positioned(
+                top: _isReconnecting ? 106 : 64,
+                left: 20,
+                right: 20,
+                child: SafeArea(
+                  child: Center(
+                    child: CallRemoteMutedChip(chatName: widget.chatName),
+                  ),
+                ),
+              ),
+
             // 3. Konten Utama: Avatar, Status, Nama (Hanya tampil jika bukan video penuh)
             if (!_isVideoCall || !_hasRemoteVideoTrack)
               Positioned(
@@ -1685,6 +1704,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
                         letterSpacing: 0.4,
                       ),
                     ),
+                    if (_remoteMicMuted) ...[
+                      const SizedBox(height: 12),
+                      CallRemoteMutedChip(chatName: widget.chatName),
+                    ],
                   ],
                 ),
               ),
@@ -1845,9 +1868,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
                           ),
                           // 3. Mikrofon
                           _controlButton(
-                            icon: _isMuted
-                                ? MekaarIcons.micOff
-                                : MekaarIcons.mic,
+                            icon: MekaarIcons.mic,
+                            iconBuilder: _isMuted
+                                ? (color) => MekaarIcons.micOffWidget(
+                                      size: 24,
+                                      color: color,
+                                    )
+                                : null,
                             label: _isMuted ? 'Bisu' : 'Mikrofon',
                             isAlert: _isMuted,
                             onTap:
@@ -1940,6 +1967,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     required IconData icon,
     required String label,
     required VoidCallback? onTap,
+    Widget Function(Color color)? iconBuilder,
     bool isActive = false,
     bool isAlert = false,
     Color? backgroundColor,
@@ -1984,11 +2012,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
                       color: effectiveBgColor,
                     ),
                     child: Center(
-                      child: Icon(
-                        icon,
-                        color: effectiveIconColor,
-                        size: 24,
-                      ),
+                      child: iconBuilder != null
+                          ? iconBuilder(effectiveIconColor)
+                          : Icon(
+                              icon,
+                              color: effectiveIconColor,
+                              size: 24,
+                            ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -2053,6 +2083,55 @@ class _CallScreenState extends ConsumerState<CallScreen>
         widget.onMaximize?.call();
       },
       onHangup: _hangup,
+    );
+  }
+}
+
+/// Chip info efemeral ketika lawan bicara mematikan mikrofonnya (T1).
+class CallRemoteMutedChip extends StatelessWidget {
+  final String chatName;
+
+  const CallRemoteMutedChip({
+    super.key,
+    required this.chatName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final message = '$chatName mematikan mikrofon';
+    return Semantics(
+      liveRegion: true,
+      excludeSemantics: true,
+      label: message,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.62),
+          borderRadius: BorderRadius.circular(MekaarRadius.pill),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.16),
+            width: 1,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MekaarIcons.micOffWidget(size: 14, color: Colors.white),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                message,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: MekaarTypography.caption.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

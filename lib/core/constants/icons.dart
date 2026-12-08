@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:solar_icons/solar_icons.dart';
 
 /// MekaarIcons — sumber tunggal ikon brand MEKAAR.
@@ -27,7 +28,7 @@ class MekaarIcons {
   /// Ikon tambah / plus murni (FAB pesan baru & tombol tambah)
   static const plus = Icons.add_rounded;
   static const plusBold = Icons.add_rounded;
-  static const newChat = SolarIconsBold.penNewSquare;
+  static const newChat = SolarIconsOutline.penNewRound;
 
   // ============ Navigasi & Aksi Dasar ============
   /// Panah kiri (kembali)
@@ -108,14 +109,30 @@ class MekaarIcons {
   /// Mikrofon
   static const mic = SolarIconsOutline.microphone;
 
-  /// Mikrofon mati / bisu (mute)
-  static const micOff = SolarIconsBold.muted;
+  /// Mikrofon mati / bisu (mute) — SVG resmi Solar microphone-off (Bold)
+  static const String micOffSvgAsset = 'assets/icon/microphone-off.svg';
 
-  /// Speaker aktif (loudspeaker)
-  static const speakerOn = SolarIconsBold.volumeLoud;
+  static Widget micOffWidget({double size = 24, Color? color}) =>
+      SvgPicture.asset(
+        micOffSvgAsset,
+        width: size,
+        height: size,
+        colorFilter: color != null
+            ? ColorFilter.mode(color, BlendMode.srcIn)
+            : null,
+      );
 
-  /// Speaker telinga (earpiece)
-  static const speakerOff = SolarIconsOutline.volumeSmall;
+  /// Rute audio loudspeaker (perangkat, Bold)
+  static const audioSpeaker = SolarIconsBold.speaker;
+
+  /// Rute audio earpiece / handset (perangkat, Bold)
+  static const audioEarpiece = SolarIconsBold.phone;
+
+  /// Rute audio Bluetooth (perangkat, Bold)
+  static const audioBluetooth = SolarIconsBold.bluetoothWave;
+
+  /// Rute audio headset kabel (perangkat, Bold)
+  static const audioWiredHeadset = SolarIconsBold.headphonesRound;
 
   /// Volume keras (legacy alias)
   static const volumeUp = SolarIconsOutline.volumeLoud;
@@ -284,9 +301,6 @@ class MekaarIcons {
 
   /// Volume down
   static const volumeDownSmall = SolarIconsOutline.volumeSmall;
-
-  /// Mic off
-  static const micOffSmall = SolarIconsOutline.microphone; // alternatif
 
   /// Mic
   static const micSmall = SolarIconsOutline.microphone;
