@@ -140,9 +140,9 @@ void main() {
     );
   });
 
-  group('T3 — SSOT ikon rute audio berbasis perangkat (Bold)', () {
+  group('T3 — SSOT ikon rute audio berbasis standar panggilan (Bold)', () {
     test(
-      'audioOutputIconForKind memetakan 4 rute ke glyph perangkat Bold tanpa ikon volume',
+      'audioOutputIconForKind memetakan 4 rute ke glyph Bold standar (loudspeaker memakai volumeLoud)',
       () {
         final bt = audioOutputIconForKind(audioOutputBluetooth);
         final wired = audioOutputIconForKind(audioOutputWiredHeadset);
@@ -151,18 +151,16 @@ void main() {
 
         expect(bt, equals(SolarIconsBold.bluetoothWave));
         expect(wired, equals(SolarIconsBold.headphonesRound));
-        expect(speaker, equals(SolarIconsBold.speaker));
+        expect(speaker, equals(SolarIconsBold.volumeLoud));
         expect(earpiece, equals(SolarIconsBold.phone));
 
-        final forbiddenVolumeIcons = <IconData>{
-          SolarIconsBold.volumeLoud,
-          SolarIconsBold.volumeSmall,
-          SolarIconsOutline.volumeLoud,
-          SolarIconsOutline.volumeSmall,
+        final forbiddenAudioIcons = <IconData>{
+          SolarIconsBold.speaker,
+          SolarIconsOutline.speaker,
           SolarIconsBold.muted,
         };
         for (final icon in [bt, wired, speaker, earpiece]) {
-          expect(forbiddenVolumeIcons.contains(icon), isFalse);
+          expect(forbiddenAudioIcons.contains(icon), isFalse);
         }
       },
     );
@@ -205,10 +203,10 @@ void main() {
         await tester.tap(find.text('Buka Sheet'));
         await tester.pumpAndSettle();
 
-        expect(find.byIcon(SolarIconsBold.speaker), findsOneWidget);
+        expect(find.byIcon(SolarIconsBold.volumeLoud), findsOneWidget);
         expect(find.byIcon(SolarIconsBold.phone), findsOneWidget);
-        expect(find.byIcon(SolarIconsBold.volumeLoud), findsNothing);
-        expect(find.byIcon(SolarIconsOutline.volumeSmall), findsNothing);
+        expect(find.byIcon(SolarIconsBold.speaker), findsNothing);
+        expect(find.byIcon(SolarIconsOutline.speaker), findsNothing);
       },
     );
   });

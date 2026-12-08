@@ -122,8 +122,8 @@ class MekaarIcons {
             : null,
       );
 
-  /// Rute audio loudspeaker (perangkat, Bold)
-  static const audioSpeaker = SolarIconsBold.speaker;
+  /// Rute audio loudspeaker (corong + gelombang suara, standar WhatsApp/Telegram/Signal, Bold)
+  static const audioSpeaker = SolarIconsBold.volumeLoud;
 
   /// Rute audio earpiece / handset (perangkat, Bold)
   static const audioEarpiece = SolarIconsBold.phone;
