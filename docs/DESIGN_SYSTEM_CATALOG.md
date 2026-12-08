@@ -79,6 +79,7 @@ Dilarang keras menggunakan widget bawaan Flutter jika padanan sentralnya sudah t
 | **Empty / Error / Loading State**| Teks kosong manual di tengah layar | `MekaarStateView(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_state_view.dart';` |
 | **Maskot / Ilustrasi Kontekstual**| Aset gambar acak | `MikaIllustration(...)` atau `MikaAnimated(...)` | `import 'package:mekaar_chat/core/widgets/mika_illustration.dart';` |
 | **Kode QR (Profil / Undangan)** | `QrImageView(...)` ad-hoc | `MekaarQrCode(...)` | `import 'package:mekaar_chat/core/widgets/mekaar_qr_code.dart';` |
+| **Komponen Tema Comic v2** | Dekorasi/bingkai komik ad-hoc di fitur | `ComicPanelDecoration`, `ComicPortraitFrame`, `ComicNarrationBox`, `ComicFlashbackQuote`, `ComicStarburstBadge`, `ComicThoughtCloud`, `ComicNameplate` | `import 'package:mekaar_chat/core/widgets/comic_theme_widgets.dart';` |
 
 ---
 
@@ -113,6 +114,10 @@ Path: `import 'package:mekaar_chat/core/constants/colors.dart';`
   * *Dilarang menggunakan pengecekan manual seperti `Theme.of(context).brightness == Brightness.dark`.*
 * **Palet Taktis & Darurat (Stealth OLED):**
   * `stealthBg` (`#000000` - OLED Pure Black, zero glow), `stealthSurface` (`#0F172A`), `stealthCard` (`#1E293B`), `stealthText` (`#F8FAFC`).
+* **Palet & Metrik Tema Comic v2 (`MekaarComicPalette` & `MekaarComicMetrics`):**
+  * Path: `import 'package:mekaar_chat/core/constants/comic_theme_tokens.dart';`
+  * Resolusi adaptif: `MekaarComicPalette.of(context)` (menggunakan `MekaarColors.isDarkContext(context)`) atau `MekaarComicPalette.fromBrightness(isDark: ...)`.
+  * Mencakup palet terkunci Light & Dark untuk kertas halftone, panel masuk/keluar, hard offset shadow (`(4, 4)` blur `0`, border `2.5px`), kotak narasi tanggal, banner sistem/E2EE, kutipan kilas balik, centang baca komik, starburst reaksi, awan mengetik, masthead, serta helper deterministik 6 warna `nameplateColorsFor(...)` untuk pengirim grup.
 
 ### 3.2. Jarak, Margin, Padding & Radius (`MekaarSpacing`, `MekaarRadius`, `MekaarSizes`)
 Path: `import 'package:mekaar_chat/core/constants/dimensions.dart';`
@@ -154,6 +159,7 @@ Path: `import 'package:mekaar_chat/core/constants/typography.dart';`
   * **Brand & Wordmark:**
     * `MekaarTypography.wordmark` (Baloo 2, 38px, w700, #136CFC).
     * `MekaarTypography.brandDisplay(...)` & `brandHeading(...)`.
+    * `MekaarTypography.comicDisplay(...)` (`Baloo2` ExtraBold aset lokal, `letterSpacing: 1.0`, `fontFamilyFallback: MekaarTypography.brandFontFallbacks` untuk judul/label Tema Comic v2).
     * `MekaarTypography.profileInitial(...)` (Baloo 2 untuk avatar inisial).
   * **Display (Judul Halaman):**
     * `MekaarTypography.displayXL` (Baloo 2, 36px, w800).

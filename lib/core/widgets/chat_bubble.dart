@@ -7,6 +7,7 @@ import '../../data/models/location_payload.dart';
 import '../../data/models/message_model.dart';
 import '../../features/settings/providers/chat_theme_provider.dart';
 import '../constants/colors.dart';
+import '../constants/comic_theme_tokens.dart';
 import '../constants/dimensions.dart';
 import '../constants/icons.dart';
 import '../routes/app_routes.dart';
@@ -14,6 +15,7 @@ import '../services/haptic_service.dart';
 import '../theme/chat_preset_resolver.dart';
 import '../utils/emoji_shortcode_parser.dart';
 import 'avatar.dart';
+import 'comic_theme_widgets.dart';
 import 'bubbles/animated_preset_bubble_entrance.dart';
 import 'bubbles/bubble_media_helper.dart';
 import 'bubbles/custom_emoji_glyph.dart';
@@ -200,8 +202,27 @@ class ChatBubble extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final chatPref =
         ref.watch(chatThemeProvider).valueOrNull ?? const ChatThemePreference();
+    final isComic = ChatPresetResolver.isComicPreference(chatPref);
 
     if (message.type == MessageType.system) {
+      if (isComic) {
+        return Semantics(
+          label: 'Pemberitahuan sistem: ${message.content}',
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: 10,
+                horizontal: MekaarSpacing.lg,
+              ),
+              child: ComicNarrationBox(
+                text: message.content,
+                isSystemVariant: true,
+              ),
+            ),
+          ),
+        );
+      }
+
       return Semantics(
         label: 'Pemberitahuan sistem: ${message.content}',
         child: Center(
@@ -532,6 +553,9 @@ class ChatBubble extends ConsumerWidget {
                         ReadReceiptIcon(
                           status: receiptStatus,
                           color: metaColor,
+                          readColor: isComic
+                              ? MekaarComicPalette.of(context).readCheck
+                              : null,
                         ),
                       ],
                     ],
@@ -548,37 +572,59 @@ class ChatBubble extends ConsumerWidget {
                     if (message.isForwarded && !isDeleted)
                       _buildForwardedTag(metaColor, fontFamily),
                     if (hasSenderName) ...[
-                      GestureDetector(
-                        onTap: onSenderTap != null
-                            ? () {
-                                HapticService.trigger(
-                                  MekaarHapticIntent.selection,
-                                );
-                                onSenderTap!();
-                              }
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(
-                            senderName!,
-                            style: resolveBubbleTextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: MekaarColors.accentOf(context),
-                              fontFamily: fontFamily,
+                      if (isComic)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: ComicNameplate(
+                            senderName: senderName!,
+                            senderKey: message.senderId,
+                            onTap: onSenderTap != null
+                                ? () {
+                                    HapticService.trigger(
+                                      MekaarHapticIntent.selection,
+                                    );
+                                    onSenderTap!();
+                                  }
+                                : null,
+                          ),
+                        )
+                      else
+                        GestureDetector(
+                          onTap: onSenderTap != null
+                              ? () {
+                                  HapticService.trigger(
+                                    MekaarHapticIntent.selection,
+                                  );
+                                  onSenderTap!();
+                                }
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Text(
+                              senderName!,
+                              style: resolveBubbleTextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: MekaarColors.accentOf(context),
+                                fontFamily: fontFamily,
+                              ),
                             ),
                           ),
                         ),
-                      ),
                     ],
                     if (message.replyToId != null && !isDeleted)
-                      _buildQuotedReplyBox(context, fontFamily),
+                      _buildQuotedReplyBox(
+                        context,
+                        fontFamily,
+                        isComic: isComic,
+                      ),
                     _buildContentWidget(
                       context,
                       textColor,
                       fontFamily,
                       spec.textStyle,
                       isSticker: isSticker,
+                      isComic: isComic,
                       borderRadius: radius,
                       isPureFrameless: isPureFramelessImage,
                       isSelected: isSelected,
@@ -645,19 +691,35 @@ class ChatBubble extends ConsumerWidget {
                                     }
                                   : null,
                               borderRadius: BorderRadius.circular(
-                                MekaarRadius.pill,
+                                isComic
+                                    ? MekaarComicMetrics.panelRadius
+                                    : MekaarRadius.pill,
                               ),
                               child: Padding(
                                 padding: const EdgeInsets.all(4),
-                                child: Avatar(
-                                  size: MekaarSizes.avatarMd,
-                                  imageUrl: senderAvatarUrl,
-                                  initial:
-                                      (senderName != null &&
-                                          senderName!.trim().isNotEmpty)
-                                      ? senderName!.trim()[0].toUpperCase()
-                                      : '?',
-                                ),
+                                child: isComic
+                                    ? ComicPortraitFrame(
+                                        size: MekaarComicMetrics.portraitSize,
+                                        imageUrl: senderAvatarUrl,
+                                        initial:
+                                            (senderName != null &&
+                                                senderName!.trim().isNotEmpty)
+                                            ? senderName!
+                                                  .trim()[0]
+                                                  .toUpperCase()
+                                            : '?',
+                                      )
+                                    : Avatar(
+                                        size: MekaarSizes.avatarMd,
+                                        imageUrl: senderAvatarUrl,
+                                        initial:
+                                            (senderName != null &&
+                                                senderName!.trim().isNotEmpty)
+                                            ? senderName!
+                                                  .trim()[0]
+                                                  .toUpperCase()
+                                            : '?',
+                                      ),
                               ),
                             ),
                           ),
@@ -674,6 +736,7 @@ class ChatBubble extends ConsumerWidget {
               ReactionsStrip(
                 reactions: message.reactions,
                 isMe: isMe,
+                isComic: isComic,
                 leftIndent: (showSenderAvatar && !isMe) ? 50.0 : 0.0,
                 onReact: onReact != null
                     ? (emoji) => onReact!(message, emoji)
@@ -727,6 +790,7 @@ class ChatBubble extends ConsumerWidget {
     String? fontFamily,
     TextStyle? customTextStyle, {
     bool isSticker = false,
+    bool isComic = false,
     BorderRadius? borderRadius,
     bool isPureFrameless = false,
     bool isSelected = false,
@@ -935,6 +999,7 @@ class ChatBubble extends ConsumerWidget {
           message: message,
           textColor: textColor,
           isSticker: isSticker,
+          isComic: isComic,
           isMe: isMe,
           borderRadius:
               borderRadius ?? const BorderRadius.all(Radius.circular(16)),
@@ -984,6 +1049,7 @@ class ChatBubble extends ConsumerWidget {
           return ImageBubble(
             message: message,
             textColor: textColor,
+            isComic: isComic,
             isMe: isMe,
             borderRadius:
                 borderRadius ?? const BorderRadius.all(Radius.circular(16)),
@@ -1001,6 +1067,7 @@ class ChatBubble extends ConsumerWidget {
         return VideoBubble(
           message: message,
           textColor: textColor,
+          isComic: isComic,
           isMe: isMe,
           borderRadius:
               borderRadius ?? const BorderRadius.all(Radius.circular(16)),
@@ -1020,7 +1087,11 @@ class ChatBubble extends ConsumerWidget {
     }
   }
 
-  Widget _buildQuotedReplyBox(BuildContext context, [String? fontFamily]) {
+  Widget _buildQuotedReplyBox(
+    BuildContext context,
+    String? fontFamily, {
+    bool isComic = false,
+  }) {
     String senderTitle = replyToSenderName ?? 'Pengirim';
     String previewText = 'Pesan yang dibalas';
 
@@ -1073,6 +1144,30 @@ class ChatBubble extends ConsumerWidget {
       // Token custom emoji tidak dirender sebagai gambar di preview —
       // ganti dengan placeholder agar tidak bocor token mentah.
       previewText = replaceCustomEmojiTokens(previewText, (_) => '[emoji]');
+    }
+
+    final replyId = message.replyToId;
+    final isTargetDeleted = replyToMessage?.isDeleted ?? false;
+    final canTap =
+        onReplyTap != null &&
+        replyId != null &&
+        !isSelectionMode &&
+        !isTargetDeleted;
+
+    if (isComic) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: ComicFlashbackQuote(
+          senderName: senderTitle,
+          previewText: previewText,
+          onTap: canTap
+              ? () {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  onReplyTap!(replyId);
+                }
+              : null,
+        ),
+      );
     }
 
     final accentColor = isMe
@@ -1129,14 +1224,6 @@ class ChatBubble extends ConsumerWidget {
         ],
       ),
     );
-
-    final replyId = message.replyToId;
-    final isTargetDeleted = replyToMessage?.isDeleted ?? false;
-    final canTap =
-        onReplyTap != null &&
-        replyId != null &&
-        !isSelectionMode &&
-        !isTargetDeleted;
 
     if (!canTap) return box;
 

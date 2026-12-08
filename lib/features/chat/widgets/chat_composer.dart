@@ -14,6 +14,7 @@ import 'package:uuid/uuid.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/services/aegis_shredder_service.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/comic_theme_tokens.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/icons.dart';
 import '../../../core/constants/media_attachment_limits.dart';
@@ -23,6 +24,7 @@ import '../../../data/services/media_compressor.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/bubbles/bubble_media_helper.dart';
+import '../../../core/widgets/comic_theme_widgets.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_glass_blur_container.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -1869,9 +1871,115 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
     final glassBg = widget.roomThemeSpec?.glassBackgroundColor;
     final chatPref =
         ref.watch(chatThemeProvider).valueOrNull ?? const ChatThemePreference();
+    final isComic =
+        widget.roomThemeSpec?.isComic ??
+        ChatPresetResolver.isComicPreference(chatPref);
+    final comicPalette = isComic ? MekaarComicPalette.of(context) : null;
     final activeFontFamily = chatPref.effectiveFontFamily;
     final effectiveFontSize = 16.0 * chatPref.textScale;
     final mentionMatches = _filteredMentionCandidates();
+
+    final inputRow = Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (!_isEditMode)
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(
+              width: MekaarSizes.touchTargetMin,
+              height: MekaarSizes.touchTargetMin,
+            ),
+            icon: AnimatedSwitcher(
+              duration: context.motion(MekaarMotion.fast),
+              transitionBuilder: (child, animation) => ScaleTransition(
+                scale: animation,
+                child: child,
+              ),
+              child: Icon(
+                _showEmojiPicker ? MekaarIcons.keyboard : MekaarIcons.smile,
+                key: ValueKey<bool>(_showEmojiPicker),
+                color: _showEmojiPicker ? primaryAccent : secondaryAccent,
+                size: 22,
+              ),
+            ),
+            onPressed: widget.enabled ? _toggleEmojiPicker : null,
+            tooltip: _showEmojiPicker ? 'Keyboard' : 'Emoji',
+          ),
+        Expanded(
+          child: TextField(
+            key: const ValueKey('chat_composer_text_field'),
+            controller: widget.controller,
+            focusNode: _effectiveFocusNode,
+            enabled: widget.enabled,
+            keyboardType: TextInputType.multiline,
+            textInputAction: TextInputAction.newline,
+            minLines: 1,
+            maxLines: 5,
+            textCapitalization: TextCapitalization.sentences,
+            textAlignVertical: TextAlignVertical.center,
+            contentInsertionConfiguration: ContentInsertionConfiguration(
+              allowedMimeTypes: const <String>[
+                'image/gif',
+                'image/png',
+                'image/jpeg',
+                'image/webp',
+              ],
+              onContentInserted: _handleKeyboardContentInserted,
+            ),
+            decoration: InputDecoration(
+              hintText: !widget.enabled
+                  ? 'Menyiapkan enkripsi...'
+                  : (_isEditMode ? 'Edit pesan...' : 'Ketik pesan...'),
+              hintStyle: GoogleFonts.getFont(
+                activeFontFamily,
+                fontSize: effectiveFontSize,
+                height: 1.3,
+                color: isComic
+                    ? comicPalette!.incomingText.withValues(alpha: 0.55)
+                    : (widget.roomThemeSpec?.subtitleColor ??
+                          MekaarColors.textMutedOf(context)),
+              ),
+              border: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              fillColor: Colors.transparent,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 13.5,
+              ),
+              isDense: true,
+            ),
+            style: GoogleFonts.getFont(
+              activeFontFamily,
+              fontSize: effectiveFontSize,
+              height: 1.3,
+              color: isComic
+                  ? comicPalette!.incomingText
+                  : (widget.roomThemeSpec?.textColor ??
+                        MekaarColors.textPrimaryOf(context)),
+            ),
+            onSubmitted: (_) => widget.enabled ? _handleSend() : null,
+            onTap: closeEmojiPicker,
+            contextMenuBuilder: _buildFormatContextMenu,
+          ),
+        ),
+        if (!_isEditMode)
+          IconButton(
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(
+              width: MekaarSizes.touchTargetMin,
+              height: MekaarSizes.touchTargetMin,
+            ),
+            icon: Icon(
+              SolarIconsOutline.paperclip,
+              color: secondaryAccent,
+              size: 22,
+            ),
+            onPressed: widget.enabled ? _showAttachmentSheet : null,
+            tooltip: 'Lampiran',
+          ),
+      ],
+    );
 
     return Padding(
       padding: const EdgeInsets.only(left: 8, right: 8, bottom: 8, top: 4),
@@ -1906,7 +2014,10 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                     alignment: Alignment.centerLeft,
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: 4),
-                      child: TypingIndicator(dotColor: primaryAccent),
+                      child: TypingIndicator(
+                        dotColor: primaryAccent,
+                        isComic: isComic,
+                      ),
                     ),
                   )
                 : const SizedBox.shrink(
@@ -2033,138 +2144,46 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
               : Row(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    // ──── Container 1 (Kiri & Tengah): Kapsul Kaca Luas [ 😀 Emoji | Input Teks | 📎 Lampiran ] ────
+                    // ──── Container 1 (Kiri & Tengah): Kapsul Kaca / Panel Komik [ 😀 Emoji | Input Teks | 📎 Lampiran ] ────
                     Expanded(
-                      child: MekaarGlassBlurContainer(
-                        isFloating: true,
-                        constraints: const BoxConstraints(
-                          minHeight: 48,
-                          maxHeight: 130,
-                        ),
-                        borderRadius: BorderRadius.circular(24),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 0,
-                        ),
-                        border: glassBorder,
-                        customColor: glassBg,
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            if (!_isEditMode)
-                              IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: MekaarSizes.touchTargetMin,
-                                  height: MekaarSizes.touchTargetMin,
-                                ),
-                                icon: AnimatedSwitcher(
-                                  duration: context.motion(MekaarMotion.fast),
-                                  transitionBuilder: (child, animation) =>
-                                      ScaleTransition(
-                                        scale: animation,
-                                        child: child,
-                                      ),
-                                  child: Icon(
-                                    _showEmojiPicker
-                                        ? MekaarIcons.keyboard
-                                        : MekaarIcons.smile,
-                                    key: ValueKey<bool>(_showEmojiPicker),
-                                    color: _showEmojiPicker
-                                        ? primaryAccent
-                                        : secondaryAccent,
-                                    size: 22,
-                                  ),
-                                ),
-                                onPressed: widget.enabled
-                                    ? _toggleEmojiPicker
-                                    : null,
-                                tooltip: _showEmojiPicker
-                                    ? 'Keyboard'
-                                    : 'Emoji',
+                      child: isComic
+                          ? Container(
+                              constraints: const BoxConstraints(
+                                minHeight: 48,
+                                maxHeight: 130,
                               ),
-                            Expanded(
-                              child: TextField(
-                                key: const ValueKey('chat_composer_text_field'),
-                                controller: widget.controller,
-                                focusNode: _effectiveFocusNode,
-                                enabled: widget.enabled,
-                                keyboardType: TextInputType.multiline,
-                                textInputAction: TextInputAction.newline,
-                                minLines: 1,
-                                maxLines: 5,
-                                textCapitalization:
-                                    TextCapitalization.sentences,
-                                textAlignVertical: TextAlignVertical.center,
-                                contentInsertionConfiguration:
-                                    ContentInsertionConfiguration(
-                                      allowedMimeTypes: const <String>[
-                                        'image/gif',
-                                        'image/png',
-                                        'image/jpeg',
-                                        'image/webp',
-                                      ],
-                                      onContentInserted:
-                                          _handleKeyboardContentInserted,
-                                    ),
-                                decoration: InputDecoration(
-                                  hintText: !widget.enabled
-                                      ? 'Menyiapkan enkripsi...'
-                                      : (_isEditMode
-                                            ? 'Edit pesan...'
-                                            : 'Ketik pesan...'),
-                                  hintStyle: GoogleFonts.getFont(
-                                    activeFontFamily,
-                                    fontSize: effectiveFontSize,
-                                    height: 1.3,
-                                    color:
-                                        widget.roomThemeSpec?.subtitleColor ??
-                                        MekaarColors.textMutedOf(context),
-                                  ),
-                                  border: InputBorder.none,
-                                  focusedBorder: InputBorder.none,
-                                  enabledBorder: InputBorder.none,
-                                  fillColor: Colors.transparent,
-                                  contentPadding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 13.5,
-                                  ),
-                                  isDense: true,
-                                ),
-                                style: GoogleFonts.getFont(
-                                  activeFontFamily,
-                                  fontSize: effectiveFontSize,
-                                  height: 1.3,
-                                  color:
-                                      widget.roomThemeSpec?.textColor ??
-                                      MekaarColors.textPrimaryOf(context),
-                                ),
-                                onSubmitted: (_) =>
-                                    widget.enabled ? _handleSend() : null,
-                                onTap: closeEmojiPicker,
-                                contextMenuBuilder: _buildFormatContextMenu,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 0,
                               ),
+                              decoration: ComicPanelDecoration.panel(
+                                backgroundColor: comicPalette!.incomingBg,
+                                borderColor: comicPalette.mastheadBorder,
+                                shadowColor: comicPalette.hardShadow,
+                                borderWidth: MekaarComicMetrics.borderWidth,
+                                borderRadius: BorderRadius.circular(
+                                  MekaarComicMetrics.panelRadius,
+                                ),
+                                shadowOffset:
+                                    MekaarComicMetrics.smallShadowOffset,
+                              ),
+                              child: inputRow,
+                            )
+                          : MekaarGlassBlurContainer(
+                              isFloating: true,
+                              constraints: const BoxConstraints(
+                                minHeight: 48,
+                                maxHeight: 130,
+                              ),
+                              borderRadius: BorderRadius.circular(24),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 0,
+                              ),
+                              border: glassBorder,
+                              customColor: glassBg,
+                              child: inputRow,
                             ),
-                            if (!_isEditMode)
-                              IconButton(
-                                padding: EdgeInsets.zero,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: MekaarSizes.touchTargetMin,
-                                  height: MekaarSizes.touchTargetMin,
-                                ),
-                                icon: Icon(
-                                  SolarIconsOutline.paperclip,
-                                  color: secondaryAccent,
-                                  size: 22,
-                                ),
-                                onPressed: widget.enabled
-                                    ? _showAttachmentSheet
-                                    : null,
-                                tooltip: 'Lampiran',
-                              ),
-                          ],
-                        ),
-                      ),
                     ),
 
                     const SizedBox(width: 8),
@@ -2285,25 +2304,47 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                               child: Container(
                                 width: 48,
                                 height: 48,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: widget.enabled
-                                      ? (widget.canSend
-                                            ? primaryAccent
+                                decoration: isComic
+                                    ? ComicPanelDecoration.panel(
+                                        backgroundColor: widget.enabled
+                                            ? (widget.canSend
+                                                  ? comicPalette!.outgoingBg
+                                                  : comicPalette!.outgoingBg
+                                                        .withValues(alpha: 0.5))
+                                            : comicPalette!.outgoingBg
+                                                  .withValues(alpha: 0.35),
+                                        borderColor:
+                                            comicPalette.outgoingBorder,
+                                        shadowColor: comicPalette.hardShadow,
+                                        borderWidth:
+                                            MekaarComicMetrics.borderWidth,
+                                        borderRadius: BorderRadius.circular(
+                                          MekaarComicMetrics.panelRadius,
+                                        ),
+                                        shadowOffset:
+                                            MekaarComicMetrics.smallShadowOffset,
+                                      )
+                                    : BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color: widget.enabled
+                                            ? (widget.canSend
+                                                  ? primaryAccent
+                                                  : primaryAccent.withValues(
+                                                      alpha: 0.5,
+                                                    ))
                                             : primaryAccent.withValues(
-                                                alpha: 0.5,
-                                              ))
-                                      : primaryAccent.withValues(alpha: 0.35),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: primaryAccent.withValues(
-                                        alpha: 0.28,
+                                                alpha: 0.35,
+                                              ),
+                                        boxShadow: [
+                                          BoxShadow(
+                                            color: primaryAccent.withValues(
+                                              alpha: 0.28,
+                                            ),
+                                            blurRadius: 8,
+                                            offset: const Offset(0, 2),
+                                          ),
+                                        ],
                                       ),
-                                      blurRadius: 8,
-                                      offset: const Offset(0, 2),
-                                    ),
-                                  ],
-                                ),
                                 child: Center(
                                   child: AnimatedSwitcher(
                                     duration: context.motion(MekaarMotion.fast),
@@ -2330,7 +2371,9 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                                                   ? 'send'
                                                   : _quickActionMode.name),
                                       ),
-                                      color: Colors.white,
+                                      color: isComic
+                                          ? comicPalette!.outgoingText
+                                          : Colors.white,
                                       size: 22,
                                     ),
                                   ),

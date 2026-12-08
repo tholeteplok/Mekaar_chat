@@ -1,9 +1,11 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../data/models/chat_theme_model.dart';
 import '../constants/colors.dart';
+import '../constants/comic_theme_tokens.dart';
 
 /// Tipe animasi masuk signature per preset tema.
 enum EntranceType {
@@ -227,6 +229,7 @@ class ChatBubbleSpec {
 
 /// Spec styling lengkap untuk seluruh komponen UI Chat Room (AppBar, Composer, Buttons, Dividers, Badges).
 class ChatRoomThemeSpec {
+  final ChatThemePreset preset;
   final Color primaryAccentColor;
   final Color secondaryAccentColor;
   final Color iconColor;
@@ -235,7 +238,10 @@ class ChatRoomThemeSpec {
   final Border? glassBorder;
   final Color? glassBackgroundColor;
 
+  bool get isComic => ChatPresetResolver.isComicPreset(preset);
+
   const ChatRoomThemeSpec({
+    this.preset = ChatThemePreset.mekaar,
     required this.primaryAccentColor,
     required this.secondaryAccentColor,
     required this.iconColor,
@@ -249,6 +255,17 @@ class ChatRoomThemeSpec {
 /// Resolver tersentralisasi untuk 7 Preset Tema Chat Mekaar (Adaptif Light & Dark).
 class ChatPresetResolver {
   ChatPresetResolver._();
+
+  /// Mengembalikan `true` bila [preset] menggunakan sistem visual Comic v2.
+  static bool isComicPreset(ChatThemePreset preset) =>
+      preset == ChatThemePreset.comic ||
+      preset == ChatThemePreset.comicPopArt ||
+      preset == ChatThemePreset.diary;
+
+  /// Mengembalikan `true` bila preferensi aktif memakai tema atau bentuk Comic v2.
+  static bool isComicPreference(ChatThemePreference pref) =>
+      isComicPreset(pref.preset) ||
+      pref.bubbleStyle == ChatBubbleStyle.playfulOutlined;
 
   /// Mendapatkan spesifikasi animasi masuk signature untuk preset tema yang dipilih.
   static BubbleEntranceSpec getEntranceAnimation(ChatThemePreset preset) {
@@ -375,18 +392,21 @@ class ChatPresetResolver {
 
         final isDark = Theme.of(context).brightness == Brightness.dark;
 
+        final isComicPanel = baseSpec.shapeType == BubbleShapeType.comicBox;
         return baseSpec.copyWith(
           backgroundColor: color1,
           gradient: gradient,
           textColor: txtColor,
           textStyle: baseSpec.textStyle.copyWith(color: txtColor),
-          boxShadow: [
-            BoxShadow(
-              color: color1.withValues(alpha: isDark ? 0.3 : 0.15),
-              blurRadius: 8,
-              offset: const Offset(0, 3),
-            ),
-          ],
+          boxShadow: isComicPanel
+              ? baseSpec.boxShadow
+              : [
+                  BoxShadow(
+                    color: color1.withValues(alpha: isDark ? 0.3 : 0.15),
+                    blurRadius: 8,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
         );
       }
     }
@@ -429,73 +449,50 @@ class ChatPresetResolver {
 
 
 
-    // 1. Comic Pop Art (Corner Beak & Hard Comic Shadow)
-    if (pref.preset == ChatThemePreset.comic ||
-        pref.preset == ChatThemePreset.comicPopArt ||
-        pref.preset == ChatThemePreset.diary ||
-        pref.bubbleStyle == ChatBubbleStyle.playfulOutlined) {
+    // 1. Comic Pop Art / Buku Komik v2 (Corner Beak & Hard Comic Shadow)
+    if (isComicPreference(pref)) {
+      const r = Radius.circular(MekaarComicMetrics.bubbleRadius);
       final borderRad = isMe
           ? const BorderRadius.only(
-              topLeft: Radius.circular(12),
-              topRight: Radius.circular(12),
-              bottomLeft: Radius.circular(12),
+              topLeft: r,
+              topRight: r,
+              bottomLeft: r,
               bottomRight: Radius.zero,
             )
           : const BorderRadius.only(
-              topLeft: Radius.circular(12),
-              topRight: Radius.circular(12),
+              topLeft: r,
+              topRight: r,
               bottomLeft: Radius.zero,
-              bottomRight: Radius.circular(12),
+              bottomRight: r,
             );
 
-      if (isDark) {
-        if (isMe) {
-          const txt = Colors.black;
-          return ChatBubbleSpec(
-            backgroundColor: const Color(0xFFEAB308), // Classic Comic Yellow Gold
-            border: Border.all(color: Colors.black, width: 2),
-            borderRadius: borderRad,
-            boxShadow: const [
-              BoxShadow(color: Colors.black, offset: Offset(3, 3), blurRadius: 0),
-            ],
-            textColor: txt,
-            textStyle: resolveTextStyle(txt),
-            tailType: BubbleTailType.comicBeakBottom,
-            shapeType: BubbleShapeType.comicBox,
-            bubbleMargin: const EdgeInsets.only(right: 10),
-          );
-        } else {
-          const txt = Color(0xFFFDF4FF);
-          return ChatBubbleSpec(
-            backgroundColor: const Color(0xFF2B1D3D), // Neo-noir Dark Purple
-            border: Border.all(color: Colors.black, width: 2),
-            borderRadius: borderRad,
-            boxShadow: const [
-              BoxShadow(color: Colors.black, offset: Offset(3, 3), blurRadius: 0),
-            ],
-            textColor: txt,
-            textStyle: resolveTextStyle(txt),
-            tailType: BubbleTailType.comicBeakBottom,
-            shapeType: BubbleShapeType.comicBox,
-            bubbleMargin: const EdgeInsets.only(left: 10),
-          );
-        }
-      } else {
-        const txt = Colors.black;
-        return ChatBubbleSpec(
-          backgroundColor: isMe ? const Color(0xFF38BDF8) : Colors.white,
-          border: Border.all(color: Colors.black, width: 2),
-          borderRadius: borderRad,
-          boxShadow: const [
-            BoxShadow(color: Colors.black, offset: Offset(3, 3), blurRadius: 0),
-          ],
-          textColor: txt,
-          textStyle: resolveTextStyle(txt),
-          tailType: BubbleTailType.comicBeakBottom,
-          shapeType: BubbleShapeType.comicBox,
-          bubbleMargin: isMe ? const EdgeInsets.only(right: 10) : const EdgeInsets.only(left: 10),
-        );
-      }
+      final comic = MekaarComicPalette.fromBrightness(isDark: isDark);
+      final txt = isMe ? comic.outgoingText : comic.incomingText;
+      final bg = isMe ? comic.outgoingBg : comic.incomingBg;
+      final borderClr = isMe ? comic.outgoingBorder : comic.incomingBorder;
+
+      return ChatBubbleSpec(
+        backgroundColor: bg,
+        border: Border.all(
+          color: borderClr,
+          width: MekaarComicMetrics.borderWidth,
+        ),
+        borderRadius: borderRad,
+        boxShadow: [
+          BoxShadow(
+            color: comic.hardShadow,
+            offset: MekaarComicMetrics.shadowOffset,
+            blurRadius: 0,
+          ),
+        ],
+        textColor: txt,
+        textStyle: resolveTextStyle(txt),
+        tailType: BubbleTailType.comicBeakBottom,
+        shapeType: BubbleShapeType.comicBox,
+        bubbleMargin: isMe
+            ? const EdgeInsets.only(right: 10)
+            : const EdgeInsets.only(left: 10),
+      );
     }
 
     // 2. Neuro / Neumorphism Soft UI (Corner Notch & Dual Clay Shadows)
@@ -1153,6 +1150,7 @@ class ChatPresetResolver {
         final isAccentDark = accent.computeLuminance() < 0.45;
         final iconClr = isDark ? Colors.white : (isAccentDark ? accent : const Color(0xFF1E293B));
         return ChatRoomThemeSpec(
+          preset: isComicPreference(pref) ? ChatThemePreset.comic : pref.preset,
           primaryAccentColor: accent,
           secondaryAccentColor: custom1.withValues(alpha: 0.8),
           iconColor: iconClr,
@@ -1167,34 +1165,22 @@ class ChatPresetResolver {
       }
     }
 
-    // 1. Comic Pop Art
-    if (pref.preset == ChatThemePreset.comic ||
-        pref.preset == ChatThemePreset.comicPopArt ||
-        pref.preset == ChatThemePreset.diary ||
-        pref.bubbleStyle == ChatBubbleStyle.playfulOutlined) {
-      if (isDark) {
-        const accent = Color(0xFFEAB308);
-        return ChatRoomThemeSpec(
-          primaryAccentColor: accent,
-          secondaryAccentColor: const Color(0xFF38BDF8),
-          iconColor: accent,
-          textColor: const Color(0xFFF9FAFB),
-          subtitleColor: const Color(0xFF9CA3AF),
-          glassBorder: Border.all(color: accent, width: 2.0),
-          glassBackgroundColor: const Color(0xEE1C1427),
-        );
-      } else {
-        const accent = Color(0xFF38BDF8);
-        return ChatRoomThemeSpec(
-          primaryAccentColor: accent,
-          secondaryAccentColor: Colors.black,
-          iconColor: Colors.black,
-          textColor: Colors.black,
-          subtitleColor: Colors.black87,
-          glassBorder: Border.all(color: Colors.black, width: 2.0),
-          glassBackgroundColor: const Color(0xEEFEF9C3),
-        );
-      }
+    // 1. Comic Pop Art / Buku Komik v2
+    if (isComicPreference(pref)) {
+      final comic = MekaarComicPalette.fromBrightness(isDark: isDark);
+      return ChatRoomThemeSpec(
+        preset: ChatThemePreset.comic,
+        primaryAccentColor: comic.accentColor,
+        secondaryAccentColor: comic.outgoingBorder,
+        iconColor: isDark ? comic.accentColor : comic.mastheadText,
+        textColor: comic.mastheadText,
+        subtitleColor: comic.mastheadSubtitle,
+        glassBorder: Border.all(
+          color: comic.mastheadBorder,
+          width: MekaarComicMetrics.mediaBorderWidth,
+        ),
+        glassBackgroundColor: comic.mastheadBg,
+      );
     }
 
     // 2. Neuro / Neumorphism Soft UI
@@ -1203,6 +1189,7 @@ class ChatPresetResolver {
         pref.bubbleStyle == ChatBubbleStyle.neumorphicSoft) {
       final accent = isDark ? const Color(0xFF67E8F9) : const Color(0xFF0369A1);
       return ChatRoomThemeSpec(
+        preset: pref.preset,
         primaryAccentColor: accent,
         secondaryAccentColor: const Color(0xFF64748B),
         iconColor: isDark ? Colors.white70 : const Color(0xFF334155),
@@ -1226,6 +1213,7 @@ class ChatPresetResolver {
       if (isDark) {
         const accent = Color(0xFF00F0FF); // Laser Cyan
         return ChatRoomThemeSpec(
+          preset: pref.preset,
           primaryAccentColor: accent,
           secondaryAccentColor: const Color(0xFF0284C7),
           iconColor: accent,
@@ -1237,6 +1225,7 @@ class ChatPresetResolver {
       } else {
         const accent = Color(0xFF0284C7); // Tactical Cobalt
         return ChatRoomThemeSpec(
+          preset: pref.preset,
           primaryAccentColor: accent,
           secondaryAccentColor: const Color(0xFF38BDF8),
           iconColor: accent,
@@ -1257,6 +1246,7 @@ class ChatPresetResolver {
       if (isDark) {
         const accent = Color(0xFF5B8731);
         return ChatRoomThemeSpec(
+          preset: pref.preset,
           primaryAccentColor: accent,
           secondaryAccentColor: const Color(0xFF82B947),
           iconColor: accent,
@@ -1268,6 +1258,7 @@ class ChatPresetResolver {
       } else {
         const accent = Color(0xFF5B8731);
         return ChatRoomThemeSpec(
+          preset: pref.preset,
           primaryAccentColor: accent,
           secondaryAccentColor: const Color(0xFF82B947),
           iconColor: const Color(0xFF2D4514),
@@ -1288,6 +1279,7 @@ class ChatPresetResolver {
       final accent = isDark ? const Color(0xFFDB2777) : const Color(0xFFF472B6);
       final secondary = isDark ? const Color(0xFFE11D48) : const Color(0xFFFB7185);
       return ChatRoomThemeSpec(
+        preset: pref.preset,
         primaryAccentColor: accent,
         secondaryAccentColor: secondary,
         iconColor: accent,
@@ -1305,6 +1297,7 @@ class ChatPresetResolver {
       final accent = isDark ? const Color(0xFFA7B8A7) : const Color(0xFF6B7F6E);
       final secondary = isDark ? const Color(0xFF344837) : const Color(0xFF5A6D5D);
       return ChatRoomThemeSpec(
+        preset: pref.preset,
         primaryAccentColor: accent,
         secondaryAccentColor: secondary,
         iconColor: accent,
@@ -1317,6 +1310,7 @@ class ChatPresetResolver {
 
     // 7. MEKAAR Core Theme (Default Fallback)
     return ChatRoomThemeSpec(
+      preset: pref.preset,
       primaryAccentColor: defaultPrimary,
       secondaryAccentColor: defaultSecondary,
       iconColor: defaultText,
@@ -1331,10 +1325,13 @@ class ChatPresetResolver {
 
     switch (pref.wallpaperType) {
       case WallpaperType.comicHalftone:
+        final comic = MekaarComicPalette.fromBrightness(isDark: isDark);
         return Positioned.fill(
-          child: Container(
-            color: isDark ? const Color(0xFF1C1427) : const Color(0xFFFEF9C3),
-            child: CustomPaint(painter: _ComicHalftonePainter(isDark: isDark)),
+          child: RepaintBoundary(
+            child: ColoredBox(
+              color: comic.paperBg,
+              child: CustomPaint(painter: _ComicHalftonePainter(isDark: isDark)),
+            ),
           ),
         );
       case WallpaperType.neumorphicCanvas:
@@ -1448,18 +1445,28 @@ class _ComicHalftonePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (size.width <= 0 || size.height <= 0) return;
+
+    final comic = MekaarComicPalette.fromBrightness(isDark: isDark);
     final paint = Paint()
-      ..color = isDark ? const Color(0xFF38264E) : const Color(0xFFFDE047);
-    const step = 12.0;
-    for (double x = 0; x < size.width; x += step) {
-      for (double y = 0; y < size.height; y += step) {
-        canvas.drawCircle(Offset(x + 6, y + 6), 1.5, paint);
+      ..color = comic.halftoneDot
+      ..strokeWidth = MekaarComicMetrics.halftoneDotDiameter
+      ..strokeCap = StrokeCap.round;
+
+    const step = MekaarComicMetrics.halftoneStep;
+    const halfStep = step / 2;
+    final points = <Offset>[];
+    for (double x = halfStep; x < size.width; x += step) {
+      for (double y = halfStep; y < size.height; y += step) {
+        points.add(Offset(x, y));
       }
     }
+    canvas.drawPoints(ui.PointMode.points, points, paint);
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _ComicHalftonePainter oldDelegate) =>
+      oldDelegate.isDark != isDark;
 }
 
 class _MechaBlueprintPainter extends CustomPainter {

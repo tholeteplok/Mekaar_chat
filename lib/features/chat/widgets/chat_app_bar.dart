@@ -485,6 +485,7 @@ class ChatAppBar extends ConsumerWidget {
 
         return CustomAppBar(
           isMaterialHeader: true,
+          isComic: roomThemeSpec.isComic,
           title: chatName,
           avatarInitial: avatarInitial,
           avatarUrl: avatarUrl,

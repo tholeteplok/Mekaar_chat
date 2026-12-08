@@ -32,11 +32,13 @@ String readReceiptSemanticsLabel(ReadReceiptStatus status) {
 class ReadReceiptIcon extends StatelessWidget {
   final ReadReceiptStatus status;
   final Color color;
+  final Color? readColor;
 
   const ReadReceiptIcon({
     super.key,
     required this.status,
     required this.color,
+    this.readColor,
   });
 
   Widget _iconFor(ReadReceiptStatus status) {
@@ -48,10 +50,10 @@ class ReadReceiptIcon extends StatelessWidget {
       case ReadReceiptStatus.delivered:
         return Icon(MekaarIcons.receiptDelivered, size: 15, color: color);
       case ReadReceiptStatus.read:
-        return const Icon(
+        return Icon(
           MekaarIcons.receiptRead,
           size: 15,
-          color: MekaarColors.readReceiptGreen,
+          color: readColor ?? MekaarColors.readReceiptGreen,
         );
     }
   }

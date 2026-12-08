@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:solar_icons/solar_icons.dart';
@@ -6,6 +7,7 @@ import 'package:video_compress/video_compress.dart';
 import '../../../data/models/message_model.dart';
 import '../../../data/services/file_export_service.dart';
 import '../../constants/colors.dart';
+import '../../constants/comic_theme_tokens.dart';
 import '../../constants/dimensions.dart';
 import '../../constants/media_attachment_limits.dart';
 import '../../services/haptic_service.dart';
@@ -24,6 +26,7 @@ import 'read_receipt_icon.dart';
 class VideoBubble extends StatefulWidget {
   final Message message;
   final Color textColor;
+  final bool isComic;
   final bool isMe;
   final BorderRadius borderRadius;
   final bool isSelected;
@@ -38,6 +41,7 @@ class VideoBubble extends StatefulWidget {
     super.key,
     required this.message,
     required this.textColor,
+    this.isComic = false,
     this.isMe = false,
     this.borderRadius = const BorderRadius.all(Radius.circular(16)),
     this.isSelected = false,
@@ -221,6 +225,184 @@ class _VideoBubbleState extends State<VideoBubble> {
       bottomRight: hasCaption ? Radius.zero : widget.borderRadius.bottomRight,
     );
 
+    final thumbnailBox = SizedBox(
+      width: cardWidth,
+      height: cardHeight,
+      child: Stack(
+        alignment: Alignment.center,
+        fit: StackFit.expand,
+        children: [
+          // 1. Thumbnail atau Kartu Backdrop
+          if (_thumbnailFile != null && _thumbnailFile!.existsSync())
+            Image.file(
+              _thumbnailFile!,
+              width: cardWidth,
+              height: cardHeight,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.medium,
+            )
+          else
+            Container(
+              width: cardWidth,
+              height: cardHeight,
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: isDark
+                      ? const [Color(0xFF1E2638), Color(0xFF10141D)]
+                      : const [Color(0xFF2A3447), Color(0xFF1B2230)],
+                ),
+              ),
+              child: Center(
+                child: Icon(
+                  SolarIconsOutline.videocameraRecord,
+                  size: 44,
+                  color: Colors.white.withValues(alpha: 0.15),
+                ),
+              ),
+            ),
+
+          // 2. Kontras overlay gelap
+          Container(
+            color: Colors.black.withValues(
+              alpha: _thumbnailFile != null ? 0.25 : 0.1,
+            ),
+          ),
+
+          // 3. Badge "VIDEO" di pojok kiri atas
+          Positioned(
+            top: 8,
+            left: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 7,
+                vertical: 3,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.6),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    SolarIconsBold.videocamera,
+                    size: 11,
+                    color: Colors.white,
+                  ),
+                  SizedBox(width: 4),
+                  Text(
+                    'VIDEO',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // 4. Tombol Play / Loading Spinner di tengah
+          Center(
+            child: _isDownloading
+                ? Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.black.withValues(alpha: 0.65),
+                    ),
+                    padding: const EdgeInsets.all(14),
+                    child: const CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        Colors.white,
+                      ),
+                    ),
+                  )
+                : Container(
+                    width: 52,
+                    height: 52,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.black.withValues(alpha: 0.55),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.8),
+                        width: 1.5,
+                      ),
+                    ),
+                    child: const Center(
+                      child: Icon(
+                        SolarIconsBold.play,
+                        color: Colors.white,
+                        size: 26,
+                      ),
+                    ),
+                  ),
+          ),
+
+          // 5. Highlight Seleksi (jika sedang dipilih)
+          if (widget.isSelected)
+            Positioned.fill(
+              child: Container(
+                color: MekaarColors.blue.withValues(
+                  alpha: isDark ? 0.35 : 0.22,
+                ),
+              ),
+            ),
+
+          // 6. Timestamp mengambang jika tidak memiliki teks caption
+          if (!hasCaption && widget.metaWidget != null)
+            Positioned(
+              bottom: 6,
+              right: 8,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 6,
+                  vertical: 2,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  borderRadius: BorderRadius.circular(MekaarRadius.sub),
+                ),
+                child: widget.metaWidget!,
+              ),
+            ),
+        ],
+      ),
+    );
+
+    final Widget videoFrame;
+    if (widget.isComic) {
+      final palette = MekaarComicPalette.of(context);
+      final innerRad = math.max(
+        2.0,
+        MekaarComicMetrics.panelRadius - MekaarComicMetrics.mediaBorderWidth,
+      );
+      videoFrame = Container(
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: widget.isMe ? palette.outgoingBorder : palette.incomingBorder,
+            width: MekaarComicMetrics.mediaBorderWidth,
+          ),
+          borderRadius: BorderRadius.circular(MekaarComicMetrics.panelRadius),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(innerRad),
+          child: thumbnailBox,
+        ),
+      );
+    } else {
+      videoFrame = ClipRRect(
+        borderRadius: imageBorderRadius,
+        child: thumbnailBox,
+      );
+    }
+
     return GestureDetector(
       onTap: _handleTap,
       behavior: HitTestBehavior.opaque,
@@ -229,159 +411,7 @@ class _VideoBubbleState extends State<VideoBubble> {
             widget.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          ClipRRect(
-            borderRadius: imageBorderRadius,
-            child: SizedBox(
-              width: cardWidth,
-              height: cardHeight,
-              child: Stack(
-                alignment: Alignment.center,
-                fit: StackFit.expand,
-                children: [
-                  // 1. Thumbnail atau Kartu Backdrop
-                  if (_thumbnailFile != null && _thumbnailFile!.existsSync())
-                    Image.file(
-                      _thumbnailFile!,
-                      width: cardWidth,
-                      height: cardHeight,
-                      fit: BoxFit.cover,
-                      filterQuality: FilterQuality.medium,
-                    )
-                  else
-                    Container(
-                      width: cardWidth,
-                      height: cardHeight,
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: isDark
-                              ? const [Color(0xFF1E2638), Color(0xFF10141D)]
-                              : const [Color(0xFF2A3447), Color(0xFF1B2230)],
-                        ),
-                      ),
-                      child: Center(
-                        child: Icon(
-                          SolarIconsOutline.videocameraRecord,
-                          size: 44,
-                          color: Colors.white.withValues(alpha: 0.15),
-                        ),
-                      ),
-                    ),
-
-                  // 2. Kontras overlay gelap
-                  Container(
-                    color: Colors.black.withValues(
-                      alpha: _thumbnailFile != null ? 0.25 : 0.1,
-                    ),
-                  ),
-
-                  // 3. Badge "VIDEO" di pojok kiri atas
-                  Positioned(
-                    top: 8,
-                    left: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.6),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            SolarIconsBold.videocamera,
-                            size: 11,
-                            color: Colors.white,
-                          ),
-                          SizedBox(width: 4),
-                          Text(
-                            'VIDEO',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 10,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-
-                  // 4. Tombol Play / Loading Spinner di tengah
-                  Center(
-                    child: _isDownloading
-                        ? Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.black.withValues(alpha: 0.65),
-                            ),
-                            padding: const EdgeInsets.all(14),
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2.5,
-                              valueColor: AlwaysStoppedAnimation<Color>(
-                                Colors.white,
-                              ),
-                            ),
-                          )
-                        : Container(
-                            width: 52,
-                            height: 52,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Colors.black.withValues(alpha: 0.55),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.8),
-                                width: 1.5,
-                              ),
-                            ),
-                            child: const Center(
-                              child: Icon(
-                                SolarIconsBold.play,
-                                color: Colors.white,
-                                size: 26,
-                              ),
-                            ),
-                          ),
-                  ),
-
-                  // 5. Highlight Seleksi (jika sedang dipilih)
-                  if (widget.isSelected)
-                    Positioned.fill(
-                      child: Container(
-                        color: MekaarColors.blue.withValues(
-                          alpha: isDark ? 0.35 : 0.22,
-                        ),
-                      ),
-                    ),
-
-                  // 6. Timestamp mengambang jika tidak memiliki teks caption
-                  if (!hasCaption && widget.metaWidget != null)
-                    Positioned(
-                      bottom: 6,
-                      right: 8,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.55),
-                          borderRadius: BorderRadius.circular(MekaarRadius.sub),
-                        ),
-                        child: widget.metaWidget!,
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
+          videoFrame,
 
           // Teks Caption & Meta di bawah jika ada
           if (hasCaption)

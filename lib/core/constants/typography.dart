@@ -49,6 +49,25 @@ class MekaarTypography {
     );
   }
 
+  /// Helper terpusat untuk tipografi display Tema Comic v2 (aset lokal Baloo2).
+  static TextStyle comicDisplay({
+    double fontSize = 13,
+    FontWeight fontWeight = FontWeight.w800,
+    Color? color,
+    double letterSpacing = 1.0,
+    double? height,
+  }) {
+    return TextStyle(
+      fontFamily: brandFontFamily,
+      fontFamilyFallback: brandFontFallbacks,
+      fontSize: fontSize,
+      fontWeight: fontWeight,
+      letterSpacing: letterSpacing,
+      height: height,
+      color: color,
+    );
+  }
+
   static TextStyle _font({
     required double fontSize,
     FontWeight fontWeight = FontWeight.w400,

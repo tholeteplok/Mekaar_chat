@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,10 +9,12 @@ import '../../../data/models/message_model.dart';
 import '../../../features/chat/providers/screen_protection_provider.dart';
 import '../../../features/settings/providers/chat_theme_provider.dart';
 import '../../constants/colors.dart';
+import '../../constants/comic_theme_tokens.dart';
 import '../../constants/icons.dart';
 import '../../constants/motion.dart';
 import '../../theme/chat_preset_resolver.dart';
 import '../avatar.dart';
+import '../comic_theme_widgets.dart';
 import 'bubble_media_helper.dart';
 import 'full_screen_image_viewer.dart';
 import 'read_receipt_icon.dart';
@@ -128,6 +131,8 @@ class MediaAlbumBubble extends ConsumerWidget {
     final chatPref =
         ref.watch(chatThemeProvider).valueOrNull ??
         const ChatThemePreference();
+    final isComic = ChatPresetResolver.isComicPreference(chatPref);
+    final comicPalette = MekaarComicPalette.of(context);
     final activeFontFamily = chatPref.effectiveFontFamily;
     final spec = ChatPresetResolver.getBubbleSpec(
       chatPref,
@@ -168,23 +173,58 @@ class MediaAlbumBubble extends ConsumerWidget {
             if (!isMe && senderName != null && senderName!.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
-                child: Text(
-                  senderName!,
-                  style: resolveBubbleTextStyle(
-                    color: MekaarColors.primaryOf(context),
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    fontFamily: activeFontFamily,
+                child: isComic
+                    ? ComicNameplate(
+                        senderName: senderName!,
+                        senderKey: latest.senderId,
+                        onTap: onSenderTap,
+                      )
+                    : Text(
+                        senderName!,
+                        style: resolveBubbleTextStyle(
+                          color: MekaarColors.primaryOf(context),
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          fontFamily: activeFontFamily,
+                        ),
+                      ),
+              ),
+            if (isComic)
+              Container(
+                decoration: BoxDecoration(
+                  color: comicPalette.hardShadow,
+                  border: Border.all(
+                    color: isMe
+                        ? comicPalette.outgoingBorder
+                        : comicPalette.incomingBorder,
+                    width: MekaarComicMetrics.mediaBorderWidth,
+                  ),
+                  borderRadius: BorderRadius.circular(
+                    MekaarComicMetrics.panelRadius,
                   ),
                 ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    math.max(
+                      2.0,
+                      MekaarComicMetrics.panelRadius -
+                          MekaarComicMetrics.mediaBorderWidth,
+                    ),
+                  ),
+                  child: SizedBox(
+                    width: albumWidth,
+                    child: _buildCollageGrid(context, albumWidth, allowHero),
+                  ),
+                ),
+              )
+            else
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  width: albumWidth,
+                  child: _buildCollageGrid(context, albumWidth, allowHero),
+                ),
               ),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                width: albumWidth,
-                child: _buildCollageGrid(context, albumWidth, allowHero),
-              ),
-            ),
             if (sharedCaption.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 8, 6, 2),
@@ -217,6 +257,7 @@ class MediaAlbumBubble extends ConsumerWidget {
                     ReadReceiptIcon(
                       status: receiptStatus,
                       color: metaColor,
+                      readColor: isComic ? comicPalette.readCheck : null,
                     ),
                   ],
                 ],
@@ -235,14 +276,22 @@ class MediaAlbumBubble extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!isMe && showSenderAvatar) ...[
-            GestureDetector(
-              onTap: onSenderTap,
-              child: Avatar(
+            if (isComic)
+              ComicPortraitFrame(
+                size: MekaarComicMetrics.portraitSize,
                 initial: senderName ?? '?',
                 imageUrl: senderAvatarUrl,
-                size: 30,
+                onTap: onSenderTap,
+              )
+            else
+              GestureDetector(
+                onTap: onSenderTap,
+                child: Avatar(
+                  initial: senderName ?? '?',
+                  imageUrl: senderAvatarUrl,
+                  size: 30,
+                ),
               ),
-            ),
             const SizedBox(width: 6),
           ],
           bubbleBody,

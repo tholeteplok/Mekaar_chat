@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../constants/colors.dart';
 import '../constants/dimensions.dart';
 import '../constants/typography.dart';
+import 'comic_theme_widgets.dart';
 
 /// Pemisah tanggal di tengah chat dengan gaya pill ringan.
 /// Menampilkan label kontekstual: "Hari ini", "Kemarin", "Senin, 20 Jul", dll.
@@ -9,12 +10,14 @@ class ChatDateSeparator extends StatelessWidget {
   final DateTime date;
   final Color? accentColor;
   final Color? textColor;
+  final bool isComic;
 
   const ChatDateSeparator({
     super.key,
     required this.date,
     this.accentColor,
     this.textColor,
+    this.isComic = false,
   });
 
   String _formatLabel(BuildContext context) {
@@ -48,6 +51,15 @@ class ChatDateSeparator extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (isComic) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: MekaarSpacing.lg),
+        child: Center(
+          child: ComicNarrationBox(text: _formatLabel(context)),
+        ),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: MekaarSpacing.lg),
       child: Center(

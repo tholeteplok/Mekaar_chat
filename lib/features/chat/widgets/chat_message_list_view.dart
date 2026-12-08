@@ -921,6 +921,7 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
         date: entry.date!,
         accentColor: roomThemeSpec?.secondaryAccentColor,
         textColor: roomThemeSpec?.textColor,
+        isComic: roomThemeSpec?.isComic ?? false,
       );
     }
 

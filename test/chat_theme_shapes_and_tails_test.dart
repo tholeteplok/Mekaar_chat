@@ -1,4 +1,5 @@
 import 'package:mekaar_chat/core/constants/colors.dart';
+import 'package:mekaar_chat/core/constants/comic_theme_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mekaar_chat/core/theme/chat_preset_resolver.dart';
@@ -44,7 +45,7 @@ void main() {
       );
     });
 
-    testWidgets('Comic Art has 2px black border and hard drop shadow',
+    testWidgets('Comic Art has 2.5px ink border and hard (4,4) drop shadow',
         (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -57,10 +58,10 @@ void main() {
                 isMe: true,
               );
               expect(spec.border, isNotNull);
-              expect(spec.border!.top.width, equals(2.0));
-              expect(spec.border!.top.color, equals(Colors.black));
+              expect(spec.border!.top.width, equals(MekaarComicMetrics.borderWidth));
+              expect(spec.border!.top.color, equals(MekaarComicPalette.light.outgoingBorder));
               expect(spec.boxShadow, isNotNull);
-              expect(spec.boxShadow!.first.offset, equals(const Offset(3, 3)));
+              expect(spec.boxShadow!.first.offset, equals(MekaarComicMetrics.shadowOffset));
               expect(spec.boxShadow!.first.blurRadius, equals(0));
               return const SizedBox();
             },

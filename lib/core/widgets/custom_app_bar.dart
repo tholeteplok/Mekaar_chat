@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../constants/colors.dart';
+import '../constants/comic_theme_tokens.dart';
 import '../constants/icons.dart';
+import '../constants/typography.dart';
 import 'avatar.dart';
+import 'comic_theme_widgets.dart';
 import 'mekaar_glass_blur_container.dart';
 
 /// CustomAppBar — AppBar terpusat Mekaar.
@@ -25,6 +28,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   final bool enableGlassBlur;
   final bool isFloating;
   final bool isMaterialHeader;
+  final bool isComic;
   final BoxBorder? glassBorder;
   final Color? glassBackgroundColor;
   final Color? iconColor;
@@ -47,6 +51,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.enableGlassBlur = true,
     this.isFloating = false,
     this.isMaterialHeader = false,
+    this.isComic = false,
     this.glassBorder,
     this.glassBackgroundColor,
     this.iconColor,
@@ -72,9 +77,11 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
   // ── Mode Material Header: Full-Width Solid Surface untuk ChatScreen ───────
   Widget _buildMaterialHeader(BuildContext context, bool canPop) {
     final topPadding = MediaQuery.of(context).padding.top;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surfaceColor =
-        glassBackgroundColor ?? MekaarColors.surfaceOf(context);
+    final isDark = MekaarColors.isDarkContext(context);
+    final comicPalette = isComic ? MekaarComicPalette.of(context) : null;
+    final surfaceColor = isComic
+        ? (glassBackgroundColor ?? comicPalette!.mastheadBg)
+        : (glassBackgroundColor ?? MekaarColors.surfaceOf(context));
 
     return Container(
       padding: EdgeInsets.only(top: topPadding),
@@ -82,19 +89,29 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         color: surfaceColor,
         border: Border(
           bottom: BorderSide(
-            color: MekaarColors.borderOf(
-              context,
-            ).withValues(alpha: isDark ? 0.3 : 0.1),
-            width: 1.0,
+            color: isComic
+                ? comicPalette!.mastheadBorder
+                : MekaarColors.borderOf(
+                    context,
+                  ).withValues(alpha: isDark ? 0.3 : 0.1),
+            width: isComic ? MekaarComicMetrics.borderWidth : 1.0,
           ),
         ),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.05),
-            blurRadius: 4,
-            offset: const Offset(0, 1),
-          ),
-        ],
+        boxShadow: isComic
+            ? [
+                BoxShadow(
+                  color: comicPalette!.hardShadow,
+                  blurRadius: 0,
+                  offset: const Offset(0, 3),
+                ),
+              ]
+            : [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.05),
+                  blurRadius: 4,
+                  offset: const Offset(0, 1),
+                ),
+              ],
       ),
       child: SizedBox(
         height: kToolbarHeight,
@@ -114,16 +131,26 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
               const SizedBox(width: 16),
 
             if (avatarInitial != null || avatarUrl != null) ...[
-              GestureDetector(
-                onTap: onAvatarTap,
-                child: Avatar(
+              if (isComic)
+                ComicPortraitFrame(
+                  size: MekaarComicMetrics.mastheadPortraitSize,
                   initial: avatarInitial,
                   imageUrl: avatarUrl,
-                  size: 38,
                   isGuardian: isGuardian,
                   heroTag: avatarHeroTag,
+                  onTap: onAvatarTap,
+                )
+              else
+                GestureDetector(
+                  onTap: onAvatarTap,
+                  child: Avatar(
+                    initial: avatarInitial,
+                    imageUrl: avatarUrl,
+                    size: 38,
+                    isGuardian: isGuardian,
+                    heroTag: avatarHeroTag,
+                  ),
                 ),
-              ),
               const SizedBox(width: 10),
             ],
 
@@ -140,15 +167,23 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                         Flexible(
                           child: Text(
                             title,
-                            style: Theme.of(context).textTheme.headlineSmall
-                                ?.copyWith(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color:
-                                      textColor ??
-                                      MekaarColors.textPrimaryOf(context),
-                                  letterSpacing: -0.2,
-                                ),
+                            style: isComic
+                                ? MekaarTypography.comicDisplay(
+                                    fontSize: 16.5,
+                                    color:
+                                        textColor ?? comicPalette!.mastheadText,
+                                    letterSpacing: 0.8,
+                                  )
+                                : Theme.of(
+                                    context,
+                                  ).textTheme.headlineSmall?.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w700,
+                                    color:
+                                        textColor ??
+                                        MekaarColors.textPrimaryOf(context),
+                                    letterSpacing: -0.2,
+                                  ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),

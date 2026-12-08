@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/comic_theme_tokens.dart';
 import '../../../core/constants/motion.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/shadows.dart';
+import '../../../core/widgets/comic_theme_widgets.dart';
 
 /// Indikator "sedang mengetik" bergaya tiga titik memantul, tampil
 /// sebagai bubble kecil di sisi kiri (seperti pesan masuk).
 class TypingIndicator extends StatefulWidget {
   final Color? dotColor;
-  const TypingIndicator({super.key, this.dotColor});
+  final bool isComic;
+  const TypingIndicator({
+    super.key,
+    this.dotColor,
+    this.isComic = false,
+  });
 
   @override
   State<TypingIndicator> createState() => _TypingIndicatorState();
@@ -44,6 +51,33 @@ class _TypingIndicatorState extends State<TypingIndicator>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isComic) {
+      final comicPalette = MekaarComicPalette.of(context);
+      return Semantics(
+        label: 'Sedang mengetik',
+        child: ExcludeSemantics(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                vertical: MekaarSpacing.xs,
+                horizontal: MekaarSpacing.lg,
+              ),
+              child: ComicThoughtCloud(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: List.generate(
+                    3,
+                    (i) => _dot(i, overrideColor: comicPalette.thoughtDotColor),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
     return Semantics(
       label: 'Sedang mengetik',
       child: ExcludeSemantics(
@@ -79,7 +113,7 @@ class _TypingIndicatorState extends State<TypingIndicator>
     );
   }
 
-  Widget _dot(int index) {
+  Widget _dot(int index, {Color? overrideColor}) {
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, child) {
@@ -91,7 +125,7 @@ class _TypingIndicatorState extends State<TypingIndicator>
           margin: const EdgeInsets.symmetric(horizontal: 2),
           transform: Matrix4.translationValues(0, -3 * bounce, 0),
           decoration: BoxDecoration(
-            color: (widget.dotColor ?? AppColors.blue)
+            color: (overrideColor ?? widget.dotColor ?? AppColors.blue)
                 .withValues(alpha: 0.5 + 0.5 * bounce),
             shape: BoxShape.circle,
           ),

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -9,10 +10,12 @@ import '../../../features/chat/providers/chat_provider.dart';
 import '../../../features/chat/providers/private_vault_provider.dart';
 import '../../../features/chat/providers/screen_protection_provider.dart';
 import '../../constants/colors.dart';
+import '../../constants/comic_theme_tokens.dart';
 import '../../constants/dimensions.dart';
 import '../../constants/icons.dart';
 import '../../constants/media_attachment_limits.dart';
 import '../../constants/motion.dart';
+import '../comic_theme_widgets.dart';
 import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 import 'full_screen_image_viewer.dart';
@@ -26,6 +29,7 @@ class ImageBubble extends ConsumerWidget {
   final Message message;
   final Color textColor;
   final bool isSticker;
+  final bool isComic;
   final bool isMe;
   final BorderRadius borderRadius;
   final bool isPureFrameless;
@@ -41,6 +45,7 @@ class ImageBubble extends ConsumerWidget {
     required this.message,
     required this.textColor,
     this.isSticker = false,
+    this.isComic = false,
     this.isMe = false,
     this.borderRadius = const BorderRadius.all(Radius.circular(16)),
     this.isPureFrameless = false,
@@ -347,102 +352,159 @@ class ImageBubble extends ConsumerWidget {
     }
 
     if (isPureFrameless) {
+      final contentStack = Stack(
+        alignment: Alignment.bottomRight,
+        children: [
+          imageFileWidget,
+          if (isSelected)
+            Positioned.fill(
+              child: Container(
+                color: MekaarColors.blue.withValues(
+                  alpha: Theme.of(context).brightness == Brightness.dark
+                      ? 0.35
+                      : 0.22,
+                ),
+              ),
+            ),
+          Positioned(
+            bottom: 6,
+            right: 8,
+            child: Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 6,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(MekaarRadius.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    _timeFormat.format(message.createdAt.toLocal()),
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white,
+                    ),
+                  ),
+                  if (message.autoDeleteAt != null) ...[
+                    const SizedBox(width: 3),
+                    const Icon(
+                      MekaarIcons.timerOutlined,
+                      size: 9.5,
+                      color: Colors.white,
+                    ),
+                  ],
+                  if (isMe) ...[
+                    const SizedBox(width: 3),
+                    ReadReceiptIcon(
+                      status: receiptStatus ?? ReadReceiptStatus.sent,
+                      color: Colors.white,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+
+      if (isComic) {
+        final palette = MekaarComicPalette.of(context);
+        final innerRad = math.max(
+          2.0,
+          MekaarComicMetrics.panelRadius - MekaarComicMetrics.mediaBorderWidth,
+        );
+        return GestureDetector(
+          onTap: () => _openViewer(context, file, heroTag: heroTag),
+          child: Container(
+            decoration: ComicPanelDecoration.panel(
+              backgroundColor: palette.paperBg,
+              borderColor: isMe
+                  ? palette.outgoingBorder
+                  : palette.incomingBorder,
+              shadowColor: palette.hardShadow,
+              borderWidth: MekaarComicMetrics.mediaBorderWidth,
+              borderRadius: BorderRadius.circular(
+                MekaarComicMetrics.panelRadius,
+              ),
+              shadowOffset: MekaarComicMetrics.shadowOffset,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(innerRad),
+              child: contentStack,
+            ),
+          ),
+        );
+      }
+
       return GestureDetector(
         onTap: () => _openViewer(context, file, heroTag: heroTag),
         child: ClipRRect(
           borderRadius: borderRadius,
-          child: Stack(
-            alignment: Alignment.bottomRight,
-            children: [
-              imageFileWidget,
-              if (isSelected)
-                Positioned.fill(
-                  child: Container(
-                    color: MekaarColors.blue.withValues(
-                      alpha: Theme.of(context).brightness == Brightness.dark
-                          ? 0.35
-                          : 0.22,
-                    ),
-                  ),
-                ),
-              Positioned(
-                bottom: 6,
-                right: 8,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    borderRadius: BorderRadius.circular(MekaarRadius.pill),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _timeFormat.format(message.createdAt.toLocal()),
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w500,
-                          color: Colors.white,
-                        ),
-                      ),
-                      if (message.autoDeleteAt != null) ...[
-                        const SizedBox(width: 3),
-                        const Icon(
-                          MekaarIcons.timerOutlined,
-                          size: 9.5,
-                          color: Colors.white,
-                        ),
-                      ],
-                      if (isMe) ...[
-                        const SizedBox(width: 3),
-                        ReadReceiptIcon(
-                          status: receiptStatus ?? ReadReceiptStatus.sent,
-                          color: Colors.white,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+          child: contentStack,
         ),
       );
     }
 
     final hasCaption = caption.isNotEmpty;
+    final previewStack = Stack(
+      children: [
+        imageFileWidget,
+        if (isSelected)
+          Positioned.fill(
+            child: Container(
+              color: MekaarColors.blue.withValues(
+                alpha: Theme.of(context).brightness == Brightness.dark
+                    ? 0.35
+                    : 0.22,
+              ),
+            ),
+          ),
+      ],
+    );
+
+    final Widget clippedPreview;
+    if (isComic) {
+      final palette = MekaarComicPalette.of(context);
+      final innerRad = math.max(
+        2.0,
+        MekaarComicMetrics.panelRadius - MekaarComicMetrics.mediaBorderWidth,
+      );
+      clippedPreview = Container(
+        decoration: BoxDecoration(
+          border: Border.all(
+            color: isMe ? palette.outgoingBorder : palette.incomingBorder,
+            width: MekaarComicMetrics.mediaBorderWidth,
+          ),
+          borderRadius: BorderRadius.circular(MekaarComicMetrics.panelRadius),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(innerRad),
+          child: previewStack,
+        ),
+      );
+    } else {
+      clippedPreview = ClipRRect(
+        borderRadius: BorderRadius.only(
+          topLeft: borderRadius.topLeft,
+          topRight: borderRadius.topRight,
+          bottomLeft: hasCaption ? Radius.zero : borderRadius.bottomLeft,
+          bottomRight: hasCaption ? Radius.zero : borderRadius.bottomRight,
+        ),
+        child: previewStack,
+      );
+    }
+
     return GestureDetector(
       onTap: () => _openViewer(context, file, heroTag: heroTag),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.only(
-              topLeft: borderRadius.topLeft,
-              topRight: borderRadius.topRight,
-              bottomLeft: hasCaption ? Radius.zero : borderRadius.bottomLeft,
-              bottomRight: hasCaption ? Radius.zero : borderRadius.bottomRight,
-            ),
-            child: Stack(
-              children: [
-                imageFileWidget,
-                if (isSelected)
-                  Positioned.fill(
-                    child: Container(
-                      color: MekaarColors.blue.withValues(
-                        alpha: Theme.of(context).brightness == Brightness.dark
-                            ? 0.35
-                            : 0.22,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          clippedPreview,
           if (hasCaption)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 7, 10, 4),

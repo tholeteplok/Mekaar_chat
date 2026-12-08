@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import '../../constants/colors.dart';
 import '../../constants/motion.dart';
+import '../comic_theme_widgets.dart';
 
 /// Komponen animasi reaksi emoji yang muncul saat tap/update
 class PopReaction extends StatefulWidget {
   final String emoji;
   final int count;
+  final bool isComic;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
 
@@ -13,6 +15,7 @@ class PopReaction extends StatefulWidget {
     super.key,
     required this.emoji,
     required this.count,
+    this.isComic = false,
     this.onTap,
     this.onLongPress,
   });
@@ -58,6 +61,15 @@ class _PopReactionState extends State<PopReaction>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.isComic) {
+      return ComicStarburstBadge(
+        emoji: widget.emoji,
+        count: widget.count,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+      );
+    }
+
     final curved = CurvedAnimation(parent: _ctrl, curve: MekaarMotion.bounce);
     final badge = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -89,6 +101,7 @@ class _PopReactionState extends State<PopReaction>
 class ReactionsStrip extends StatelessWidget {
   final Map<String, List<String>> reactions;
   final bool isMe;
+  final bool isComic;
   final Function(String emoji)? onReact;
   final void Function(String emoji)? onLongPressReaction;
   final double leftIndent;
@@ -97,6 +110,7 @@ class ReactionsStrip extends StatelessWidget {
     super.key,
     required this.reactions,
     required this.isMe,
+    this.isComic = false,
     this.onReact,
     this.onLongPressReaction,
     this.leftIndent = 0.0,
@@ -111,13 +125,15 @@ class ReactionsStrip extends StatelessWidget {
         bottom: 4,
       ),
       child: Wrap(
-        spacing: 4,
+        spacing: isComic ? 6 : 4,
+        runSpacing: isComic ? 4 : 0,
         children: reactions.entries.map((entry) {
           final emoji = entry.key;
           final count = entry.value.length;
           return PopReaction(
             emoji: emoji,
             count: count,
+            isComic: isComic,
             onTap: () => onReact?.call(emoji),
             onLongPress: onLongPressReaction != null
                 ? () => onLongPressReaction!(emoji)

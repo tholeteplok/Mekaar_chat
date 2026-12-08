@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mekaar_chat/core/constants/comic_theme_tokens.dart';
 import 'package:mekaar_chat/core/theme/chat_preset_resolver.dart';
 import 'package:mekaar_chat/data/models/chat_theme_model.dart';
 
@@ -40,7 +41,7 @@ void main() {
       );
     });
 
-    testWidgets('Custom incoming color preserves Comic Box shape, beak & 2px border',
+    testWidgets('Custom incoming color preserves Comic Box shape, beak & 2.5px border',
         (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -64,8 +65,50 @@ void main() {
               expect(spec.shapeType, equals(BubbleShapeType.comicBox));
               expect(spec.tailType, equals(BubbleTailType.comicBeakBottom));
               expect(spec.border, isNotNull);
-              expect(spec.border!.top.width, equals(2.0));
+              expect(spec.border!.top.width, equals(MekaarComicMetrics.borderWidth));
               expect(spec.backgroundColor, equals(const Color(0xFF00AAFF)));
+
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+    });
+
+    testWidgets(
+        'Custom outgoing color in Dark Mode Comic preset preserves yellow border and hard offset shadow',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          home: Builder(
+            builder: (context) {
+              const pref = ChatThemePreference(
+                preset: ChatThemePreset.comic,
+                bubbleStyle: ChatBubbleStyle.playfulOutlined,
+                useCustomBubbleColors: true,
+                outgoingColor1: '#1E293B',
+              );
+
+              final spec = ChatPresetResolver.getBubbleSpec(
+                pref,
+                context,
+                isMe: true,
+              );
+
+              expect(spec.shapeType, equals(BubbleShapeType.comicBox));
+              expect(spec.backgroundColor, equals(const Color(0xFF1E293B)));
+              expect(spec.border, isNotNull);
+              expect(
+                spec.border!.top.color,
+                equals(MekaarComicPalette.dark.outgoingBorder),
+              );
+              expect(spec.boxShadow, isNotNull);
+              expect(
+                spec.boxShadow!.first.offset,
+                equals(MekaarComicMetrics.shadowOffset),
+              );
+              expect(spec.boxShadow!.first.blurRadius, equals(0));
 
               return const SizedBox();
             },
