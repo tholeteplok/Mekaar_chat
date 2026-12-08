@@ -1,11 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mekaar_chat/core/constants/icons.dart';
 import 'package:mekaar_chat/core/navigation/app_navigator.dart';
 import 'package:mekaar_chat/core/routes/app_routes.dart';
+import 'package:mekaar_chat/core/widgets/active_call_overlay.dart';
+import 'package:mekaar_chat/data/models/call_model.dart';
 import 'package:mekaar_chat/features/chat/providers/call_state_provider.dart';
+import 'package:mekaar_chat/features/chat/providers/chat_provider.dart';
 import 'package:mekaar_chat/features/chat/screens/call_screen.dart';
+import 'package:mekaar_chat/features/chat/screens/incoming_call_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -192,5 +199,170 @@ void main() {
         findsNothing,
       );
     });
+  });
+
+  group('Keyboard Auto-Dismiss & PiP Hangup Call History Refresh', () {
+    testWidgets(
+      'ActiveCallOverlay menutup keyboard saat memulai & memaksimalkan sesi serta me-refresh chatCallsProvider saat akhiri lewat PiP',
+      (tester) async {
+        final textInputMethods = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.textInput,
+          (call) async {
+            textInputMethods.add(call.method);
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.textInput,
+            null,
+          );
+        });
+
+        final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
+
+        var streamBuildCount = 0;
+        late WidgetRef capturedRef;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              chatCallsProvider('room-pip-refresh').overrideWith((ref) {
+                streamBuildCount++;
+                return Stream<List<CallModel>>.value(const []);
+              }),
+            ],
+            child: MaterialApp(
+              navigatorKey: AppNavigator.navigatorKey,
+              builder: (context, child) => ActiveCallOverlay(child: child!),
+              home: Consumer(
+                builder: (context, ref, _) {
+                  capturedRef = ref;
+                  ref.watch(chatCallsProvider('room-pip-refresh'));
+                  return Scaffold(
+                    body: TextField(
+                      focusNode: focusNode,
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(streamBuildCount, 1);
+
+        // Buka keyboard / fokuskan TextField di ChatScreen
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasFocus, isTrue);
+
+        // 1. Mulai sesi panggilan via ActiveCallOverlay -> keyboard wajib tertutup otomatis
+        textInputMethods.clear();
+        capturedRef.read(activeCallOverlayProvider.notifier).startSession(
+          const ActiveCallSession(
+            callId: 'call-kb-1',
+            roomId: 'room-pip-refresh',
+            chatName: 'Budi',
+            callerId: 'u1',
+            receiverId: 'u2',
+            isCaller: true,
+            callType: 'video',
+            sessionKey: 'kb-s1',
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(focusNode.hasFocus, isFalse);
+        expect(textInputMethods, contains('TextInput.hide'));
+
+        // 2. Minimize ke PiP -> fokuskan lagi TextField untuk mengetik chat
+        capturedRef.read(activeCallOverlayProvider.notifier).minimize();
+        await tester.pump();
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasFocus, isTrue);
+
+        // Maximize dari PiP -> keyboard harus tertutup otomatis lagi
+        textInputMethods.clear();
+        capturedRef.read(activeCallOverlayProvider.notifier).maximize();
+        await tester.pump();
+        expect(focusNode.hasFocus, isFalse);
+        expect(textInputMethods, contains('TextInput.hide'));
+
+        // 3. Minimize lalu akhiri panggilan lewat tombol hangup di PiP -> chatCallsProvider ter-invalidate
+        capturedRef.read(activeCallOverlayProvider.notifier).minimize();
+        await tester.pump();
+
+        await tester.tap(find.byIcon(MekaarIcons.callEnd));
+        await tester.pump();
+        await tester.pump();
+
+        expect(
+          capturedRef.read(activeCallOverlayProvider).hasActiveSession,
+          isFalse,
+        );
+        expect(streamBuildCount, greaterThanOrEqualTo(2));
+      },
+    );
+
+    testWidgets(
+      'IncomingCallScreen otomatis menutup keyboard saat layar panggilan masuk dibuka',
+      (tester) async {
+        final textInputMethods = <String>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.textInput,
+          (call) async {
+            textInputMethods.add(call.method);
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.textInput,
+            null,
+          );
+        });
+
+        final focusNode = FocusNode();
+        addTearDown(focusNode.dispose);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              home: Scaffold(
+                body: TextField(focusNode: focusNode),
+              ),
+            ),
+          ),
+        );
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(focusNode.hasFocus, isTrue);
+
+        textInputMethods.clear();
+        unawaited(
+          Navigator.of(tester.element(find.byType(TextField))).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const IncomingCallScreen(
+                callId: 'call-inc-kb',
+                roomId: 'room-inc-kb',
+                callerId: 'u-caller',
+                callerName: 'Ani',
+                callType: 'voice',
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+
+        expect(focusNode.hasFocus, isFalse);
+        expect(textInputMethods, contains('TextInput.hide'));
+      },
+    );
   });
 }

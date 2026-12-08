@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -25,6 +26,7 @@ import '../../settings/providers/privacy_provider.dart';
 import '../../auth/providers/auto_lock_provider.dart';
 import '../providers/screen_protection_provider.dart';
 import '../providers/call_state_provider.dart';
+import '../providers/chat_provider.dart';
 import '../utils/call_audio_output_helper.dart';
 import '../widgets/call_e2ee_badge.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -257,10 +259,31 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   bool get _isVideoCall => widget.callType == 'video';
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      unawaited(
+        SystemChannels.textInput
+            .invokeMethod<void>('TextInput.hide')
+            .then<void>((_) {}, onError: (_) {}),
+      );
+    } catch (_) {}
+  }
+
+  void _invalidateRoomCallHistory() {
+    if (widget.roomId.isEmpty) return;
+    try {
+      ref.invalidate(chatCallsProvider(widget.roomId));
+    } catch (_) {}
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    if (!widget.isMinimized) {
+      _dismissKeyboard();
+    }
     _myUserId = ref.read(authProvider).user?.id;
     _currentCallId = widget.callId;
     _isVideoOn = _isVideoCall;
@@ -279,6 +302,14 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _loadAvatar();
     _initializeCall();
     unawaited(WakelockService.enable());
+  }
+
+  @override
+  void didUpdateWidget(covariant CallScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.isMinimized && !widget.isMinimized) {
+      _dismissKeyboard();
+    }
   }
 
   void _handleStatusChange(String? newStatus) {
@@ -1234,6 +1265,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     } else {
       _cleanUp();
     }
+    _invalidateRoomCallHistory();
     _popOnce();
   }
 
@@ -1246,6 +1278,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     _callTimeoutTimer?.cancel();
     _durationTimer?.cancel();
     _cleanUp();
+    _invalidateRoomCallHistory();
     if (mounted) {
       setState(() {
         _mediaReady = false;

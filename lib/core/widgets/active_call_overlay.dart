@@ -1,9 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/auth/providers/auto_lock_provider.dart';
 import '../../features/chat/providers/call_state_provider.dart';
+import '../../features/chat/providers/chat_provider.dart';
 import '../../features/chat/screens/call_screen.dart';
 import '../navigation/app_navigator.dart';
 import '../routes/app_routes.dart';
@@ -50,6 +54,25 @@ class _ActiveCallOverlayState extends ConsumerState<ActiveCallOverlay>
     }
   }
 
+  void _dismissKeyboard() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      unawaited(
+        SystemChannels.textInput
+            .invokeMethod<void>('TextInput.hide')
+            .then<void>((_) {}, onError: (_) {}),
+      );
+    } catch (_) {}
+  }
+
+  void _handleCallClosed(String roomId) {
+    if (!mounted) return;
+    ref.read(activeCallOverlayProvider.notifier).endSession();
+    if (roomId.isNotEmpty) {
+      ref.invalidate(chatCallsProvider(roomId));
+    }
+  }
+
   void _removeEntry() {
     final existing = _callEntry;
     _callEntry = null;
@@ -66,6 +89,10 @@ class _ActiveCallOverlayState extends ConsumerState<ActiveCallOverlay>
     if (session == null) {
       _removeEntry();
       return;
+    }
+
+    if (!next.isMinimized) {
+      _dismissKeyboard();
     }
 
     if (_callEntry != null && _entrySessionKey == session.sessionKey) {
@@ -120,8 +147,7 @@ class _ActiveCallOverlayState extends ConsumerState<ActiveCallOverlay>
                 entryRef.read(activeCallOverlayProvider.notifier).minimize(),
             onMaximize: () =>
                 entryRef.read(activeCallOverlayProvider.notifier).maximize(),
-            onCallClosed: () =>
-                entryRef.read(activeCallOverlayProvider.notifier).endSession(),
+            onCallClosed: () => _handleCallClosed(activeSession.roomId),
           );
         },
       ),

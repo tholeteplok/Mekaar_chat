@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -67,6 +68,14 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
   @override
   void initState() {
     super.initState();
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      unawaited(
+        SystemChannels.textInput
+            .invokeMethod<void>('TextInput.hide')
+            .then<void>((_) {}, onError: (_) {}),
+      );
+    } catch (_) {}
     try {
       unawaited(WakelockService.enable());
     } catch (_) {}
