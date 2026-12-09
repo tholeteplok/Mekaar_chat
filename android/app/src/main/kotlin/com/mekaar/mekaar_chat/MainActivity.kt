@@ -185,6 +185,11 @@ class MainActivity : FlutterActivity() {
                         MekaarMessageNotificationManager.cancelAllMessageNotifications(this@MainActivity)
                         result.success(true)
                     }
+                    "cancelSosNotification" -> {
+                        val sessionId = call.argument<String>("sessionId")
+                        MekaarSosNotificationManager.cancelSosAlert(this@MainActivity, sessionId)
+                        result.success(true)
+                    }
                     "syncSessionMode" -> {
                         val mode = call.argument<String>("mode")
                         AegisNativeBridge.syncSessionMode(this@MainActivity, mode)

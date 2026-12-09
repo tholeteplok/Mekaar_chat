@@ -136,39 +136,16 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         ),
       );
     } else if (type == 'sos') {
-      if (PushNotificationService.shouldSuppressNotificationForSessionMode(
+      await PushNotificationService._handleIncomingSosPush(
+        data: data,
         sessionMode: sessionMode,
-        type: 'sos',
-        isVaultRestricted: false,
-      )) {
-        return;
-      }
-      // Pada Android, MekaarSosNotificationManager sudah menangani push SOS secara
-      // headless 0ms di background; jangan munculkan notifikasi kedua dari Dart.
-      if (!kIsWeb && Platform.isAndroid) {
-        return;
-      }
-      final title = data['title'] as String? ?? 'DARURAT SOS';
-      final body = data['body'] as String? ?? 'Butuh bantuan segera!';
+        isBackground: true,
+      );
+    } else if (type == 'sos_ended') {
       final sessionId =
           data['sessionId'] as String? ?? data['session_id'] as String?;
-      if (sessionId != null && sessionId.isNotEmpty) {
-        final dedupKey = 'sos_$sessionId';
-        if (NotificationDedupService.isDuplicate(dedupKey)) {
-          return;
-        }
-        NotificationDedupService.markNotified(dedupKey);
-      }
-      await NotificationService.showLocalSOSNotification(
-        title: title,
-        body: body,
-        data: data,
-        route: NotificationRoute(
-          type: NotificationRouteType.sos,
-          sessionId: sessionId,
-          userId: data['userId'] as String? ?? data['user_id'] as String?,
-          userName: data['victimName'] as String?,
-        ),
+      await NotificationService.cancelLocalSOSNotification(
+        sessionId: sessionId,
       );
     } else if (type == 'device_command') {
       await DeviceCommandHandler.handle(data);
@@ -410,35 +387,16 @@ class PushNotificationService {
             ),
           );
         } else if (type == 'sos') {
-          if (shouldSuppressNotificationForSessionMode(
-            sessionMode: sessionMode,
-            type: 'sos',
-            isVaultRestricted: false,
-          )) {
-            return;
-          }
-          final title = data['title'] as String? ?? 'DARURAT SOS';
-          final body = data['body'] as String? ?? 'Butuh bantuan segera!';
-          // Dedup: cek apakah SOS sudah dinotifikasi dari jalur Realtime
-          final dedupKey = _getDedupKey(type, data);
-          if (dedupKey != null &&
-              NotificationDedupService.isDuplicate(dedupKey)) {
-            return;
-          }
-          if (dedupKey != null) {
-            NotificationDedupService.markNotified(dedupKey);
-          }
-
-          NotificationService.showLocalSOSNotification(
-            title: title,
-            body: body,
+          await _handleIncomingSosPush(
             data: data,
-            route: NotificationRoute(
-              type: NotificationRouteType.sos,
-              sessionId: data['sessionId'] as String? ?? data['session_id'] as String?,
-              userId: data['userId'] as String? ?? data['user_id'] as String?,
-              userName: data['victimName'] as String?,
-            ),
+            sessionMode: sessionMode,
+            isBackground: false,
+          );
+        } else if (type == 'sos_ended') {
+          final sessionId =
+              data['sessionId'] as String? ?? data['session_id'] as String?;
+          await NotificationService.cancelLocalSOSNotification(
+            sessionId: sessionId,
           );
         } else if (type == 'device_command') {
           DeviceCommandHandler.handle(data);
@@ -665,9 +623,72 @@ class PushNotificationService {
     }
   }
 
+  /// Menangani push FCM bertipe `sos` secara seragam di background/foreground:
+  /// - SG-13: hormati kebijakan decoy untuk kontak Vault.
+  /// - SG-06: selesaikan nama korban secara lokal bila payload FCM minimal.
+  static Future<void> _handleIncomingSosPush({
+    required Map<String, dynamic> data,
+    required String sessionMode,
+    required bool isBackground,
+  }) async {
+    final userId = data['userId'] as String? ?? data['user_id'] as String?;
+    final isVaultRestricted = await _isVaultRestricted(
+      roomId: null,
+      actorId: userId,
+    );
+    if (shouldSuppressNotificationForSessionMode(
+      sessionMode: sessionMode,
+      type: 'sos',
+      isVaultRestricted: isVaultRestricted,
+    )) {
+      return;
+    }
+    if (isBackground && !kIsWeb && Platform.isAndroid) {
+      return;
+    }
+
+    final sessionId =
+        data['sessionId'] as String? ?? data['session_id'] as String?;
+    final dedupKey = _getDedupKey('sos', data);
+    if (dedupKey != null && NotificationDedupService.isDuplicate(dedupKey)) {
+      return;
+    }
+    if (dedupKey != null) {
+      NotificationDedupService.markNotified(dedupKey);
+    }
+
+    final rawName = data['victimName'] as String?;
+    final resolvedLocal = await resolveLocalCallerName(
+      roomId: null,
+      callerId: userId,
+      isVaultLocked: false,
+    );
+    final victimName = (rawName != null && rawName.trim().isNotEmpty)
+        ? rawName.trim()
+        : (resolvedLocal != 'Mekaar' ? resolvedLocal : 'Seseorang');
+    final title = (data['title'] as String?)?.trim().isNotEmpty == true
+        ? data['title'] as String
+        : '🚨 DARURAT — $victimName';
+    final body = (data['body'] as String?)?.trim().isNotEmpty == true
+        ? data['body'] as String
+        : '$victimName memicu sinyal darurat SOS! Tap untuk melihat lokasi.';
+
+    await NotificationService.showLocalSOSNotification(
+      title: title,
+      body: body,
+      data: data,
+      route: NotificationRoute(
+        type: NotificationRouteType.sos,
+        sessionId: sessionId,
+        userId: userId,
+        userName: victimName,
+      ),
+    );
+  }
+
   /// Kebijakan Opsi 2:
   /// - `duress`: senyap total 100% untuk semua notifikasi (kecuali `device_command`).
-  /// - `decoy`: membungkam semua panggilan (`call`) dan pesan ruang/kontak Vault.
+  /// - `decoy`: membungkam semua panggilan (`call`), pesan Vault, & SOS kontak Vault.
   /// - `master`: seluruh notifikasi berjalan normal.
   static bool shouldSuppressNotificationForSessionMode({
     required String sessionMode,
@@ -680,7 +701,7 @@ class PushNotificationService {
     }
     if (mode == 'decoy') {
       if (type == 'call') return true;
-      if (type == 'message') return isVaultRestricted;
+      if (type == 'message' || type == 'sos') return isVaultRestricted;
       return false;
     }
     return false;

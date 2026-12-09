@@ -137,7 +137,8 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
 
             "sos" -> {
                 val sessionId = data["sessionId"] ?: data["session_id"] ?: data["alertId"] ?: data["alert_id"]
-                if (AegisNativeBridge.shouldSuppressPush(context, "sos", null, null)) {
+                val userId = data["userId"] ?: data["user_id"]
+                if (AegisNativeBridge.shouldSuppressPush(context, "sos", null, userId)) {
                     AegisNativeBridge.debugLog(context, TAG, "Notifikasi darurat dilewati sesuai kebijakan aktif.")
                     return
                 }
@@ -155,6 +156,18 @@ class MekaarFirebaseMessagingReceiver : FlutterFirebaseMessagingReceiver() {
                     MekaarSosNotificationManager.showSosAlert(context, data)
                     return
                 }
+            }
+
+            "sos_ended" -> {
+                val sessionId = data["sessionId"] ?: data["session_id"] ?: data["alertId"] ?: data["alert_id"]
+                MekaarSosNotificationManager.cancelSosAlert(context, sessionId)
+                if (AegisNativeBridge.isAppInForeground) {
+                    AegisNativeBridge.debugLog(context, TAG, "Sinyal SOS berakhir didelegasikan ke foreground")
+                    super.onReceive(context, intent)
+                } else {
+                    AegisNativeBridge.debugLog(context, TAG, "Notifikasi darurat native dibatalkan (sos_ended)")
+                }
+                return
             }
 
             "message" -> {

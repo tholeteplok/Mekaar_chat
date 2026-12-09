@@ -6,13 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sensors_plus/sensors_plus.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../core/constants/webrtc_config.dart';
 import '../../../data/models/sos_session_model.dart';
 import '../../../data/repositories/sos_repository.dart';
 import '../../../data/services/aegis_memory_guard_service.dart';
 import '../../../data/services/aegis_safety_signature_service.dart';
 import '../../../data/services/location_service.dart';
+import '../../../data/services/sos_streaming_service.dart';
+import '../../../data/services/supabase_service.dart';
 import '../../../data/services/trip_monitor_service.dart';
-import '../../../data/services/audio_service.dart';
+import '../../../data/services/turn_credentials_service.dart';
 import '../../../data/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/services/haptic_service.dart';
@@ -70,6 +74,7 @@ class SOSState {
   final bool micPermissionDenied; // true jika mic gagal diakses
   final bool locationPermissionDenied; // true jika izin lokasi ditolak permanen
   final bool needsInactivityAck; // prompt "Apakah Anda Aman?" sebelum auto-end
+  final bool signatureDegraded; // true jika pembuatan kunci Ed25519 gagal (SG-08)
 
   SOSState({
     this.status = SOSStatus.idle,
@@ -82,6 +87,7 @@ class SOSState {
     this.micPermissionDenied = false,
     this.locationPermissionDenied = false,
     this.needsInactivityAck = false,
+    this.signatureDegraded = false,
   });
 
   bool get isSOSActive => status == SOSStatus.active && activeSession != null;
@@ -97,6 +103,7 @@ class SOSState {
     bool? micPermissionDenied,
     bool? locationPermissionDenied,
     bool? needsInactivityAck,
+    bool? signatureDegraded,
     bool clearActiveSession = false,
     bool clearMessage = false,
   }) {
@@ -114,6 +121,7 @@ class SOSState {
       locationPermissionDenied:
           locationPermissionDenied ?? this.locationPermissionDenied,
       needsInactivityAck: needsInactivityAck ?? this.needsInactivityAck,
+      signatureDegraded: signatureDegraded ?? this.signatureDegraded,
     );
   }
 }
@@ -121,8 +129,10 @@ class SOSState {
 // State Notifier
 class SOSNotifier extends StateNotifier<SOSState> {
   final SOSRepository _sosRepository;
-  final AudioService _audioService = AudioService();
   static final Logger _logger = Logger();
+
+  SosStreamingService? _audioBroadcastService;
+  bool _audioBroadcastPausedForVideo = false;
 
   Timer? _timer;
   StreamSubscription? _locationSubscription;
@@ -178,7 +188,7 @@ class SOSNotifier extends StateNotifier<SOSState> {
           'pressed_at': pressedAt.toIso8601String(),
         }),
       ];
-      return prefs.setStringList(_pendingKey, queue);
+      return await prefs.setStringList(_pendingKey, queue);
     } catch (_) {
       return false;
     }
@@ -187,7 +197,7 @@ class SOSNotifier extends StateNotifier<SOSState> {
   Future<bool> _clearPendingSOS() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.remove(_pendingKey);
+      return await prefs.remove(_pendingKey);
     } catch (_) {
       return false;
     }
@@ -328,9 +338,9 @@ class SOSNotifier extends StateNotifier<SOSState> {
         if (active.gpsEnabled) {
           _startLocationStreaming(active.id);
         }
-        // Resume mic jika session aktif dari sebelumnya
-        if (active.micEnabled) {
-          final success = await _audioService.startMicStreaming();
+        // Resume siaran audio-only WebRTC jika session aktif sebelumnya (SG-09)
+        if (active.micEnabled && !active.videoEnabled) {
+          final success = await _startAudioOnlyBroadcast(active.id);
           state = state.copyWith(
             isAudioStreaming: success,
             micPermissionDenied: !success,
@@ -368,13 +378,18 @@ class SOSNotifier extends StateNotifier<SOSState> {
     // Panic SOS Lockdown: Hancurkan seluruh kunci privat dan vault di RAM seketika
     unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
 
-    // Generate ephemeral Ed25519 keypair for SOS telemetry anti-spoofing
+    // Generate ephemeral Ed25519 keypair for SOS telemetry anti-spoofing (SG-08)
+    bool signatureDegraded = false;
     try {
       final keyPair = await AegisSafetySignatureService.instance.generateKeyPair();
       _sosKeySlotId = keyPair.keySlotId;
       _sosPublicKeyB64 = keyPair.publicKeyB64;
     } catch (e) {
+      signatureDegraded = true;
       _logger.w('Gagal inisialisasi Ed25519 Safety Signature: $e');
+    }
+    if (_sosPublicKeyB64 == null || _sosPublicKeyB64!.isEmpty) {
+      signatureDegraded = true;
     }
 
     SOSSession session;
@@ -392,6 +407,7 @@ class SOSNotifier extends StateNotifier<SOSState> {
       if (queued) {
         state = SOSState(
           status: SOSStatus.queuedOffline,
+          signatureDegraded: signatureDegraded,
           message:
               'SOS belum terkirim. Permintaan tersimpan di perangkat dan akan dikirim saat koneksi tersedia.',
         );
@@ -399,6 +415,7 @@ class SOSNotifier extends StateNotifier<SOSState> {
       } else {
         state = SOSState(
           status: SOSStatus.failed,
+          signatureDegraded: signatureDegraded,
           message:
               'SOS gagal dimulai dan tidak dapat disimpan di perangkat. Periksa koneksi lalu coba lagi.',
         );
@@ -406,7 +423,89 @@ class SOSNotifier extends StateNotifier<SOSState> {
       return;
     }
 
-    await _confirmActiveSession(session, gps: gps, mic: mic, video: video);
+    await _confirmActiveSession(
+      session,
+      gps: gps,
+      mic: mic,
+      video: video,
+      signatureDegraded: signatureDegraded,
+    );
+  }
+
+  Future<bool> _startAudioOnlyBroadcast(String sessionId) async {
+    try {
+      final userId = SupabaseService().currentUserId;
+      if (userId == null) return false;
+
+      await _stopAudioOnlyBroadcast();
+
+      final dynamicTurn =
+          TurnCredentialsService.cachedEntry ??
+          await TurnCredentialsService.fetchIceServerEntry(
+            timeout: const Duration(seconds: 3),
+          );
+      final rtcConfig = WebRtcConfig.buildIceConfiguration(
+        dynamicTurn: dynamicTurn,
+      );
+      final service = SosStreamingService(
+        Supabase.instance.client,
+        configuration: rtcConfig,
+      );
+      final stream = await service.initLocalMedia(audio: true, video: false);
+      if (stream == null) {
+        await service.cleanUp();
+        return false;
+      }
+      _audioBroadcastService = service;
+      await service.startBroadcast(sessionId: sessionId, myUserId: userId);
+      return true;
+    } catch (e) {
+      _logger.w('Gagal memulai siaran audio-only WebRTC SOS: $e');
+      await _stopAudioOnlyBroadcast();
+      return false;
+    }
+  }
+
+  Future<void> _stopAudioOnlyBroadcast({
+    String? sessionId,
+    String? userId,
+  }) async {
+    final service = _audioBroadcastService;
+    _audioBroadcastService = null;
+    if (service == null) return;
+    if (sessionId != null && userId != null) {
+      await service.stopStream(sessionId, userId);
+    } else {
+      await service.cleanUp();
+    }
+  }
+
+  /// Hentikan sementara siaran audio-only saat korban membuka `VideoEmergencyScreen` (`SG-09`).
+  Future<void> pauseAudioBroadcastForVideo() async {
+    if (_audioBroadcastService != null) {
+      _audioBroadcastPausedForVideo = true;
+      await _stopAudioOnlyBroadcast();
+      if (mounted) {
+        state = state.copyWith(isAudioStreaming: false);
+      }
+    }
+  }
+
+  /// Pulihkan siaran audio-only setelah korban keluar dari `VideoEmergencyScreen` (`SG-09`).
+  Future<void> resumeAudioBroadcastAfterVideo() async {
+    if (!_audioBroadcastPausedForVideo) return;
+    _audioBroadcastPausedForVideo = false;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    final session = state.activeSession;
+    if (!mounted || state.status != SOSStatus.active || session == null) return;
+    if (!session.micEnabled || state.isVideoStreaming) return;
+    final success = await _startAudioOnlyBroadcast(session.id);
+    if (mounted) {
+      state = state.copyWith(
+        isAudioStreaming: success,
+        micPermissionDenied: !success,
+      );
+    }
   }
 
   Future<void> _confirmActiveSession(
@@ -414,17 +513,14 @@ class SOSNotifier extends StateNotifier<SOSState> {
     required bool gps,
     required bool mic,
     required bool video,
+    bool signatureDegraded = false,
   }) async {
     bool audioStarted = false;
     bool micDenied = false;
 
-    if (mic) {
-      try {
-        audioStarted = await _audioService.startMicStreaming();
-        micDenied = !audioStarted;
-      } catch (_) {
-        micDenied = true;
-      }
+    if (mic && !video) {
+      audioStarted = await _startAudioOnlyBroadcast(session.id);
+      micDenied = !audioStarted;
     }
 
     final isLocationDenied =
@@ -438,6 +534,7 @@ class SOSNotifier extends StateNotifier<SOSState> {
       isVideoStreaming: video,
       micPermissionDenied: micDenied,
       locationPermissionDenied: isLocationDenied,
+      signatureDegraded: signatureDegraded,
     );
 
     _startSessionTimers(session.id);
@@ -511,7 +608,11 @@ class SOSNotifier extends StateNotifier<SOSState> {
     _isLocationPingInFlight = false;
     _inactivityTimer?.cancel();
     _accelerometerSubscription?.cancel();
-    await _audioService.stopMicStreaming();
+    _audioBroadcastPausedForVideo = false;
+    await _stopAudioOnlyBroadcast(
+      sessionId: session.id,
+      userId: session.userId,
+    );
 
     // Sanitasi RAM: zeroize kunci Ed25519 sesi SOS seketika
     if (_sosKeySlotId != null) {
@@ -724,13 +825,27 @@ class SOSNotifier extends StateNotifier<SOSState> {
     resetInactivityTimer();
   }
 
-  /// Toggle mic state (mute/unmute tanpa stop stream)
+  /// Toggle mic state (mute/unmute atau mulai siaran audio-only bila belum aktif)
   void toggleMic(bool enabled) {
     if (state.status != SOSStatus.active) return;
-    if (_audioService.isMicActive) {
-      _audioService.setMuted(!enabled);
+    final session = state.activeSession;
+    if (_audioBroadcastService != null) {
+      _audioBroadcastService!.setMicrophoneEnabled(enabled);
+      state = state.copyWith(isAudioStreaming: enabled);
+    } else if (enabled && session != null && !state.isVideoStreaming) {
+      unawaited(
+        _startAudioOnlyBroadcast(session.id).then((started) {
+          if (mounted) {
+            state = state.copyWith(
+              isAudioStreaming: started,
+              micPermissionDenied: !started,
+            );
+          }
+        }),
+      );
+    } else {
+      state = state.copyWith(isAudioStreaming: enabled);
     }
-    state = state.copyWith(isAudioStreaming: enabled);
     resetInactivityTimer();
   }
 
@@ -781,7 +896,7 @@ class SOSNotifier extends StateNotifier<SOSState> {
     _inactivityAutoEndTimer?.cancel();
     _accelerometerSubscription?.cancel();
     _flushTimer?.cancel();
-    _audioService.dispose();
+    unawaited(_stopAudioOnlyBroadcast());
     if (_sosKeySlotId != null) {
       unawaited(AegisMemoryGuardService.instance.zeroizeKey(_sosKeySlotId!));
       _sosKeySlotId = null;

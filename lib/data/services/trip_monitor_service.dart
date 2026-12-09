@@ -1,11 +1,35 @@
 import 'dart:math' as math;
 import 'package:logger/logger.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/message_model.dart';
 import '../models/trip_model.dart';
+import '../repositories/sos_repository.dart';
 import '../repositories/trip_repository.dart';
 import '../repositories/chat_repository.dart';
 import 'notification_service.dart';
 import 'supabase_service.dart';
+
+/// Menyaring penerima trip terhadap relasi guardian aktif-belum-kedaluwarsa
+/// dan (bila [enforceDelay] aktif) menerapkan jeda `delayMinutes` per guardian (`SG-11`).
+List<TripGuardianPermission> filterEligibleTripGuardians({
+  required List<TripGuardianPermission> tripGuardians,
+  required Set<String> activeUnexpiredGuardianIds,
+  Duration? elapsedPastAlert,
+  bool enforceDelay = false,
+}) {
+  return tripGuardians.where((g) {
+    if (!activeUnexpiredGuardianIds.contains(g.guardianId)) {
+      return false;
+    }
+    if (enforceDelay) {
+      final elapsed = elapsedPastAlert ?? Duration.zero;
+      if (elapsed < Duration(minutes: g.delayMinutes)) {
+        return false;
+      }
+    }
+    return true;
+  }).toList(growable: false);
+}
 
 /// Otak terpadu fitur Auto Check-In Rute -- menggantikan GeofenceService &
 /// DelayedCheckInService dengan 1 pintu masuk untuk kedua jenis deteksi,
@@ -120,15 +144,72 @@ class TripMonitorService {
           final warnedAt = trip.lastTriggeredAt;
           if (warnedAt != null &&
               now.difference(warnedAt) >= confirmationTimeout) {
-            await tripRepository.updateTripStatus(trip.id, TripStatus.delayedAlerted);
-            await _sendToGuardians(
-              trip: trip,
-              chatRepository: chatRepository,
-              text: '⚠️ Peringatan Keterlambatan: Belum check-in di '
-                  '${trip.destinationZone.label} (melewati batas waktu '
-                  '${trip.gracePeriodMinutes} menit)',
+            final elapsedPastConfirmation =
+                now.difference(warnedAt) - confirmationTimeout;
+            final currentUserId = SupabaseService().currentUserId;
+            if (currentUserId == null) continue;
+
+            final activeIds = await _fetchActiveUnexpiredGuardianIds(
+              currentUserId,
             );
-            _logger.w('Eskalasi ke Guardian untuk "${trip.title}" (tidak direspons)');
+            final eligibleAll = filterEligibleTripGuardians(
+              tripGuardians: trip.guardians,
+              activeUnexpiredGuardianIds: activeIds,
+            );
+
+            if (eligibleAll.isEmpty) {
+              await tripRepository.updateTripStatus(
+                trip.id,
+                TripStatus.delayedAlerted,
+              );
+              continue;
+            }
+
+            final prefs = await SharedPreferences.getInstance();
+            final dateStamp =
+                '${now.year.toString().padLeft(4, '0')}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+            final alertedKey = 'trip_alerted_guardians_${trip.id}_$dateStamp';
+            final alreadyNotified =
+                (prefs.getStringList(alertedKey) ?? const <String>[]).toSet();
+
+            final pendingGuardians = eligibleAll
+                .where((g) => !alreadyNotified.contains(g.guardianId))
+                .toList(growable: false);
+            final dueNow = filterEligibleTripGuardians(
+              tripGuardians: pendingGuardians,
+              activeUnexpiredGuardianIds: activeIds,
+              elapsedPastAlert: elapsedPastConfirmation,
+              enforceDelay: true,
+            );
+
+            if (dueNow.isNotEmpty) {
+              await _sendToGuardians(
+                trip: trip,
+                chatRepository: chatRepository,
+                text: '⚠️ Peringatan Keterlambatan: Belum check-in di '
+                    '${trip.destinationZone.label} (melewati batas waktu '
+                    '${trip.gracePeriodMinutes} menit)',
+                targetGuardians: dueNow,
+                activeGuardianIdsOverride: activeIds,
+              );
+              for (final g in dueNow) {
+                alreadyNotified.add(g.guardianId);
+              }
+              await prefs.setStringList(alertedKey, alreadyNotified.toList());
+              _logger.w(
+                'Eskalasi ke ${dueNow.length} Guardian untuk "${trip.title}" (tidak direspons)',
+              );
+            }
+
+            final allNotified = eligibleAll.every(
+              (g) => alreadyNotified.contains(g.guardianId),
+            );
+            if (allNotified) {
+              await tripRepository.updateTripStatus(
+                trip.id,
+                TripStatus.delayedAlerted,
+              );
+            }
           }
         }
       } catch (e) {
@@ -147,14 +228,62 @@ class TripMonitorService {
     return expected.add(Duration(minutes: trip.gracePeriodMinutes));
   }
 
+  static Future<Set<String>> _fetchActiveUnexpiredGuardianIds(
+    String currentUserId,
+  ) async {
+    final supabase = SupabaseService().client;
+    final nowUtc = DateTime.now().toUtc();
+    final nowIso = nowUtc.toIso8601String();
+    final rows = await supabase
+        .from('guardians')
+        .select('guardian_id, status, expires_at')
+        .eq('owner_id', currentUserId)
+        .eq('status', 'active')
+        .or('expires_at.is.null,expires_at.gt.$nowIso');
+
+    return (rows as List<dynamic>)
+        .where((e) {
+          final rawExpiry = e['expires_at'] as String?;
+          final expiresAt =
+              rawExpiry != null ? DateTime.tryParse(rawExpiry) : null;
+          return isGuardianRelationActiveAt(
+            status: e['status'] as String?,
+            expiresAt: expiresAt,
+            now: nowUtc,
+          );
+        })
+        .map((e) => e['guardian_id'] as String)
+        .toSet();
+  }
+
   static Future<void> _sendToGuardians({
     required UserTrip trip,
     required ChatRepository chatRepository,
     required String text,
+    List<TripGuardianPermission>? targetGuardians,
+    Set<String>? activeGuardianIdsOverride,
   }) async {
     final supabase = SupabaseService().client;
     final currentUserId = SupabaseService().currentUserId;
     if (currentUserId == null || trip.guardians.isEmpty) return;
+
+    Set<String> activeIds;
+    try {
+      activeIds =
+          activeGuardianIdsOverride ??
+          await _fetchActiveUnexpiredGuardianIds(currentUserId);
+    } catch (e) {
+      _logger.w('Gagal memeriksa relasi guardian aktif untuk trip: $e');
+      return;
+    }
+
+    final eligibleGuardians =
+        targetGuardians ??
+        filterEligibleTripGuardians(
+          tripGuardians: trip.guardians,
+          activeUnexpiredGuardianIds: activeIds,
+        );
+    if (eligibleGuardians.isEmpty) return;
 
     List<String> myRoomIds = const [];
     try {
@@ -170,7 +299,7 @@ class TripMonitorService {
     }
     if (myRoomIds.isEmpty) return;
 
-    for (final guardian in trip.guardians) {
+    for (final guardian in eligibleGuardians) {
       try {
         final matchRes = await supabase
             .from('room_participants')

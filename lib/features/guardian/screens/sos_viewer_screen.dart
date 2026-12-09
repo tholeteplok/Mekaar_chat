@@ -89,6 +89,7 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
   SosStreamState _streamState = SosStreamState.idle;
   String? _streamStatusNote;
   bool _hasRemoteVideo = false;
+  bool _hasRemoteAudio = false;
 
   @override
   void initState() {
@@ -131,6 +132,7 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
           setState(() {
             _remoteRenderer.srcObject = stream;
             _hasRemoteVideo = stream.getVideoTracks().isNotEmpty;
+            _hasRemoteAudio = stream.getAudioTracks().isNotEmpty;
           });
         }
       };
@@ -606,9 +608,13 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
               color: MekaarColors.brandPrimary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(MekaarRadius.sm),
             ),
-            child: const Icon(
-              SolarIconsOutline.videocameraRecord,
-              color: MekaarColors.brandPrimary,
+            child: Icon(
+              _hasRemoteAudio && !_hasRemoteVideo
+                  ? MekaarIcons.micBold
+                  : SolarIconsOutline.videocameraRecord,
+              color: _hasRemoteAudio && !_hasRemoteVideo
+                  ? MekaarColors.stealthSuccess
+                  : MekaarColors.brandPrimary,
               size: 20,
             ),
           ),
@@ -618,7 +624,9 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Umpan Video Darurat',
+                  _hasRemoteAudio && !_hasRemoteVideo
+                      ? 'Audio Langsung Terhubung'
+                      : 'Umpan Video Darurat',
                   style: MekaarTypography.bodySM.copyWith(
                     fontWeight: FontWeight.w600,
                     color: MekaarColors.textPrimaryOf(context),
@@ -626,10 +634,12 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
                 ),
                 Text(
                   _streamStatusNote ??
-                      (_streamState == SosStreamState.waitingForViewer ||
-                              _streamState == SosStreamState.connecting
-                          ? 'Menghubungkan ke siaran korban…'
-                          : 'Menunggu korban mengaktifkan kamera.'),
+                      (_hasRemoteAudio && !_hasRemoteVideo
+                          ? 'Mendengarkan audio darurat dari korban…'
+                          : (_streamState == SosStreamState.waitingForViewer ||
+                                  _streamState == SosStreamState.connecting
+                              ? 'Menghubungkan ke siaran korban…'
+                              : 'Menunggu korban mengaktifkan kamera.')),
                   style: MekaarTypography.caption.copyWith(
                     color: MekaarColors.textMutedOf(context),
                   ),

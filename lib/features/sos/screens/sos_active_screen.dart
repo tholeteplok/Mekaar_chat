@@ -696,6 +696,16 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
                             ),
                           ],
                         ),
+                        if (isActive && sosState.signatureDegraded) ...[
+                          const SizedBox(height: 12),
+                          _buildTelemetryChip(
+                            icon: MekaarIcons.warning,
+                            iconColor: MekaarColors.stealthWarning,
+                            label: 'TANDA TANGAN NONAKTIF',
+                            sublabel: 'Tanda tangan keamanan tidak aktif',
+                            statusColor: MekaarColors.stealthWarning,
+                          ),
+                        ],
                         const SizedBox(height: 24),
                         if (isActive) ...[
                           // Tombol Kirim Pesan Senyap ke Guardian (Eksklusif Template Terverifikasi)
@@ -870,6 +880,16 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
                                   ),
                               child: const Text('Coba Lagi'),
                             ),
+                          ),
+                        ],
+                        if (isActive && sosState.signatureDegraded) ...[
+                          const SizedBox(height: 12),
+                          _buildTelemetryChip(
+                            icon: MekaarIcons.warning,
+                            iconColor: MekaarColors.stealthWarning,
+                            label: 'TANDA TANGAN NONAKTIF',
+                            sublabel: 'Tanda tangan keamanan tidak aktif',
+                            statusColor: MekaarColors.stealthWarning,
                           ),
                         ],
                         const SizedBox(height: 24),

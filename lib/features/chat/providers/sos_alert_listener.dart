@@ -7,6 +7,18 @@ import '../../../data/services/notification_dedup_service.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../guardian/widgets/guardian_sos_alert_banner.dart';
 import 'chat_provider.dart';
+import 'private_vault_provider.dart';
+
+/// Menentukan apakah alert SOS masuk harus dibungkam oleh mode sesi aktif (`SG-13`).
+bool shouldSuppressSosAlertForMode({
+  required bool isDuressActive,
+  required bool isDecoyActive,
+  required bool isVaultContact,
+}) {
+  if (isDuressActive) return true;
+  if (isDecoyActive && isVaultContact) return true;
+  return false;
+}
 
 /// Listener Realtime untuk mendeteksi SOS baru dari user yang dijaga.
 ///
@@ -67,7 +79,6 @@ class SOSAlertListener {
   /// Dipanggil oleh `AppRealtimeListener` saat ada INSERT di tabel sos_sessions.
   void handleInsertSOS(PostgresChangePayload payload) async {
     if (_disposed) return;
-    if (_ref.read(authProvider).isDuressActive) return;
 
     final newRow = payload.newRecord;
     final sessionId = newRow['id'] as String?;
@@ -75,6 +86,18 @@ class SOSAlertListener {
     final status = newRow['status'] as String?;
 
     if (sessionId == null || userId == null || status != 'active') return;
+
+    final authState = _ref.read(authProvider);
+    final cloakedIds = authState.isGuestActive
+        ? _ref.read(cloakedContactUserIdsProvider)
+        : const <String>{};
+    if (shouldSuppressSosAlertForMode(
+      isDuressActive: authState.isDuressActive,
+      isDecoyActive: authState.isGuestActive,
+      isVaultContact: cloakedIds.contains(userId),
+    )) {
+      return;
+    }
 
     // Cek apakah user ini adalah orang yang kita jaga
     final currentUserId = _ref.read(supabaseServiceProvider).currentUserId;
@@ -121,12 +144,43 @@ class SOSAlertListener {
     );
   }
 
+  /// Dipanggil oleh `AppRealtimeListener` saat ada UPDATE di tabel sos_sessions (`SG-07`).
+  void handleUpdateSOS(PostgresChangePayload payload) async {
+    if (_disposed) return;
+
+    final newRow = payload.newRecord;
+    final sessionId = newRow['id'] as String?;
+    final userId = newRow['user_id'] as String?;
+    final status = newRow['status'] as String?;
+
+    const terminalStatuses = {'ended', 'resolved', 'cancelled', 'auto_ended'};
+    if (userId == null || !terminalStatuses.contains(status)) return;
+
+    final currentUserId = _ref.read(supabaseServiceProvider).currentUserId;
+    if (currentUserId == null || userId == currentUserId) return;
+
+    if (_cachedOwnerIds == null || !_cachedOwnerIds!.contains(userId)) {
+      await _loadOwnerIds(currentUserId);
+      if (_cachedOwnerIds == null || !_cachedOwnerIds!.contains(userId)) {
+        return;
+      }
+    }
+
+    await NotificationService.cancelLocalSOSNotification(sessionId: sessionId);
+    _ref.invalidate(activeGuardedSessionsProvider);
+  }
+
   /// Memeriksa apakah ada sesi SOS aktif dari orang yang kita jaga saat app di-resume.
   Future<void> checkActiveSOSOnResume() async {
     if (_disposed) return;
-    if (_ref.read(authProvider).isDuressActive) return;
+    final authState = _ref.read(authProvider);
+    if (authState.isDuressActive) return;
     final currentUserId = _ref.read(supabaseServiceProvider).currentUserId;
     if (currentUserId == null) return;
+
+    final cloakedIds = authState.isGuestActive
+        ? _ref.read(cloakedContactUserIdsProvider)
+        : const <String>{};
 
     try {
       await _loadOwnerIds(currentUserId);
@@ -143,6 +197,13 @@ class SOSAlertListener {
         final sessionId = row['id'] as String?;
         final userId = row['user_id'] as String?;
         if (sessionId == null || userId == null) continue;
+        if (shouldSuppressSosAlertForMode(
+          isDuressActive: authState.isDuressActive,
+          isDecoyActive: authState.isGuestActive,
+          isVaultContact: cloakedIds.contains(userId),
+        )) {
+          continue;
+        }
 
         if (NotificationDedupService.isDuplicate('sos_$sessionId')) continue;
         NotificationDedupService.markNotified('sos_$sessionId');

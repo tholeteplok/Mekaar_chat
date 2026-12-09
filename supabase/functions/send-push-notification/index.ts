@@ -289,9 +289,10 @@ Deno.serve(async (req: Request) => {
 
     const payload: WebhookPayload = await req.json();
 
-    // Hanya proses INSERT dan UPDATE (khusus tabel calls status terminal/batal)
+    // Hanya proses INSERT dan UPDATE (khusus tabel calls & sos_sessions status terminal)
     const isCallUpdate = payload.type === "UPDATE" && payload.table === "calls" && payload.record;
-    if ((payload.type !== "INSERT" && !isCallUpdate) || !payload.record) {
+    const isSosUpdate = payload.type === "UPDATE" && payload.table === "sos_sessions" && payload.record;
+    if ((payload.type !== "INSERT" && !isCallUpdate && !isSosUpdate) || !payload.record) {
       return new Response(JSON.stringify({ ok: true, skipped: true }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -605,32 +606,28 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // â”€â”€ Handle SOS Session INSERT â”€â”€
+    // ── Handle SOS Session INSERT & UPDATE (SG-06 & SG-07) ──
     if (payload.table === "sos_sessions") {
       const record = payload.record as Record<string, unknown>;
       const userId = record.user_id as string;
       const status = record.status as string;
-      const message = record.message as string | null;
       const sessionId = record.id as string;
 
-      // Hanya kirim push untuk SOS aktif baru
-      if (status !== "active") {
+      const isUpdate = payload.type === "UPDATE";
+      const terminalStatuses = ["ended", "resolved", "cancelled", "auto_ended"];
+      const prevStatus = payload.old_record?.status as string | undefined;
+
+      const isActiveInsert = !isUpdate && status === "active";
+      const isTerminalUpdate =
+        isUpdate &&
+        terminalStatuses.includes(status) &&
+        (prevStatus == null || prevStatus === "active");
+
+      if (!isActiveInsert && !isTerminalUpdate) {
         return new Response(JSON.stringify({ ok: true, skipped: true }), {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
-
-      // Ambil nama korban
-      const { data: victimProfile } = await supabaseClient
-        .from("public_profiles")
-        .select("display_name, username")
-        .eq("id", userId)
-        .single();
-
-      const victimName =
-        victimProfile?.display_name ||
-        victimProfile?.username ||
-        "Seseorang";
 
       // Cari semua guardian aktif yang belum kedaluwarsa (SG-03)
       const nowIso = new Date().toISOString();
@@ -650,6 +647,18 @@ Deno.serve(async (req: Request) => {
 
       const messaging = getMessaging(getFirebaseApp());
       const results = [];
+      const pushType = isTerminalUpdate ? "sos_ended" : "sos";
+
+      // SG-06: Payload data FCM minimal tanpa PII nama/pesan; resolusi lokal di perangkat guardian.
+      const pushData = {
+        type: pushType,
+        sessionId: sessionId,
+        userId: userId,
+      };
+
+      const apnsAps = isTerminalUpdate
+        ? { "content-available": 1 }
+        : { "content-available": 1, sound: "default" };
 
       for (const rel of guardianRelations) {
         const guardianTokens = await getUserDeviceTokens(
@@ -661,28 +670,18 @@ Deno.serve(async (req: Request) => {
           results.push(
             messaging.send({
               token: dt.token,
-              // DATA-ONLY â€” no 'notification' key agar selalu lewat kode Dart
-              data: {
-                type: "sos",
-                sessionId: sessionId,
-                userId: userId,
-                title: `ðŸ†˜ DARURAT â€” ${victimName}`,
-                body: message ?? "Butuh bantuan segera! Tap untuk melihat lokasi.",
-                victimName: victimName,
-              },
+              // DATA-ONLY — no 'notification' key agar selalu lewat kode native/Dart
+              data: pushData,
               android: {
                 priority: "high",
               },
               apns: {
                 payload: {
-                  aps: {
-                    "content-available": 1,
-                    sound: "default",
-                  },
+                  aps: apnsAps,
                 },
               },
             }).catch(async (e: unknown) => {
-              console.warn(`FCM SOS send failed for guardian ${rel.guardian_id} (device ${dt.deviceId ?? "unknown"}):`, String(e));
+              console.warn(`FCM SOS (${pushType}) send failed for guardian ${rel.guardian_id} (device ${dt.deviceId ?? "unknown"}):`, String(e));
               if (isInvalidTokenError(e)) {
                 await clearFcmToken(supabaseClient, rel.guardian_id, dt.deviceId);
               }
@@ -694,7 +693,7 @@ Deno.serve(async (req: Request) => {
 
       const sentCount = (await Promise.all(results)).filter(Boolean).length;
       return new Response(
-        JSON.stringify({ ok: true, sent: sentCount, type: "sos" }),
+        JSON.stringify({ ok: true, sent: sentCount, type: pushType }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
     }
