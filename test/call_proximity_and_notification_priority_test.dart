@@ -12,11 +12,39 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  group('Temuan #28 (T28-3) — Matriks Keputusan Proximity & Keep-Screen-On', () {
-    test('Baris 1: Panggilan aktif dengan rute earpiece mengaktifkan proximity dan melepas keep-screen-on', () {
+  group('Temuan #28 & #31 — Matriks Keputusan Proximity & Keep-Screen-On', () {
+    test('Baris 1 (T31): Panggilan video di rute apa pun (termasuk earpiece) menonaktifkan proximity & mempertahankan keep-screen-on', () {
+      for (final kind in [
+        audioOutputEarpiece,
+        audioOutputSpeaker,
+        audioOutputBluetooth,
+        audioOutputWiredHeadset,
+      ]) {
+        final policy = resolveCallScreenWakePolicy(
+          isCallActive: true,
+          isMinimized: false,
+          isVideoCall: true,
+          audioOutputKind: kind,
+        );
+
+        expect(
+          policy.enableProximity,
+          isFalse,
+          reason: 'Proximity wajib nonaktif untuk panggilan video pada rute $kind',
+        );
+        expect(
+          policy.keepScreenOn,
+          isTrue,
+          reason: 'Keep-screen-on wajib aktif untuk panggilan video pada rute $kind',
+        );
+      }
+    });
+
+    test('Baris 2: Panggilan suara dengan rute earpiece mengaktifkan proximity dan melepas keep-screen-on', () {
       final policy = resolveCallScreenWakePolicy(
         isCallActive: true,
         isMinimized: false,
+        isVideoCall: false,
         audioOutputKind: audioOutputEarpiece,
       );
 
@@ -24,7 +52,7 @@ void main() {
       expect(policy.keepScreenOn, isFalse);
     });
 
-    test('Baris 2: Panggilan aktif dengan rute speaker/bluetooth/wired menonaktifkan proximity dan mengaktifkan keep-screen-on', () {
+    test('Baris 3: Panggilan suara dengan rute speaker/bluetooth/wired menonaktifkan proximity dan mengaktifkan keep-screen-on', () {
       for (final kind in [
         audioOutputSpeaker,
         audioOutputBluetooth,
@@ -33,6 +61,7 @@ void main() {
         final policy = resolveCallScreenWakePolicy(
           isCallActive: true,
           isMinimized: false,
+          isVideoCall: false,
           audioOutputKind: kind,
         );
 
@@ -49,33 +78,39 @@ void main() {
       }
     });
 
-    test('Baris 3: Panggilan diminimalkan (PiP) melepas proximity dan keep-screen-on untuk semua rute', () {
-      for (final kind in [
-        audioOutputEarpiece,
-        audioOutputSpeaker,
-        audioOutputBluetooth,
-        audioOutputWiredHeadset,
-      ]) {
+    test('Baris 4: Panggilan diminimalkan (PiP) melepas proximity dan keep-screen-on untuk suara & video', () {
+      for (final isVideo in [false, true]) {
+        for (final kind in [
+          audioOutputEarpiece,
+          audioOutputSpeaker,
+          audioOutputBluetooth,
+          audioOutputWiredHeadset,
+        ]) {
+          final policy = resolveCallScreenWakePolicy(
+            isCallActive: true,
+            isMinimized: true,
+            isVideoCall: isVideo,
+            audioOutputKind: kind,
+          );
+
+          expect(policy.enableProximity, isFalse);
+          expect(policy.keepScreenOn, isFalse);
+        }
+      }
+    });
+
+    test('Baris 5: Panggilan tidak aktif / dispose melepas proximity dan keep-screen-on', () {
+      for (final isVideo in [false, true]) {
         final policy = resolveCallScreenWakePolicy(
-          isCallActive: true,
-          isMinimized: true,
-          audioOutputKind: kind,
+          isCallActive: false,
+          isMinimized: false,
+          isVideoCall: isVideo,
+          audioOutputKind: audioOutputEarpiece,
         );
 
         expect(policy.enableProximity, isFalse);
         expect(policy.keepScreenOn, isFalse);
       }
-    });
-
-    test('Baris 4: Panggilan tidak aktif / dispose melepas proximity dan keep-screen-on', () {
-      final policy = resolveCallScreenWakePolicy(
-        isCallActive: false,
-        isMinimized: false,
-        audioOutputKind: audioOutputEarpiece,
-      );
-
-      expect(policy.enableProximity, isFalse);
-      expect(policy.keepScreenOn, isFalse);
     });
   });
 

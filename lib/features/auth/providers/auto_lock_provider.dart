@@ -177,10 +177,32 @@ final autoLockTimeoutProvider =
 class AutoLockController {
   DateTime? _lastPausedAt;
   bool _isLockScreenActive = false;
+  bool _isIncomingCallVaultUnlocking = false;
+  bool _deferredLockRequested = false;
   final List<NotificationRoute> _pendingRoutes = <NotificationRoute>[];
   static const int _maxPendingRoutes = 10;
 
   bool get isLockScreenActive => _isLockScreenActive;
+  bool get isIncomingCallVaultUnlocking => _isIncomingCallVaultUnlocking;
+  bool get hasDeferredLockRequest => _deferredLockRequested;
+
+  void setIncomingCallVaultUnlocking(bool active) {
+    _isIncomingCallVaultUnlocking = active;
+  }
+
+  bool consumeDeferredLockRequest() {
+    final requested = _deferredLockRequested;
+    _deferredLockRequested = false;
+    return requested;
+  }
+
+  /// Mengevaluasi apakah penguncian layar harus ditunda saat ada sesi buka-Vault panggilan masuk.
+  /// Mengembalikan `true` jika penguncian ditahan.
+  bool deferLockIfUnlockingVault() {
+    if (!_isIncomingCallVaultUnlocking) return false;
+    _deferredLockRequested = true;
+    return true;
+  }
   NotificationRoute? get pendingNotificationRoute =>
       _pendingRoutes.isNotEmpty ? _pendingRoutes.last : null;
   List<NotificationRoute> get pendingNotificationRoutes =>
@@ -323,6 +345,7 @@ class AutoLockController {
     }
 
     if (shouldLock) {
+      if (deferLockIfUnlockingVault()) return;
       final authState = ref.read(authProvider);
       // Hanya kunci jika pengguna sudah login dan memiliki PIN
       if (authState.user != null && authState.isPinSet) {
@@ -334,6 +357,7 @@ class AutoLockController {
   /// Mengunci aplikasi secara instan menggunakan ProviderContainer
   void lockApplicationWithContainer(ProviderContainer container) {
     if (_isLockScreenActive) return;
+    if (deferLockIfUnlockingVault()) return;
 
     container.read(unlockedVaultSlotsProvider.notifier).state = {};
     container.read(privateVaultUnlockedProvider.notifier).state = false;
@@ -353,6 +377,7 @@ class AutoLockController {
   /// Mengunci aplikasi secara instan dan mengarahkan ke PinScreen
   void lockApplication(WidgetRef ref) {
     if (_isLockScreenActive) return;
+    if (deferLockIfUnlockingVault()) return;
 
     // 1. Segel brankas dari memori (RAM) dan bersihkan override sesi tamu
     ref.read(unlockedVaultSlotsProvider.notifier).state = {};

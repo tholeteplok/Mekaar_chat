@@ -17,9 +17,31 @@ import '../../../data/repositories/call_repository.dart';
 import '../../../data/services/notification_service.dart';
 import '../../../data/services/wakelock_service.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../auth/providers/auto_lock_provider.dart';
 import '../providers/call_state_provider.dart';
 import '../providers/chat_provider.dart';
 import '../widgets/private_vault_dialogs.dart';
+
+/// Mengenali status terminal panggilan masuk.
+bool isTerminalIncomingCallStatus(String? status) =>
+    status == 'missed' ||
+    status == 'ended' ||
+    status == 'failed' ||
+    status == 'declined';
+
+/// Pengawas status (T30-3): jangan mem-pop layar saat dialog buka-Vault berlangsung.
+bool shouldPopIncomingCallOnTerminalStatus({
+  required String? status,
+  required bool isUnlockingVault,
+}) =>
+    isTerminalIncomingCallStatus(status) && !isUnlockingVault;
+
+/// Keputusan pasca-buka Vault (T30-4): pastikan status akhir panggilan diperiksa ulang.
+bool isCallTerminalAfterVaultUnlock({
+  required bool endedWhileUnlocking,
+  required String? latestDbStatus,
+}) =>
+    endedWhileUnlocking || isTerminalIncomingCallStatus(latestDbStatus);
 
 /// Daftar template balasan cepat saat menolak panggilan masuk (Celah #6).
 const List<String> kIncomingCallQuickReplies = <String>[
@@ -61,6 +83,8 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
   Timer? _ringingBroadcastTimer;
   bool _isResponding = false;
   bool _isVaultUnlockedLocally = false;
+  bool _isUnlockingVault = false;
+  bool _callEndedWhileUnlocking = false;
 
   bool get _effectiveVaultLocked =>
       widget.isVaultLocked && !_isVaultUnlockedLocally;
@@ -143,12 +167,19 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
             ),
             callback: (payload) {
               final newStatus = payload.newRecord['status'] as String?;
-              if (newStatus == 'missed' ||
-                  newStatus == 'ended' ||
-                  newStatus == 'failed') {
-                if (mounted) {
-                  NotificationService.cancelIncomingCallNotification();
-                  Navigator.of(context).pop();
+              if (isTerminalIncomingCallStatus(newStatus)) {
+                NotificationService.cancelIncomingCallNotification(
+                  callId: widget.callId,
+                );
+                if (shouldPopIncomingCallOnTerminalStatus(
+                  status: newStatus,
+                  isUnlockingVault: _isUnlockingVault,
+                )) {
+                  if (mounted) {
+                    Navigator.of(context).pop();
+                  }
+                } else {
+                  _callEndedWhileUnlocking = true;
                 }
               }
             },
@@ -162,18 +193,111 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
 
     // Jika kontak panggilan berada di vault dan sedang terkunci, minta PIN terlebih dahulu
     if (_effectiveVaultLocked) {
-      final unlocked = await PrivateVaultDialogs.showUnlockPasscodeDialog(
-        context,
-        ref,
-        widget.callerSlot,
-      );
+      _isUnlockingVault = true;
+      try {
+        ref.read(incomingCallPresentationGuardProvider).setUnlockingVault(true);
+      } catch (_) {}
+      try {
+        ref.read(autoLockControllerProvider).setIncomingCallVaultUnlocking(true);
+      } catch (_) {}
+
+      bool unlocked = false;
+      try {
+        unlocked = await PrivateVaultDialogs.showUnlockPasscodeDialog(
+          context,
+          ref,
+          widget.callerSlot,
+        );
+      } finally {
+        _isUnlockingVault = false;
+        try {
+          ref.read(incomingCallPresentationGuardProvider).setUnlockingVault(false);
+        } catch (_) {}
+        try {
+          ref.read(autoLockControllerProvider).setIncomingCallVaultUnlocking(false);
+        } catch (_) {}
+      }
+
       if (!mounted) return;
       if (!unlocked) {
+        bool shouldDeferLock = false;
+        try {
+          shouldDeferLock =
+              ref.read(autoLockControllerProvider).consumeDeferredLockRequest();
+        } catch (_) {}
+        if (_callEndedWhileUnlocking) {
+          NotificationService.cancelIncomingCallNotification(
+            callId: widget.callId,
+          );
+          MekaarSnackbar.info(
+            context,
+            'Panggilan telah berakhir saat Anda membuka kunci.',
+          );
+          Navigator.of(context).pop();
+        }
+        if (shouldDeferLock && mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            try {
+              ref.read(autoLockControllerProvider).lockApplication(ref);
+            } catch (_) {}
+          });
+        }
         return; // Pengguna membatalkan atau PIN salah
       }
+
       setState(() {
         _isVaultUnlockedLocally = true;
       });
+
+      // T30-4: Baca ulang status panggilan terkini sebelum mengirim 'answered'
+      String? latestStatus;
+      try {
+        final row = await ref
+            .read(supabaseServiceProvider)
+            .client
+            .from('calls')
+            .select('status')
+            .eq('id', widget.callId)
+            .maybeSingle();
+        latestStatus = row?['status'] as String?;
+      } catch (_) {}
+
+      if (!mounted) return;
+      if (isCallTerminalAfterVaultUnlock(
+        endedWhileUnlocking: _callEndedWhileUnlocking,
+        latestDbStatus: latestStatus,
+      )) {
+        bool shouldDeferLock = false;
+        try {
+          shouldDeferLock =
+              ref.read(autoLockControllerProvider).consumeDeferredLockRequest();
+        } catch (_) {}
+        unawaited(
+          NotificationService.cancelIncomingCallNotification(
+            callId: widget.callId,
+          ),
+        );
+        MekaarSnackbar.info(
+          context,
+          'Panggilan telah berakhir saat Anda membuka kunci.',
+        );
+        Navigator.of(context).pop();
+        if (shouldDeferLock && mounted) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            try {
+              ref.read(autoLockControllerProvider).lockApplication(ref);
+            } catch (_) {}
+          });
+        }
+        return;
+      }
+
+      // Panggilan aktif berlanjut: bersihkan permintaan auto-lock tertunda
+      try {
+        ref.read(autoLockControllerProvider).consumeDeferredLockRequest();
+      } catch (_) {}
     }
 
     setState(() => _isResponding = true);
@@ -328,6 +452,13 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     _statusChannel = null;
     _signalingChannel = null;
     NotificationService.cancelIncomingCallNotification();
+    try {
+      ref.read(incomingCallPresentationGuardProvider).release(widget.callId);
+      if (_isUnlockingVault) {
+        ref.read(incomingCallPresentationGuardProvider).setUnlockingVault(false);
+        ref.read(autoLockControllerProvider).setIncomingCallVaultUnlocking(false);
+      }
+    } catch (_) {}
     unawaited(WakelockService.disable());
     super.dispose();
   }

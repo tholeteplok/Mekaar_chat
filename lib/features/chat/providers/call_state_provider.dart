@@ -9,6 +9,46 @@ import '../../../data/services/push_notification_service.dart';
 /// jika user sedang aktif dalam panggilan lain.
 final activeCallIdProvider = StateProvider<String?>((ref) => null);
 
+/// Penjaga tampil satu-kali bersama (T30-1 & T30-2) untuk `IncomingCallScreen`.
+/// Menjadi sumber kebenaran tunggal agar listener realtime (`CallInvitationListener`)
+/// dan rute notifikasi (`main.dart`) tidak menumpuk `IncomingCallScreen` ganda maupun
+/// menimpa dialog buka-Vault yang sedang berlangsung.
+class IncomingCallPresentationGuard {
+  final Set<String> _activeIncomingCallIds = <String>{};
+  bool _isUnlockingVault = false;
+
+  bool get isUnlockingVault => _isUnlockingVault;
+
+  bool isShowing(String callId) =>
+      callId.isNotEmpty && _activeIncomingCallIds.contains(callId);
+
+  bool tryClaim(String callId) {
+    if (callId.isEmpty || _isUnlockingVault) return false;
+    if (_activeIncomingCallIds.contains(callId)) return false;
+    _activeIncomingCallIds.add(callId);
+    return true;
+  }
+
+  void release(String callId) {
+    if (callId.isEmpty) return;
+    _activeIncomingCallIds.remove(callId);
+  }
+
+  void setUnlockingVault(bool value) {
+    _isUnlockingVault = value;
+  }
+
+  void reset() {
+    _activeIncomingCallIds.clear();
+    _isUnlockingVault = false;
+  }
+}
+
+final incomingCallPresentationGuardProvider =
+    Provider<IncomingCallPresentationGuard>((ref) {
+  return IncomingCallPresentationGuard();
+});
+
 /// Data sesi panggilan yang di-host di overlay persisten tingkat aplikasi
 /// sehingga status WebRTC, audio Bluetooth, dan renderer video tetap hidup
 /// saat pengguna meminimalkan panggilan untuk membuka chat lain.

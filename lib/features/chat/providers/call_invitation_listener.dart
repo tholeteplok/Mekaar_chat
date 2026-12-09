@@ -21,7 +21,6 @@ import '../screens/incoming_call_screen.dart';
 class CallInvitationListener {
   final Ref _ref;
   final Logger _log = Logger();
-  final Set<String> _shownCallScreenIds = <String>{};
   bool _disposed = false;
 
   CallInvitationListener(this._ref);
@@ -71,7 +70,10 @@ class CallInvitationListener {
         status == 'busy';
 
     if (isTerminal) {
-      _shownCallScreenIds.remove(callId);
+      final guard = _ref.read(incomingCallPresentationGuardProvider);
+      if (!guard.isUnlockingVault) {
+        guard.release(callId);
+      }
       // 1. Batalkan notifikasi panggilan masuk & hentikan dering seketika
       await NotificationService.cancelIncomingCallNotification(callId: callId);
 
@@ -248,8 +250,8 @@ class CallInvitationListener {
       );
     }
 
-    if (!_shownCallScreenIds.contains(callId)) {
-      _shownCallScreenIds.add(callId);
+    final guard = _ref.read(incomingCallPresentationGuardProvider);
+    if (guard.tryClaim(callId)) {
       final context = AppNavigator.currentContext;
       if (context != null && context.mounted) {
         _log.i('[CALL_INVITE] Membuka IncomingCallScreen untuk callId=$callId (isVaultLocked: $isVaultLocked)');
@@ -267,6 +269,7 @@ class CallInvitationListener {
             );
             navigateToIncomingScreen(retryContext);
           } else {
+            guard.release(callId);
             _log.e(
               '[CALL_INVITE] GAGAL TOTAL: Tidak ada context aktif untuk membuka IncomingCallScreen',
             );
@@ -313,7 +316,8 @@ class CallInvitationListener {
       final pendingCall = await callRepo.getPendingIncomingCall(currentUserId);
       if (pendingCall != null) {
         final callId = pendingCall['id'] as String?;
-        if (callId != null && !_shownCallScreenIds.contains(callId)) {
+        final guard = _ref.read(incomingCallPresentationGuardProvider);
+        if (callId != null && !guard.isShowing(callId) && !guard.isUnlockingVault) {
           _log.i('[CALL_RESUME] Menemukan panggilan tertunda yang masih aktif: $callId');
           await processIncomingCallRecord(pendingCall);
           return;
@@ -374,7 +378,6 @@ class CallInvitationListener {
 
   void dispose() {
     _disposed = true;
-    _shownCallScreenIds.clear();
   }
 }
 

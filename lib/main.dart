@@ -12,6 +12,7 @@ import 'package:mekaar_chat/data/services/notification_service.dart';
 import 'package:mekaar_chat/data/services/push_notification_service.dart';
 import 'package:mekaar_chat/features/chat/providers/message_notification_listener.dart';
 import 'package:mekaar_chat/features/chat/providers/chat_provider.dart';
+import 'package:mekaar_chat/features/chat/providers/call_state_provider.dart';
 import 'package:mekaar_chat/features/chat/screens/incoming_call_screen.dart';
 import 'package:mekaar_chat/data/repositories/trip_repository.dart';
 import 'package:mekaar_chat/data/repositories/contact_repository.dart';
@@ -481,14 +482,17 @@ void handleNotificationRoute(
 
       bool isVaultLocked = false;
       bool isDecoyOrGuest = LocalMessageDatabase.instance.isDecoy;
+      int callerSlot = 1;
+      ProviderContainer? container;
       try {
-        final container = ProviderScope.containerOf(context, listen: false);
+        container = ProviderScope.containerOf(context, listen: false);
         try {
           final authState = container.read(authProvider);
           if (authState.isDecoyActive || authState.isDuressActive) {
             isDecoyOrGuest = true;
           }
         } catch (_) {}
+        callerSlot = VaultIsolationHelper.getContactVaultSlot(container, callerId);
         final hiddenRooms =
             await PrivateContactRepository().getHiddenRoomIds();
         if (hiddenRooms.contains(roomId)) {
@@ -528,6 +532,14 @@ void handleNotificationRoute(
         return;
       }
 
+      // Penjaga T30-1: jangan menumpuk IncomingCallScreen kedua bila callId sudah aktif/sedang buka Vault
+      if (container != null) {
+        final guard = container.read(incomingCallPresentationGuardProvider);
+        if (!guard.tryClaim(callId!)) {
+          return;
+        }
+      }
+
       // PENGECAHAN TRANSISI: layar panggilan masuk sengaja memakai
       // MaterialPageRoute (platform-feel slide-up ala dialer OS), bukan
       // MekaarPageRoute fade. Jangan diubah tanpa revisi design.md.
@@ -543,6 +555,7 @@ void handleNotificationRoute(
             callerAvatarUrl: isVaultLocked ? null : route.callerAvatarUrl,
             callType: route.callType ?? 'voice',
             isVaultLocked: isVaultLocked,
+            callerSlot: callerSlot,
           ),
         ),
       );

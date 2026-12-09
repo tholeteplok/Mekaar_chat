@@ -33,17 +33,22 @@ import '../../auth/providers/auth_provider.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/constants/icons.dart';
 
-/// Menentukan kebijakan layar & sensor proximity selama panggilan (T28-3).
+/// Menentukan kebijakan layar & sensor proximity selama panggilan (Temuan #28 & #31).
 /// - Panggilan tidak aktif atau diminimalkan (PiP): lepas proximity & keep-screen-on.
-/// - Panggilan aktif dengan rute `earpiece` (suara maupun video): aktifkan proximity, lepas keep-screen-on.
-/// - Panggilan aktif dengan rute lain (speaker/bluetooth/wired): nonaktifkan proximity, aktifkan keep-screen-on.
+/// - Panggilan video (rute apa pun termasuk earpiece): nonaktifkan proximity, aktifkan keep-screen-on.
+/// - Panggilan suara rute `earpiece`: aktifkan proximity, lepas keep-screen-on.
+/// - Panggilan suara rute lain (speaker/bluetooth/wired-headset): nonaktifkan proximity, aktifkan keep-screen-on.
 ({bool enableProximity, bool keepScreenOn}) resolveCallScreenWakePolicy({
   required bool isCallActive,
   required bool isMinimized,
+  required bool isVideoCall,
   required String audioOutputKind,
 }) {
   if (!isCallActive || isMinimized) {
     return (enableProximity: false, keepScreenOn: false);
+  }
+  if (isVideoCall) {
+    return (enableProximity: false, keepScreenOn: true);
   }
   if (audioOutputKind == audioOutputEarpiece) {
     return (enableProximity: true, keepScreenOn: false);
@@ -326,6 +331,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
     final policy = resolveCallScreenWakePolicy(
       isCallActive: !_isDisposed && !_isEnding,
       isMinimized: widget.isMinimized,
+      isVideoCall: _isVideoCall,
       audioOutputKind: _activeAudioOutputKind,
     );
     if (policy.enableProximity) {
@@ -493,7 +499,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
   void _startCallTimeoutTimer() {
     _callTimeoutTimer?.cancel();
-    _callTimeoutTimer = Timer(const Duration(seconds: 30), () async {
+    // Keputusan T30-5 Opsi (a): dinaikkan dari 30s -> 45s agar penerima sempat
+    // memasukkan PIN Vault tanpa membocorkan sinyal penahanan ke sisi pemanggil.
+    _callTimeoutTimer = Timer(const Duration(seconds: 45), () async {
       if (!_isConnected && !_isEnding && !_isDisposed) {
         if (_currentCallId != null) {
           try {
