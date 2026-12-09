@@ -289,9 +289,11 @@ Deno.serve(async (req: Request) => {
 
     const payload: WebhookPayload = await req.json();
 
-    // Hanya proses INSERT dan UPDATE (khusus tabel calls status terminal/batal)
+    // Hanya proses INSERT dan UPDATE (khusus tabel calls, sos_sessions, & user_trips)
     const isCallUpdate = payload.type === "UPDATE" && payload.table === "calls" && payload.record;
-    if ((payload.type !== "INSERT" && !isCallUpdate) || !payload.record) {
+    const isSosUpdate = payload.type === "UPDATE" && payload.table === "sos_sessions" && payload.record;
+    const isTripUpdate = payload.type === "UPDATE" && payload.table === "user_trips" && payload.record;
+    if ((payload.type !== "INSERT" && !isCallUpdate && !isSosUpdate && !isTripUpdate) || !payload.record) {
       return new Response(JSON.stringify({ ok: true, skipped: true }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -605,39 +607,37 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // â”€â”€ Handle SOS Session INSERT â”€â”€
+    // ── Handle SOS Session INSERT & UPDATE (SG-06 & SG-07) ──
     if (payload.table === "sos_sessions") {
       const record = payload.record as Record<string, unknown>;
       const userId = record.user_id as string;
       const status = record.status as string;
-      const message = record.message as string | null;
       const sessionId = record.id as string;
 
-      // Hanya kirim push untuk SOS aktif baru
-      if (status !== "active") {
+      const isUpdate = payload.type === "UPDATE";
+      const terminalStatuses = ["ended", "resolved", "cancelled", "auto_ended"];
+      const prevStatus = payload.old_record?.status as string | undefined;
+
+      const isActiveInsert = !isUpdate && status === "active";
+      const isTerminalUpdate =
+        isUpdate &&
+        terminalStatuses.includes(status) &&
+        (prevStatus == null || prevStatus === "active");
+
+      if (!isActiveInsert && !isTerminalUpdate) {
         return new Response(JSON.stringify({ ok: true, skipped: true }), {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
 
-      // Ambil nama korban
-      const { data: victimProfile } = await supabaseClient
-        .from("public_profiles")
-        .select("display_name, username")
-        .eq("id", userId)
-        .single();
-
-      const victimName =
-        victimProfile?.display_name ||
-        victimProfile?.username ||
-        "Seseorang";
-
-      // Cari semua guardian aktif
+      // Cari semua guardian aktif yang belum kedaluwarsa (SG-03)
+      const nowIso = new Date().toISOString();
       const { data: guardianRelations } = await supabaseClient
         .from("guardians")
         .select("guardian_id")
         .eq("owner_id", userId)
-        .eq("status", "active");
+        .eq("status", "active")
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
 
       if (!guardianRelations || guardianRelations.length === 0) {
         return new Response(
@@ -648,6 +648,18 @@ Deno.serve(async (req: Request) => {
 
       const messaging = getMessaging(getFirebaseApp());
       const results = [];
+      const pushType = isTerminalUpdate ? "sos_ended" : "sos";
+
+      // SG-06: Payload data FCM minimal tanpa PII nama/pesan; resolusi lokal di perangkat guardian.
+      const pushData = {
+        type: pushType,
+        sessionId: sessionId,
+        userId: userId,
+      };
+
+      const apnsAps = isTerminalUpdate
+        ? { "content-available": 1 }
+        : { "content-available": 1, sound: "default" };
 
       for (const rel of guardianRelations) {
         const guardianTokens = await getUserDeviceTokens(
@@ -659,28 +671,18 @@ Deno.serve(async (req: Request) => {
           results.push(
             messaging.send({
               token: dt.token,
-              // DATA-ONLY â€” no 'notification' key agar selalu lewat kode Dart
-              data: {
-                type: "sos",
-                sessionId: sessionId,
-                userId: userId,
-                title: `ðŸ†˜ DARURAT â€” ${victimName}`,
-                body: message ?? "Butuh bantuan segera! Tap untuk melihat lokasi.",
-                victimName: victimName,
-              },
+              // DATA-ONLY — no 'notification' key agar selalu lewat kode native/Dart
+              data: pushData,
               android: {
                 priority: "high",
               },
               apns: {
                 payload: {
-                  aps: {
-                    "content-available": 1,
-                    sound: "default",
-                  },
+                  aps: apnsAps,
                 },
               },
             }).catch(async (e: unknown) => {
-              console.warn(`FCM SOS send failed for guardian ${rel.guardian_id} (device ${dt.deviceId ?? "unknown"}):`, String(e));
+              console.warn(`FCM SOS (${pushType}) send failed for guardian ${rel.guardian_id} (device ${dt.deviceId ?? "unknown"}):`, String(e));
               if (isInvalidTokenError(e)) {
                 await clearFcmToken(supabaseClient, rel.guardian_id, dt.deviceId);
               }
@@ -692,9 +694,137 @@ Deno.serve(async (req: Request) => {
 
       const sentCount = (await Promise.all(results)).filter(Boolean).length;
       return new Response(
-        JSON.stringify({ ok: true, sent: sentCount, type: "sos" }),
+        JSON.stringify({ ok: true, sent: sentCount, type: pushType }),
         { headers: { ...corsHeaders, "Content-Type": "application/json" } },
       );
+    }
+
+    // ── Handle UserTrip Escalation UPDATE (SG-01) ──
+    if (payload.table === "user_trips" && payload.type === "UPDATE") {
+      const record = payload.record as Record<string, unknown>;
+      const tripId = record.id as string;
+      const userId = record.user_id as string;
+      const status = record.status as string;
+      const prevStatus = payload.old_record?.status as string | undefined;
+      const destinationLabel =
+        (record.destination_label as string | null) ?? "Tujuan";
+
+      if (prevStatus === status || !tripId || !userId) {
+        return new Response(JSON.stringify({ ok: true, skipped: true }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      if (status === "delayedWarned") {
+        const ownerTokens = await getUserDeviceTokens(supabaseClient, userId);
+        if (ownerTokens.length === 0) {
+          return new Response(
+            JSON.stringify({ ok: true, reason: "no_owner_tokens" }),
+            { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+        const messaging = getMessaging(getFirebaseApp());
+        const results = await Promise.all(
+          ownerTokens.map((dt) =>
+            messaging.send({
+              token: dt.token,
+              data: {
+                type: "trip_confirm",
+                tripId: tripId,
+                destinationLabel: destinationLabel,
+              },
+              android: { priority: "high" },
+              apns: { payload: { aps: { "content-available": 1, sound: "default" } } },
+            }).catch(async (e: unknown) => {
+              console.warn(`FCM trip_confirm failed for ${userId}:`, String(e));
+              if (isInvalidTokenError(e)) {
+                await clearFcmToken(supabaseClient, userId, dt.deviceId);
+              }
+              return null;
+            }),
+          ),
+        );
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            sent: results.filter(Boolean).length,
+            type: "trip_confirm",
+          }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+
+      if (status === "delayedAlerted") {
+        const { data: tripGuardians } = await supabaseClient
+          .from("trip_guardians")
+          .select("guardian_id")
+          .eq("trip_id", tripId);
+
+        const requestedIds = (tripGuardians ?? [])
+          .map((g: { guardian_id: string }) => g.guardian_id)
+          .filter(Boolean);
+        if (requestedIds.length === 0) {
+          return new Response(
+            JSON.stringify({ ok: true, reason: "no_trip_guardians" }),
+            { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+
+        const nowIso = new Date().toISOString();
+        const { data: activeGuardians } = await supabaseClient
+          .from("guardians")
+          .select("guardian_id")
+          .eq("owner_id", userId)
+          .eq("status", "active")
+          .in("guardian_id", requestedIds)
+          .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
+
+        if (!activeGuardians || activeGuardians.length === 0) {
+          return new Response(
+            JSON.stringify({ ok: true, reason: "no_active_trip_guardians" }),
+            { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+
+        const messaging = getMessaging(getFirebaseApp());
+        const results = [];
+        for (const rel of activeGuardians) {
+          const guardianTokens = await getUserDeviceTokens(
+            supabaseClient,
+            rel.guardian_id,
+          );
+          for (const dt of guardianTokens) {
+            results.push(
+              messaging.send({
+                token: dt.token,
+                data: {
+                  type: "trip_delayed",
+                  tripId: tripId,
+                  userId: userId,
+                  destinationLabel: destinationLabel,
+                },
+                android: { priority: "high" },
+                apns: { payload: { aps: { "content-available": 1, sound: "default" } } },
+              }).catch(async (e: unknown) => {
+                console.warn(`FCM trip_delayed failed for ${rel.guardian_id}:`, String(e));
+                if (isInvalidTokenError(e)) {
+                  await clearFcmToken(supabaseClient, rel.guardian_id, dt.deviceId);
+                }
+                return null;
+              }),
+            );
+          }
+        }
+        const sentCount = (await Promise.all(results)).filter(Boolean).length;
+        return new Response(
+          JSON.stringify({ ok: true, sent: sentCount, type: "trip_delayed" }),
+          { headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
+      }
+
+      return new Response(JSON.stringify({ ok: true, skipped: true }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     // â”€â”€ Handle Device Command INSERT (Fase 2: Remote Commands) â”€â”€

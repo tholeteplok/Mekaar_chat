@@ -22,6 +22,7 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_badge.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mika_illustration.dart';
+import '../../../data/repositories/sos_repository.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/sos_streaming_service.dart';
 import '../../../data/services/supabase_service.dart';
@@ -29,6 +30,41 @@ import '../../../data/services/turn_credentials_service.dart';
 import '../../sos/providers/device_lost_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../../../data/services/aegis_safety_signature_service.dart';
+
+/// Memeriksa apakah guardian berhak bergabung ke stream media (video/mic) sesi SOS.
+bool canGuardianJoinSosMediaStream({
+  required String? status,
+  DateTime? expiresAt,
+  Map<String, dynamic>? permissions,
+  DateTime? now,
+}) {
+  if (!isGuardianRelationActiveAt(
+    status: status,
+    expiresAt: expiresAt,
+    now: now,
+  )) {
+    return false;
+  }
+  if (permissions == null) return false;
+  return permissions['video'] == true || permissions['mic'] == true;
+}
+
+/// Mengembalikan pesan peringatan jika lokasi SOS terakhir melampaui [threshold] (`SG-02`).
+String? formatStaleLocationWarning(
+  DateTime? updatedAt, {
+  DateTime? now,
+  Duration threshold = const Duration(minutes: 5),
+}) {
+  if (updatedAt == null) return null;
+  final referenceNow = (now ?? DateTime.now()).toUtc();
+  final diff = referenceNow.difference(updatedAt.toUtc());
+  if (diff <= threshold) return null;
+
+  final ageText = diff.inHours >= 1
+      ? '${diff.inHours} jam lalu'
+      : '${diff.inMinutes} menit lalu';
+  return 'Lokasi terakhir $ageText — perangkat korban mungkin offline';
+}
 
 /// Layar pembaca SOS untuk Guardian.
 ///
@@ -68,7 +104,9 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
   SosStreamingService? _streamingService;
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
   SosStreamState _streamState = SosStreamState.idle;
+  String? _streamStatusNote;
   bool _hasRemoteVideo = false;
+  bool _hasRemoteAudio = false;
 
   @override
   void initState() {
@@ -111,12 +149,65 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
           setState(() {
             _remoteRenderer.srcObject = stream;
             _hasRemoteVideo = stream.getVideoTracks().isNotEmpty;
+            _hasRemoteAudio = stream.getAudioTracks().isNotEmpty;
           });
         }
       };
 
       final myUserId = SupabaseService().currentUserId;
       if (myUserId != null) {
+        String? ownerId = widget.userId;
+        if (ownerId == null || ownerId.isEmpty) {
+          final sessionRow = await Supabase.instance.client
+              .from('sos_sessions')
+              .select('user_id')
+              .eq('id', widget.sessionId)
+              .maybeSingle();
+          ownerId = sessionRow?['user_id'] as String?;
+        }
+
+        if (ownerId == null || ownerId.isEmpty) {
+          if (mounted) {
+            setState(() {
+              _streamState = SosStreamState.error;
+              _streamStatusNote = 'Izin media tidak diberikan pemilik';
+            });
+          }
+          return;
+        }
+
+        if (ownerId != myUserId) {
+          final guardianRow = await Supabase.instance.client
+              .from('guardians')
+              .select('status, expires_at, permissions')
+              .eq('owner_id', ownerId)
+              .eq('guardian_id', myUserId)
+              .maybeSingle();
+
+          final rawExpiry = guardianRow?['expires_at'] as String?;
+          final expiresAt =
+              rawExpiry != null ? DateTime.tryParse(rawExpiry) : null;
+          final rawPerms = guardianRow?['permissions'];
+          final permissions = rawPerms is Map
+              ? Map<String, dynamic>.from(rawPerms)
+              : null;
+
+          final canJoin = canGuardianJoinSosMediaStream(
+            status: guardianRow?['status'] as String?,
+            expiresAt: expiresAt,
+            permissions: permissions,
+          );
+          if (!canJoin) {
+            if (mounted) {
+              setState(() {
+                _streamState = SosStreamState.error;
+                _streamStatusNote = 'Izin media tidak diberikan pemilik';
+              });
+            }
+            return;
+          }
+        }
+
         await service.joinStream(
           sessionId: widget.sessionId,
           myUserId: myUserId,
@@ -338,6 +429,37 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
               ),
             ),
 
+          if (formatStaleLocationWarning(_updatedAt) case final staleWarning?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: CustomCard(
+                margin: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      MekaarIcons.warning,
+                      color: MekaarColors.stealthWarning,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        staleWarning,
+                        style: MekaarTypography.caption.copyWith(
+                          color: MekaarColors.stealthWarning,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
           if (_ping != null) _buildPingCard(),
         ],
       ),
@@ -534,9 +656,13 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
               color: MekaarColors.brandPrimary.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(MekaarRadius.sm),
             ),
-            child: const Icon(
-              SolarIconsOutline.videocameraRecord,
-              color: MekaarColors.brandPrimary,
+            child: Icon(
+              _hasRemoteAudio && !_hasRemoteVideo
+                  ? MekaarIcons.micBold
+                  : SolarIconsOutline.videocameraRecord,
+              color: _hasRemoteAudio && !_hasRemoteVideo
+                  ? MekaarColors.stealthSuccess
+                  : MekaarColors.brandPrimary,
               size: 20,
             ),
           ),
@@ -546,17 +672,22 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Umpan Video Darurat',
+                  _hasRemoteAudio && !_hasRemoteVideo
+                      ? 'Audio Langsung Terhubung'
+                      : 'Umpan Video Darurat',
                   style: MekaarTypography.bodySM.copyWith(
                     fontWeight: FontWeight.w600,
                     color: MekaarColors.textPrimaryOf(context),
                   ),
                 ),
                 Text(
-                  _streamState == SosStreamState.waitingForViewer ||
-                          _streamState == SosStreamState.connecting
-                      ? 'Menghubungkan ke siaran korban…'
-                      : 'Menunggu korban mengaktifkan kamera.',
+                  _streamStatusNote ??
+                      (_hasRemoteAudio && !_hasRemoteVideo
+                          ? 'Mendengarkan audio darurat dari korban…'
+                          : (_streamState == SosStreamState.waitingForViewer ||
+                                  _streamState == SosStreamState.connecting
+                              ? 'Menghubungkan ke siaran korban…'
+                              : 'Menunggu korban mengaktifkan kamera.')),
                   style: MekaarTypography.caption.copyWith(
                     color: MekaarColors.textMutedOf(context),
                   ),

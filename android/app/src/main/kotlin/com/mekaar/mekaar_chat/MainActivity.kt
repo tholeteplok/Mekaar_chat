@@ -185,6 +185,21 @@ class MainActivity : FlutterActivity() {
                         MekaarMessageNotificationManager.cancelAllMessageNotifications(this@MainActivity)
                         result.success(true)
                     }
+                    "cancelSosNotification" -> {
+                        val sessionId = call.argument<String>("sessionId")
+                        MekaarSosNotificationManager.cancelSosAlert(this@MainActivity, sessionId)
+                        result.success(true)
+                    }
+                    "scheduleSosOfflineFlush" -> {
+                        val rawArgs = call.arguments as? Map<*, *>
+                        val payloadJson = rawArgs?.let { org.json.JSONObject(it).toString() }
+                        SosOfflineFlushWorker.schedule(this@MainActivity, payloadJson)
+                        result.success(true)
+                    }
+                    "cancelSosOfflineFlush" -> {
+                        SosOfflineFlushWorker.cancel(this@MainActivity)
+                        result.success(true)
+                    }
                     "syncSessionMode" -> {
                         val mode = call.argument<String>("mode")
                         AegisNativeBridge.syncSessionMode(this@MainActivity, mode)

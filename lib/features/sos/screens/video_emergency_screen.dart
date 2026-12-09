@@ -33,6 +33,7 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
   Timer? _timer;
   int _recordingSeconds = 0;
   SosStreamState _streamState = SosStreamState.idle;
+  SOSNotifier? _sosNotifier;
 
   // Durasi maksimal rekaman sebelum otomatis berhenti (menit). 0 = tanpa batas.
   int _autoStopMinutes = 0;
@@ -41,6 +42,7 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
   @override
   void initState() {
     super.initState();
+    _sosNotifier = ref.read(sosProvider.notifier);
 
     Future.microtask(() {
       ref
@@ -68,6 +70,9 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
       final rtcConfiguration = WebRtcConfig.buildIceConfiguration(
         dynamicTurn: dynamicTurn,
       );
+      // Hentikan sementara audio-only broadcast sebelum ambil alih mic+kamera (SG-09)
+      await _sosNotifier?.pauseAudioBroadcastForVideo();
+      if (!mounted) return;
       final streamingService = SosStreamingService(
         Supabase.instance.client,
         configuration: rtcConfiguration,
@@ -220,6 +225,7 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
     _timer?.cancel();
     _streamingService?.cleanUp();
     _localRenderer.dispose();
+    unawaited(_sosNotifier?.resumeAudioBroadcastAfterVideo());
     ref
         .read(screenProtectionControllerProvider)
         .leaveMandatorySurface('sos_video');

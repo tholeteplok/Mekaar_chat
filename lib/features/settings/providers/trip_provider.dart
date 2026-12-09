@@ -3,6 +3,7 @@ import '../../../data/models/guardian_model.dart';
 import '../../../data/models/saved_place_model.dart';
 import '../../../data/models/trip_model.dart';
 import '../../../data/repositories/saved_places_repository.dart';
+import '../../../data/repositories/sos_repository.dart';
 import '../../../data/repositories/trip_repository.dart';
 import '../../guardian/providers/guardian_provider.dart';
 
@@ -14,12 +15,22 @@ final userTripsProvider = FutureProvider.autoDispose<List<UserTrip>>((
   return repo.getUserTrips();
 });
 
-/// Provider terpusat untuk mengambil daftar Guardian aktif milik pengguna
+/// Provider terpusat untuk mengambil daftar Guardian aktif & belum kedaluwarsa (`SG-11`).
 final activeGuardiansProvider = FutureProvider.autoDispose<List<Guardian>>((
   ref,
 ) async {
   final repo = ref.watch(guardianRepositoryProvider);
-  return repo.getMyGuardians();
+  final guardians = await repo.getMyGuardians();
+  final nowUtc = DateTime.now().toUtc();
+  return guardians
+      .where(
+        (g) => isGuardianRelationActiveAt(
+          status: g.status,
+          expiresAt: g.expiresAt,
+          now: nowUtc,
+        ),
+      )
+      .toList(growable: false);
 });
 
 /// Provider terpusat untuk mengambil lokasi bookmark tersimpan (Rumah, Kantor, Kampus)

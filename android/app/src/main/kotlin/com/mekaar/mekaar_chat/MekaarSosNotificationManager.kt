@@ -53,19 +53,21 @@ object MekaarSosNotificationManager {
     fun showSosAlert(context: Context, data: Map<String, String>) {
         createChannel(context)
 
-        val victimName = data["victimName"]
+        val userId = data["userId"] ?: data["user_id"] ?: ""
+        val victimName = AegisNativeBridge.resolveSenderName(context, userId)
+            ?: data["victimName"]
             ?: data["victim_name"]
             ?: data["senderName"]
             ?: data["sender_name"]
-            ?: "Kontak Terpercaya"
+            ?: "Seseorang"
         val sessionId = data["sessionId"]
             ?: data["session_id"]
             ?: data["alertId"]
             ?: data["alert_id"]
             ?: System.currentTimeMillis().toString()
-        val userId = data["userId"] ?: data["user_id"] ?: ""
         val title = data["title"]?.takeIf { it.isNotBlank() } ?: "🚨 DARURAT — $victimName"
-        val body = data["body"]?.takeIf { it.isNotBlank() } ?: "$victimName memicu sinyal darurat SOS!"
+        val body = data["body"]?.takeIf { it.isNotBlank() }
+            ?: "$victimName memicu sinyal darurat SOS! Tap untuk melihat lokasi."
         val lat = data["latitude"] ?: data["lat"] ?: ""
         val lng = data["longitude"] ?: data["lng"] ?: ""
 

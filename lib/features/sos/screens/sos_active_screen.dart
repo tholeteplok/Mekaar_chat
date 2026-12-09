@@ -42,9 +42,12 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
           .enterMandatorySurface('sos_active');
       final sosState = ref.read(sosProvider);
       if (sosState.status == SOSStatus.idle) {
+        final allowMic = hasAnyActiveGuardianWithMicPermission(
+          ref.read(guardianProvider),
+        );
         ref
             .read(sosProvider.notifier)
-            .activateSOS(gps: true, mic: true, video: false);
+            .activateSOS(gps: true, mic: allowMic, video: false);
       } else if (sosState.locationPermissionDenied &&
           !_hasShownLocationWarning &&
           mounted) {
@@ -696,6 +699,101 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
                             ),
                           ],
                         ),
+                        if (isActive && sosState.needsResumeConfirmation) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: MekaarColors.stealthSurface,
+                              borderRadius: BorderRadius.circular(
+                                MekaarRadius.md,
+                              ),
+                              border: Border.all(
+                                color: MekaarColors.stealthWarning,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    const Icon(
+                                      MekaarIcons.warning,
+                                      color: MekaarColors.stealthWarning,
+                                      size: 18,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        'Sesi SOS sebelumnya masih aktif. Lanjutkan pemantauan atau akhiri?',
+                                        style: MekaarTypography.bodySM.copyWith(
+                                          color: MekaarColors.stealthText,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 12),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: ElevatedButton(
+                                        style: ElevatedButton.styleFrom(
+                                          backgroundColor:
+                                              MekaarColors.stealthWarning,
+                                          foregroundColor: Colors.black,
+                                          elevation: 0,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              MekaarRadius.sm,
+                                            ),
+                                          ),
+                                        ),
+                                        onPressed: () {
+                                          ref
+                                              .read(sosProvider.notifier)
+                                              .confirmResumeActiveSOS();
+                                        },
+                                        child: const Text('Lanjutkan SOS'),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              MekaarColors.stealthDanger,
+                                          side: const BorderSide(
+                                            color: MekaarColors.stealthDanger,
+                                          ),
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              MekaarRadius.sm,
+                                            ),
+                                          ),
+                                        ),
+                                        onPressed: () => _handleEndSOS(sosState),
+                                        child: const Text('Akhiri SOS'),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        if (isActive && sosState.signatureDegraded) ...[
+                          const SizedBox(height: 12),
+                          _buildTelemetryChip(
+                            icon: MekaarIcons.warning,
+                            iconColor: MekaarColors.stealthWarning,
+                            label: 'TANDA TANGAN NONAKTIF',
+                            sublabel: 'Tanda tangan keamanan tidak aktif',
+                            statusColor: MekaarColors.stealthWarning,
+                          ),
+                        ],
                         const SizedBox(height: 24),
                         if (isActive) ...[
                           // Tombol Kirim Pesan Senyap ke Guardian (Eksklusif Template Terverifikasi)
@@ -861,13 +959,19 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
                                 backgroundColor: Colors.white,
                                 foregroundColor: Colors.black,
                               ),
-                              onPressed: () => ref
-                                  .read(sosProvider.notifier)
-                                  .activateSOS(
-                                    gps: true,
-                                    mic: true,
-                                    video: false,
-                                  ),
+                              onPressed: () {
+                                final allowMic =
+                                    hasAnyActiveGuardianWithMicPermission(
+                                  ref.read(guardianProvider),
+                                );
+                                ref
+                                    .read(sosProvider.notifier)
+                                    .activateSOS(
+                                      gps: true,
+                                      mic: allowMic,
+                                      video: false,
+                                    );
+                              },
                               child: const Text('Coba Lagi'),
                             ),
                           ),

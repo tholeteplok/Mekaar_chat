@@ -1265,6 +1265,23 @@ class NotificationService {
     }
   }
 
+  /// Membatalkan notifikasi darurat SOS (Dart ID 999 & native Android) serta
+  /// menghentikan alarm darurat saat sesi SOS berakhir (`SG-07`).
+  static Future<void> cancelLocalSOSNotification({String? sessionId}) async {
+    await AlarmService.stopSOSAlarm();
+    await _safeCancelNotification(sosNotificationId);
+    if (sessionId != null &&
+        sessionId.isNotEmpty &&
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await const MethodChannel(
+          'com.mekaar.mekaar_chat/call_intent',
+        ).invokeMethod('cancelSosNotification', {'sessionId': sessionId});
+      } catch (_) {}
+    }
+  }
+
   static Future<void> showLocalSOSNotification({
     required String title,
     required String body,

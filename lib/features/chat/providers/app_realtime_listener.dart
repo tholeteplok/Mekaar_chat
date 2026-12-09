@@ -191,6 +191,12 @@ class AppRealtimeListener {
         .onPostgresChanges(
           event: PostgresChangeEvent.update,
           schema: 'public',
+          table: 'sos_sessions',
+          callback: sosListener.handleUpdateSOS,
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.update,
+          schema: 'public',
           table: 'profiles',
           filter: PostgresChangeFilter(
             type: PostgresChangeFilterType.eq,

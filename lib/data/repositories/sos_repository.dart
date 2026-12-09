@@ -1,6 +1,18 @@
 import '../models/sos_session_model.dart';
 import '../services/supabase_service.dart';
 
+/// Memeriksa apakah relasi guardian berstatus aktif dan belum kedaluwarsa pada [now].
+bool isGuardianRelationActiveAt({
+  required String? status,
+  DateTime? expiresAt,
+  DateTime? now,
+}) {
+  if (status != 'active') return false;
+  if (expiresAt == null) return true;
+  final referenceNow = (now ?? DateTime.now()).toUtc();
+  return expiresAt.toUtc().isAfter(referenceNow);
+}
+
 class SOSRepository {
   final SupabaseService _supabaseService;
 
@@ -29,36 +41,23 @@ class SOSRepository {
     }
 
     final now = DateTime.now().toIso8601String();
-    final basePayload = <String, dynamic>{
+    final payload = <String, dynamic>{
       'user_id': userId,
       'status': 'active',
       'started_at': now,
       'gps_enabled': gps,
       'mic_enabled': mic,
       'video_enabled': video,
+      if (sosPublicKey != null && sosPublicKey.isNotEmpty)
+        'sos_public_key': sosPublicKey,
     };
 
-    try {
-      final response = await _supabaseService.client
-          .from('sos_sessions')
-          .insert({
-            ...basePayload,
-            if (sosPublicKey != null && sosPublicKey.isNotEmpty)
-              'sos_public_key': sosPublicKey,
-          })
-          .select()
-          .single();
-      return SOSSession.fromJson(response);
-    } catch (_) {
-      if (sosPublicKey == null || sosPublicKey.isEmpty) rethrow;
-      // Fallback jika kolom sos_public_key belum ada di database sebelum migrasi 131
-      final response = await _supabaseService.client
-          .from('sos_sessions')
-          .insert(basePayload)
-          .select()
-          .single();
-      return SOSSession.fromJson(response);
-    }
+    final response = await _supabaseService.client
+        .from('sos_sessions')
+        .insert(payload)
+        .select()
+        .single();
+    return SOSSession.fromJson(response);
   }
 
   // End SOS Session
@@ -145,21 +144,7 @@ class SOSRepository {
     if (publicKey != null) payload['public_key'] = publicKey;
     if (canonicalPayload != null) payload['canonical_payload'] = canonicalPayload;
 
-    try {
-      await _supabaseService.client.from('location_pings').insert(payload);
-    } catch (_) {
-      // Fallback tanpa kolom tanda tangan jika schema database server belum diperbarui
-      if (signature != null || publicKey != null || canonicalPayload != null) {
-        await _supabaseService.client.from('location_pings').insert({
-          'session_id': sessionId,
-          'latitude': latitude,
-          'longitude': longitude,
-          'accuracy': accuracy,
-        });
-      } else {
-        rethrow;
-      }
-    }
+    await _supabaseService.client.from('location_pings').insert(payload);
   }
 
   // Get active SOS sessions from owners who added me as guardian
@@ -167,14 +152,27 @@ class SOSRepository {
     final userId = _supabaseService.currentUserId;
     if (userId == null) return [];
 
-    // 1. Fetch userIds where I am the guardian (status active)
+    // 1. Fetch userIds where I am the active, unexpired guardian (SG-03 & SG-08)
+    final nowUtc = DateTime.now().toUtc();
+    final nowIso = nowUtc.toIso8601String();
     final guardiansResponse = await _supabaseService.client
         .from('guardians')
-        .select('owner_id')
+        .select('owner_id, status, expires_at')
         .eq('guardian_id', userId)
-        .eq('status', 'active');
+        .eq('status', 'active')
+        .or('expires_at.is.null,expires_at.gt.$nowIso');
 
     final List<String> ownerIds = (guardiansResponse as List)
+        .where((e) {
+          final rawExpiry = e['expires_at'] as String?;
+          final expiresAt =
+              rawExpiry != null ? DateTime.tryParse(rawExpiry) : null;
+          return isGuardianRelationActiveAt(
+            status: e['status'] as String?,
+            expiresAt: expiresAt,
+            now: nowUtc,
+          );
+        })
         .map((e) => e['owner_id'] as String)
         .toList();
 
@@ -256,13 +254,28 @@ class SOSRepository {
     if (userId == null) return [];
 
     try {
+      final nowUtc = DateTime.now().toUtc();
+      final nowIso = nowUtc.toIso8601String();
       final response = await _supabaseService.client
           .from('guardians')
-          .select('guardian_id')
+          .select('guardian_id, status, expires_at')
           .eq('owner_id', userId)
-          .eq('status', 'active');
+          .eq('status', 'active')
+          .or('expires_at.is.null,expires_at.gt.$nowIso');
 
-      return (response as List).map((e) => e['guardian_id'] as String).toList();
+      return (response as List)
+          .where((e) {
+            final rawExpiry = e['expires_at'] as String?;
+            final expiresAt =
+                rawExpiry != null ? DateTime.tryParse(rawExpiry) : null;
+            return isGuardianRelationActiveAt(
+              status: e['status'] as String?,
+              expiresAt: expiresAt,
+              now: nowUtc,
+            );
+          })
+          .map((e) => e['guardian_id'] as String)
+          .toList();
     } catch (_) {
       return [];
     }
