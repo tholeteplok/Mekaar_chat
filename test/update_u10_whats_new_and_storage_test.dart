@@ -200,6 +200,62 @@ void main() {
       expect(result, isNotNull);
       expect(result!.releaseNotes, contains('Pembaruan stabilitas'));
     });
+
+    test(
+      'PV-2: Cache tag polos ("v2.7.30") tetap cocok dengan versi perangkat ber-build ("2.7.30+1073")',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          UpdateService.prefLastRunVersionKey: '2.7.29+1072',
+        });
+        final prefs = await SharedPreferences.getInstance();
+
+        await updateService.cacheReleaseNotesForVersion(
+          version: 'v2.7.30',
+          releaseNotes: '- Tampilan: Pembaruan ikon panggilan — Lebih jelas.',
+          prefsOverride: prefs,
+        );
+
+        final firstRun = await updateService.checkAndConsumePostUpdateWhatsNew(
+          currentVersionOverride: '2.7.30+1073',
+          prefsOverride: prefs,
+        );
+        expect(firstRun, isNotNull);
+        expect(firstRun!.releaseNotes, contains('Pembaruan ikon panggilan'));
+        expect(
+          firstRun.releaseNotes,
+          isNot(contains('Pembaruan stabilitas')),
+        );
+
+        final secondRun = await updateService.checkAndConsumePostUpdateWhatsNew(
+          currentVersionOverride: '2.7.30+1073',
+          prefsOverride: prefs,
+        );
+        expect(secondRun, isNull);
+      },
+    );
+
+    test(
+      'PV-2: Cache versi lama ("2.7.29") tetap jatuh ke generik saat berjalan di "2.7.30+1073"',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          UpdateService.prefLastRunVersionKey: '2.7.29+1072',
+        });
+        final prefs = await SharedPreferences.getInstance();
+
+        await updateService.cacheReleaseNotesForVersion(
+          version: '2.7.29',
+          releaseNotes: '- Perbaikan: Catatan versi lama',
+          prefsOverride: prefs,
+        );
+
+        final result = await updateService.checkAndConsumePostUpdateWhatsNew(
+          currentVersionOverride: '2.7.30+1073',
+          prefsOverride: prefs,
+        );
+        expect(result, isNotNull);
+        expect(result!.releaseNotes, contains('Pembaruan stabilitas'));
+      },
+    );
   });
 
   group('U-10 Widget Test MekaarUpdateBottomSheet.showWhatsNew', () {

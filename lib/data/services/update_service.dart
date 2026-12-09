@@ -332,7 +332,12 @@ class UpdateService {
       final cachedBody =
           prefs.getString(prefCachedReleaseNotesBodyKey)?.trim() ?? '';
 
-      final notes = (cachedVersion == currentVersion && cachedBody.isNotEmpty)
+      final cachedSemver = _normalizeSemverCore(cachedVersion);
+      final currentSemver = _normalizeSemverCore(currentVersion);
+      final notes =
+          (cachedSemver.isNotEmpty &&
+              cachedSemver == currentSemver &&
+              cachedBody.isNotEmpty)
           ? cachedBody
           : 'Pembaruan stabilitas, performa, dan penguatan keamanan aplikasi Mekaar.';
 
@@ -1552,6 +1557,13 @@ class UpdateService {
       clean = clean.substring(1).trim();
     }
     return clean;
+  }
+
+  /// Mengambil bagian SemVer inti tanpa prefix 'v' maupun sufiks '+build'.
+  String _normalizeSemverCore(String version) {
+    final clean = _sanitizeVersion(version);
+    final plusIdx = clean.indexOf('+');
+    return plusIdx > 0 ? clean.substring(0, plusIdx).trim() : clean;
   }
 
   /// Membandingkan dua string SemVer (misal "1.1.0" vs "1.0.0+1")
