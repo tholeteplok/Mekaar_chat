@@ -3,6 +3,11 @@ package com.mekaar.mekaar_chat
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -10,14 +15,6 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import androidx.core.app.NotificationCompat
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.Worker
-import androidx.work.WorkerParameters
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -28,26 +25,24 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * WorkManager Android otonom untuk mengirim antrean SOS offline langsung
- * ke server begitu konektivitas pulih — bahkan saat proses aplikasi mati (SG-10).
+ * JobService native Android berbasis JobScheduler (tanpa WorkManager/Room) untuk
+ * mengirim antrean SOS offline langsung ke server begitu konektivitas pulih —
+ * bahkan saat proses aplikasi mati (SG-10).
  *
  * Kredensial sesi disimpan sementara di brankas terenkripsi Android Keystore
  * (AES-256-GCM) dan langsung dihapus setelah sesi SOS berhasil terkirim atau dibatalkan.
  */
-class SosOfflineFlushWorker(
-    appContext: Context,
-    workerParams: WorkerParameters
-) : Worker(appContext, workerParams) {
+class SosOfflineFlushJobService : JobService() {
 
     companion object {
-        const val UNIQUE_WORK_NAME = "mekaar_sos_offline_flush"
+        const val JOB_ID = 60998
         private const val PREFS_FLUTTER = "FlutterSharedPreferences"
         private const val KEY_PENDING_SOS = "flutter.pending_sos_queue"
         private const val PREFS_VAULT = "mekaar_sos_offline_vault"
@@ -58,26 +53,25 @@ class SosOfflineFlushWorker(
         private const val FLUSH_CHANNEL_ID = "mekaar_sos_offline_sync"
         private const val FLUSH_NOTIFICATION_ID = 60999
 
+        private val executor = Executors.newSingleThreadExecutor()
+
         fun schedule(context: Context, payloadJson: String? = null) {
             if (!payloadJson.isNullOrBlank()) {
                 saveEncryptedPayload(context, payloadJson)
             }
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
+            val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+                ?: return
+            val componentName = ComponentName(context, SosOfflineFlushJobService::class.java)
+            val jobInfo = JobInfo.Builder(JOB_ID, componentName)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setBackoffCriteria(15_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
                 .build()
-            val request = OneTimeWorkRequestBuilder<SosOfflineFlushWorker>()
-                .setConstraints(constraints)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
-                .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                UNIQUE_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
-                request
-            )
+            scheduler.schedule(jobInfo)
         }
 
         fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_WORK_NAME)
+            val scheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+            scheduler?.cancel(JOB_ID)
             clearEncryptedPayload(context)
         }
 
@@ -140,7 +134,19 @@ class SosOfflineFlushWorker(
         }
     }
 
-    override fun doWork(): Result {
+    override fun onStartJob(params: JobParameters?): Boolean {
+        executor.execute {
+            val needsReschedule = executeFlush()
+            jobFinished(params, needsReschedule)
+        }
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters?): Boolean {
+        return true
+    }
+
+    private fun executeFlush(): Boolean {
         val prefs = applicationContext.getSharedPreferences(PREFS_FLUTTER, Context.MODE_PRIVATE)
         val rawValue = prefs.all[KEY_PENDING_SOS]
         val hasPending = when (rawValue) {
@@ -151,13 +157,13 @@ class SosOfflineFlushWorker(
 
         if (!hasPending) {
             clearEncryptedPayload(applicationContext)
-            return Result.success()
+            return false
         }
 
         val vault = loadEncryptedPayload(applicationContext)
         if (vault == null) {
             showFallbackReminderNotification()
-            return Result.success()
+            return false
         }
 
         val supabaseUrl = vault.optString("supabaseUrl", "").trimEnd('/')
@@ -172,7 +178,7 @@ class SosOfflineFlushWorker(
 
         if (supabaseUrl.isEmpty() || anonKey.isEmpty() || userId.isEmpty() || accessToken.isEmpty()) {
             showFallbackReminderNotification()
-            return Result.success()
+            return false
         }
 
         return try {
@@ -215,18 +221,18 @@ class SosOfflineFlushWorker(
                 code in 200..299 -> {
                     prefs.edit().remove(KEY_PENDING_SOS).apply()
                     clearEncryptedPayload(applicationContext)
-                    Result.success()
+                    false
                 }
-                code == 429 || code >= 500 -> Result.retry()
+                code == 429 || code >= 500 -> true
                 else -> {
                     showFallbackReminderNotification()
-                    Result.success()
+                    false
                 }
             }
         } catch (_: IOException) {
-            Result.retry()
+            true
         } catch (_: Exception) {
-            Result.retry()
+            true
         }
     }
 

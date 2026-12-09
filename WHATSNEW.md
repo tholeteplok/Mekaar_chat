@@ -1,3 +1,4 @@
+- Perbaikan: Stabilitas saat membuka aplikasi — Memperbaiki kendala aplikasi tertutup mendadak saat dibuka setelah pembaruan sebelumnya.
 - Fitur baru: Siaran audio darurat langsung saat SOS — Saat izin mikrofon aktif untuk guardian, suara darurat kini tersiar langsung tanpa harus menyalakan kamera terlebih dahulu, dan otomatis jeda saat beralih ke video.
 - Fitur baru: Pengiriman otomatis SOS tertunda saat sinyal pulih — Permintaan SOS yang ditekan ketika luring kini tersimpan dalam antrean aman dan otomatis terkirim begitu koneksi kembali meski aplikasi sempat tertutup.
 - Fitur baru: Pemantauan check-in perjalanan tetap berjalan saat aplikasi ditutup — Tenggat kedatangan perjalanan kini dipantau di server sehingga pengingat konfirmasi maupun peringatan keterlambatan ke guardian tetap terkirim tepat waktu.
