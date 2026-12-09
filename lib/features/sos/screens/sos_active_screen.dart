@@ -42,9 +42,12 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
           .enterMandatorySurface('sos_active');
       final sosState = ref.read(sosProvider);
       if (sosState.status == SOSStatus.idle) {
+        final allowMic = hasAnyActiveGuardianWithMicPermission(
+          ref.read(guardianProvider),
+        );
         ref
             .read(sosProvider.notifier)
-            .activateSOS(gps: true, mic: true, video: false);
+            .activateSOS(gps: true, mic: allowMic, video: false);
       } else if (sosState.locationPermissionDenied &&
           !_hasShownLocationWarning &&
           mounted) {
@@ -956,13 +959,19 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
                                 backgroundColor: Colors.white,
                                 foregroundColor: Colors.black,
                               ),
-                              onPressed: () => ref
-                                  .read(sosProvider.notifier)
-                                  .activateSOS(
-                                    gps: true,
-                                    mic: true,
-                                    video: false,
-                                  ),
+                              onPressed: () {
+                                final allowMic =
+                                    hasAnyActiveGuardianWithMicPermission(
+                                  ref.read(guardianProvider),
+                                );
+                                ref
+                                    .read(sosProvider.notifier)
+                                    .activateSOS(
+                                      gps: true,
+                                      mic: allowMic,
+                                      video: false,
+                                    );
+                              },
                               child: const Text('Coba Lagi'),
                             ),
                           ),

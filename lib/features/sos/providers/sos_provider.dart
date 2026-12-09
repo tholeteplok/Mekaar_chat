@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sensors_plus/sensors_plus.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/constants/webrtc_config.dart';
+import '../../../data/models/guardian_model.dart';
 import '../../../data/models/sos_session_model.dart';
 import '../../../data/repositories/sos_repository.dart';
 import '../../../data/services/aegis_memory_guard_service.dart';
@@ -20,6 +21,7 @@ import '../../../data/services/trip_monitor_service.dart';
 import '../../../data/services/turn_credentials_service.dart';
 import '../../../data/services/notification_service.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../guardian/providers/guardian_provider.dart';
 import '../../../core/services/haptic_service.dart';
 
 // Repository Provider
@@ -85,6 +87,23 @@ List<String> appendPendingSosPayload(
     return updated.sublist(updated.length - maxEntries);
   }
   return updated;
+}
+
+/// Memeriksa apakah ada minimal satu guardian aktif & belum kedaluwarsa yang diberi izin `mic` (`SG-04`).
+bool hasAnyActiveGuardianWithMicPermission(
+  List<Guardian> guardians, {
+  DateTime? now,
+}) {
+  final refNow = (now ?? DateTime.now()).toUtc();
+  return guardians.any(
+    (g) =>
+        isGuardianRelationActiveAt(
+          status: g.status,
+          expiresAt: g.expiresAt,
+          now: refNow,
+        ) &&
+        g.permissions['mic'] == true,
+  );
 }
 
 // State definition
@@ -205,10 +224,30 @@ class SOSNotifier extends StateNotifier<SOSState> {
     if (!queued) state = SOSState();
   }
 
-  Future<void> _scheduleNativeOfflineFlush() async {
+  Future<void> _scheduleNativeOfflineFlush({
+    required bool gps,
+    required bool mic,
+    required bool video,
+    String? sosPublicKey,
+  }) async {
     if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
     try {
-      await _workChannel.invokeMethod('scheduleSosOfflineFlush');
+      const supabaseUrl = String.fromEnvironment('SUPABASE_URL');
+      const supabaseAnonKey = String.fromEnvironment('SUPABASE_ANON_KEY');
+      final service = SupabaseService();
+      final session =
+          SupabaseService.isInitialized ? service.client.auth.currentSession : null;
+      await _workChannel.invokeMethod('scheduleSosOfflineFlush', {
+        'supabaseUrl': supabaseUrl,
+        'anonKey': supabaseAnonKey,
+        'userId': service.currentUserId ?? '',
+        'accessToken': session?.accessToken ?? '',
+        'refreshToken': session?.refreshToken ?? '',
+        'gps': gps,
+        'mic': mic,
+        'video': video,
+        'sosPublicKey': sosPublicKey ?? '',
+      });
     } catch (_) {}
   }
 
@@ -224,8 +263,9 @@ class SOSNotifier extends StateNotifier<SOSState> {
     bool gps,
     bool mic,
     bool video,
-    DateTime pressedAt,
-  ) async {
+    DateTime pressedAt, {
+    String? sosPublicKey,
+  }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final existing = prefs.getStringList(_pendingKey) ?? const <String>[];
@@ -238,7 +278,15 @@ class SOSNotifier extends StateNotifier<SOSState> {
       final queue = appendPendingSosPayload(existing, entryJson);
       final saved = await prefs.setStringList(_pendingKey, queue);
       if (saved) {
-        await _scheduleNativeOfflineFlush();
+        final parsedEntries = queue
+            .map((raw) => jsonDecode(raw) as Map<String, dynamic>)
+            .toList(growable: false);
+        await _scheduleNativeOfflineFlush(
+          gps: parsedEntries.any((e) => e['gps'] == true),
+          mic: parsedEntries.any((e) => e['mic'] == true),
+          video: parsedEntries.any((e) => e['video'] == true),
+          sosPublicKey: sosPublicKey,
+        );
       }
       return saved;
     } catch (_) {
@@ -481,18 +529,33 @@ class SOSNotifier extends StateNotifier<SOSState> {
       signatureDegraded = true;
     }
 
+    // SG-04: Jangan menyalakan mic/mencatat mic_enabled = true jika tidak ada guardian berizin mic
+    bool effectiveMic = mic;
+    if (effectiveMic && _ref != null) {
+      try {
+        final guardians = _ref.read(guardianProvider);
+        effectiveMic = hasAnyActiveGuardianWithMicPermission(guardians);
+      } catch (_) {}
+    }
+
     SOSSession session;
     try {
       session = await _sosRepository.startSOS(
         gps: gps,
-        mic: mic,
+        mic: effectiveMic,
         video: video,
         sosPublicKey: _sosPublicKeyB64,
       );
     } catch (e, stack) {
       _logger.e('activateSOS: gagal memulai sesi SOS di server: $e', error: e, stackTrace: stack);
       // Offline / tidak ada sinyal: simpan ke antrean lokal, kirim saat sinyal kembali.
-      final queued = await _enqueuePendingSOS(gps, mic, video, DateTime.now());
+      final queued = await _enqueuePendingSOS(
+        gps,
+        effectiveMic,
+        video,
+        DateTime.now(),
+        sosPublicKey: _sosPublicKeyB64,
+      );
       if (queued) {
         state = SOSState(
           status: SOSStatus.queuedOffline,
@@ -515,7 +578,7 @@ class SOSNotifier extends StateNotifier<SOSState> {
     await _confirmActiveSession(
       session,
       gps: gps,
-      mic: mic,
+      mic: effectiveMic,
       video: video,
       signatureDegraded: signatureDegraded,
     );

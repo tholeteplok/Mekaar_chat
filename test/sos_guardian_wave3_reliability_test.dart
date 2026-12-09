@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mekaar_chat/data/models/guardian_model.dart';
 import 'package:mekaar_chat/data/models/trip_model.dart';
 import 'package:mekaar_chat/features/guardian/screens/sos_viewer_screen.dart';
 import 'package:mekaar_chat/features/sos/providers/sos_provider.dart';
@@ -109,6 +110,64 @@ void main() {
     });
   });
 
+  group('SG-04: Gerbang izin mic berbasis guardian aktif', () {
+    Guardian buildGuardian({
+      required String status,
+      required bool mic,
+      DateTime? expiresAt,
+    }) {
+      return Guardian(
+        id: 'rel-$status-$mic',
+        ownerId: 'owner-1',
+        guardianId: 'guardian-$status-$mic',
+        name: 'Guardian',
+        email: 'g@example.com',
+        permissions: {'gps': true, 'mic': mic, 'video': false},
+        storageOption: 'stream_only',
+        status: status,
+        expiresAt: expiresAt,
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+    }
+
+    test('mengembalikan false bila daftar kosong, hanya pending/expired, atau tanpa izin mic', () {
+      expect(hasAnyActiveGuardianWithMicPermission(const [], now: fixedNow), isFalse);
+      expect(
+        hasAnyActiveGuardianWithMicPermission(
+          [
+            buildGuardian(status: 'active', mic: false),
+            buildGuardian(
+              status: 'active',
+              mic: true,
+              expiresAt: DateTime.utc(2026, 12, 9, 11, 0, 0),
+            ),
+            buildGuardian(status: 'pending', mic: true),
+          ],
+          now: fixedNow,
+        ),
+        isFalse,
+      );
+    });
+
+    test('mengembalikan true bila ada minimal satu guardian aktif belum kedaluwarsa dengan mic true', () {
+      expect(
+        hasAnyActiveGuardianWithMicPermission(
+          [
+            buildGuardian(status: 'active', mic: false),
+            buildGuardian(
+              status: 'active',
+              mic: true,
+              expiresAt: DateTime.utc(2026, 12, 9, 13, 0, 0),
+            ),
+          ],
+          now: fixedNow,
+        ),
+        isTrue,
+      );
+    });
+  });
+
   group('Verifikasi struktural Wave 3 (SG-01, SG-02, SG-10)', () {
     test('migrasi 138 memuat TTL SOS, retensi location_pings, evaluator trip, & pg_cron', () {
       final sql = File(
@@ -151,11 +210,18 @@ void main() {
       expect(gradle, contains('androidx.work:work-runtime-ktx'));
       expect(worker, contains('NetworkType.CONNECTED'));
       expect(worker, contains('flutter.pending_sos_queue'));
+      expect(worker, contains('AndroidKeyStore'));
+      expect(worker, contains('AES/GCM/NoPadding'));
+      expect(worker, contains('/rest/v1/sos_sessions'));
+      expect(worker, contains('/auth/v1/token?grant_type=refresh_token'));
+      expect(worker, contains('Result.retry()'));
       expect(mainActivity, contains('"scheduleSosOfflineFlush" ->'));
       expect(mainActivity, contains('"cancelSosOfflineFlush" ->'));
       expect(sosProvider, contains('scheduleSosOfflineFlush'));
       expect(sosProvider, contains('confirmResumeActiveSOS'));
+      expect(sosProvider, contains('hasAnyActiveGuardianWithMicPermission'));
       expect(sosActiveScreen, contains('Lanjutkan SOS'));
+      expect(sosActiveScreen, contains('hasAnyActiveGuardianWithMicPermission('));
       expect(sosViewerScreen, contains('formatStaleLocationWarning(_updatedAt)'));
     });
   });

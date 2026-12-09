@@ -191,7 +191,9 @@ class MainActivity : FlutterActivity() {
                         result.success(true)
                     }
                     "scheduleSosOfflineFlush" -> {
-                        SosOfflineFlushWorker.schedule(this@MainActivity)
+                        val rawArgs = call.arguments as? Map<*, *>
+                        val payloadJson = rawArgs?.let { org.json.JSONObject(it).toString() }
+                        SosOfflineFlushWorker.schedule(this@MainActivity, payloadJson)
                         result.success(true)
                     }
                     "cancelSosOfflineFlush" -> {
