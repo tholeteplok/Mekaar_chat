@@ -166,6 +166,8 @@ void main() {
       expect(sql, contains('g.expires_at IS NULL OR g.expires_at > now()'));
       expect(sql, contains('"Guardians can view assigned active SOS sessions"'));
       expect(sql, contains('"Access location pings during active SOS"'));
+      expect(sql, contains('s.id = location_pings.session_id'));
+      expect(sql, isNot(contains('location_pings.user_id')));
       expect(sql, contains('"SOS stream participants can listen"'));
       expect(sql, contains('"SOS stream participants can send"'));
       expect(sql, contains("public.is_active_unexpired_guardian(s.user_id, auth.uid(), 'media')"));

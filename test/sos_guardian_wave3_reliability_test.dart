@@ -175,6 +175,8 @@ void main() {
       ).readAsStringSync();
       expect(sql, contains("'auto_ended'"));
       expect(sql, contains('CREATE OR REPLACE FUNCTION public.auto_end_stale_sos_sessions'));
+      expect(sql, contains('lp."timestamp"'));
+      expect(sql, isNot(contains('lp.created_at')));
       expect(sql, contains('CREATE OR REPLACE FUNCTION public.cleanup_old_location_pings'));
       expect(sql, contains('CREATE OR REPLACE FUNCTION public.evaluate_overdue_trips'));
       expect(sql, contains('ADD COLUMN IF NOT EXISTS deadline_at TIMESTAMPTZ'));
