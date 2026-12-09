@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -60,6 +61,32 @@ final sosFeatureEnabledProvider =
   return SOSFeatureEnabledNotifier();
 });
 
+/// Ambang umur sesi SOS yang memerlukan konfirmasi ulang pengguna saat aplikasi dibuka (`SG-02`).
+const Duration sosResumeConfirmationThreshold = Duration(minutes: 30);
+
+/// Menentukan apakah sesi SOS lama perlu konfirmasi ulang pengguna sebelum lanjut stream (`SG-02`).
+bool shouldRequireSosResumeConfirmation({
+  required DateTime startedAt,
+  DateTime? now,
+  Duration threshold = sosResumeConfirmationThreshold,
+}) {
+  final referenceNow = (now ?? DateTime.now()).toUtc();
+  return referenceNow.difference(startedAt.toUtc()) >= threshold;
+}
+
+/// Menambahkan payload SOS offline ke antrean multi-slot tanpa menimpa entri sebelumnya (`SG-10`).
+List<String> appendPendingSosPayload(
+  List<String> existingQueue,
+  String newEntryJson, {
+  int maxEntries = 5,
+}) {
+  final updated = [...existingQueue, newEntryJson];
+  if (updated.length > maxEntries) {
+    return updated.sublist(updated.length - maxEntries);
+  }
+  return updated;
+}
+
 // State definition
 enum SOSStatus { idle, activating, active, queuedOffline, failed, ending }
 
@@ -75,6 +102,7 @@ class SOSState {
   final bool locationPermissionDenied; // true jika izin lokasi ditolak permanen
   final bool needsInactivityAck; // prompt "Apakah Anda Aman?" sebelum auto-end
   final bool signatureDegraded; // true jika pembuatan kunci Ed25519 gagal (SG-08)
+  final bool needsResumeConfirmation; // konfirmasi ulang bila sesi SOS lama dilanjutkan (SG-02)
 
   SOSState({
     this.status = SOSStatus.idle,
@@ -88,6 +116,7 @@ class SOSState {
     this.locationPermissionDenied = false,
     this.needsInactivityAck = false,
     this.signatureDegraded = false,
+    this.needsResumeConfirmation = false,
   });
 
   bool get isSOSActive => status == SOSStatus.active && activeSession != null;
@@ -104,6 +133,7 @@ class SOSState {
     bool? locationPermissionDenied,
     bool? needsInactivityAck,
     bool? signatureDegraded,
+    bool? needsResumeConfirmation,
     bool clearActiveSession = false,
     bool clearMessage = false,
   }) {
@@ -122,6 +152,8 @@ class SOSState {
           locationPermissionDenied ?? this.locationPermissionDenied,
       needsInactivityAck: needsInactivityAck ?? this.needsInactivityAck,
       signatureDegraded: signatureDegraded ?? this.signatureDegraded,
+      needsResumeConfirmation:
+          needsResumeConfirmation ?? this.needsResumeConfirmation,
     );
   }
 }
@@ -149,9 +181,11 @@ class SOSNotifier extends StateNotifier<SOSState> {
       1.5; // m/s² — ambang batas gerakan bermakna
   bool _deviceIsMoving = false;
 
-  // Offline Outbox Queue (blind spot #4): simpan SOS saat tidak ada sinyal,
-  // kirim otomatis saat koneksi kembali.
+  // Offline Outbox Queue (SG-10): simpan SOS multi-slot saat tidak ada sinyal,
+  // kirim otomatis via timer foreground maupun WorkManager Android.
   static const String _pendingKey = 'pending_sos_queue';
+  static const MethodChannel _workChannel =
+      MethodChannel('com.mekaar.mekaar_chat/call_intent');
   Timer? _flushTimer;
   Future<void>? _pendingFlushOperation;
   late final Future<void> _initialization;
@@ -171,7 +205,21 @@ class SOSNotifier extends StateNotifier<SOSState> {
     if (!queued) state = SOSState();
   }
 
-  // Simpan payload SOS ke antrean lokal (SharedPreferences).
+  Future<void> _scheduleNativeOfflineFlush() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _workChannel.invokeMethod('scheduleSosOfflineFlush');
+    } catch (_) {}
+  }
+
+  Future<void> _cancelNativeOfflineFlush() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _workChannel.invokeMethod('cancelSosOfflineFlush');
+    } catch (_) {}
+  }
+
+  // Simpan payload SOS ke antrean multi-slot lokal (SharedPreferences).
   Future<bool> _enqueuePendingSOS(
     bool gps,
     bool mic,
@@ -180,15 +228,19 @@ class SOSNotifier extends StateNotifier<SOSState> {
   ) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final queue = [
-        jsonEncode({
-          'gps': gps,
-          'mic': mic,
-          'video': video,
-          'pressed_at': pressedAt.toIso8601String(),
-        }),
-      ];
-      return await prefs.setStringList(_pendingKey, queue);
+      final existing = prefs.getStringList(_pendingKey) ?? const <String>[];
+      final entryJson = jsonEncode({
+        'gps': gps,
+        'mic': mic,
+        'video': video,
+        'pressed_at': pressedAt.toUtc().toIso8601String(),
+      });
+      final queue = appendPendingSosPayload(existing, entryJson);
+      final saved = await prefs.setStringList(_pendingKey, queue);
+      if (saved) {
+        await _scheduleNativeOfflineFlush();
+      }
+      return saved;
     } catch (_) {
       return false;
     }
@@ -197,7 +249,11 @@ class SOSNotifier extends StateNotifier<SOSState> {
   Future<bool> _clearPendingSOS() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return await prefs.remove(_pendingKey);
+      final removed = await prefs.remove(_pendingKey);
+      if (removed) {
+        await _cancelNativeOfflineFlush();
+      }
+      return removed;
     } catch (_) {
       return false;
     }
@@ -262,11 +318,16 @@ class SOSNotifier extends StateNotifier<SOSState> {
         return;
       }
 
-      final data = jsonDecode(queue.first) as Map<String, dynamic>;
+      final parsedEntries = queue
+          .map((raw) => jsonDecode(raw) as Map<String, dynamic>)
+          .toList(growable: false);
+      final gps = parsedEntries.any((e) => e['gps'] == true);
+      final mic = parsedEntries.any((e) => e['mic'] == true);
+      final video = parsedEntries.any((e) => e['video'] == true);
       final session = await _sosRepository.startSOS(
-        gps: data['gps'] as bool,
-        mic: data['mic'] as bool,
-        video: data['video'] as bool,
+        gps: gps,
+        mic: mic,
+        video: video,
       );
 
       if (state.status != SOSStatus.queuedOffline) {
@@ -287,6 +348,9 @@ class SOSNotifier extends StateNotifier<SOSState> {
       }
 
       final saved = await prefs.remove(_pendingKey);
+      if (saved) {
+        await _cancelNativeOfflineFlush();
+      }
       if (!saved) {
         try {
           await _sosRepository.endSession(session.id);
@@ -296,9 +360,9 @@ class SOSNotifier extends StateNotifier<SOSState> {
           _flushTimer = null;
           await _confirmActiveSession(
             session,
-            gps: data['gps'] as bool,
-            mic: data['mic'] as bool,
-            video: data['video'] as bool,
+            gps: gps,
+            mic: mic,
+            video: video,
           );
           state = state.copyWith(
             message:
@@ -312,9 +376,9 @@ class SOSNotifier extends StateNotifier<SOSState> {
       _flushTimer = null;
       await _confirmActiveSession(
         session,
-        gps: data['gps'] as bool,
-        mic: data['mic'] as bool,
-        video: data['video'] as bool,
+        gps: gps,
+        mic: mic,
+        video: video,
       );
     } catch (e) {
       _logger.w('_flushPendingSOS: gagal memproses antrean SOS tertunda: $e');
@@ -329,30 +393,55 @@ class SOSNotifier extends StateNotifier<SOSState> {
         _flushTimer?.cancel();
         _flushTimer = null;
         await _clearPendingSOS();
-        state = state.copyWith(
-          status: SOSStatus.active,
-          activeSession: active,
-          clearMessage: true,
-        );
-        _startSessionTimers(active.id);
-        if (active.gpsEnabled) {
-          _startLocationStreaming(active.id);
-        }
-        // Resume siaran audio-only WebRTC jika session aktif sebelumnya (SG-09)
-        if (active.micEnabled && !active.videoEnabled) {
-          final success = await _startAudioOnlyBroadcast(active.id);
+        if (shouldRequireSosResumeConfirmation(startedAt: active.startedAt)) {
           state = state.copyWith(
-            isAudioStreaming: success,
-            micPermissionDenied: !success,
+            status: SOSStatus.active,
+            activeSession: active,
+            needsResumeConfirmation: true,
+            isGpsStreaming: false,
+            isAudioStreaming: false,
+            clearMessage: true,
           );
+          return true;
         }
-        _startAccelerometerWatch();
+        await _resumeSessionStreams(active);
         return true;
       }
     } catch (_) {
       // Supabase is not initialized, ignore safely.
     }
     return false;
+  }
+
+  /// Konfirmasi eksplisit pengguna untuk melanjutkan sesi SOS lama (> 30 menit) (`SG-02`).
+  Future<void> confirmResumeActiveSOS() async {
+    final active = state.activeSession;
+    if (state.status != SOSStatus.active || active == null) return;
+    await _resumeSessionStreams(active);
+  }
+
+  Future<void> _resumeSessionStreams(SOSSession active) async {
+    state = state.copyWith(
+      status: SOSStatus.active,
+      activeSession: active,
+      needsResumeConfirmation: false,
+      isGpsStreaming: active.gpsEnabled,
+      isVideoStreaming: active.videoEnabled,
+      clearMessage: true,
+    );
+    _startSessionTimers(active.id);
+    if (active.gpsEnabled) {
+      _startLocationStreaming(active.id);
+    }
+    // Resume siaran audio-only WebRTC jika session aktif sebelumnya (SG-09)
+    if (active.micEnabled && !active.videoEnabled) {
+      final success = await _startAudioOnlyBroadcast(active.id);
+      state = state.copyWith(
+        isAudioStreaming: success,
+        micPermissionDenied: !success,
+      );
+    }
+    _startAccelerometerWatch();
   }
 
   /// Aktivasi SOS: mulai session, GPS, dan mic (jika diizinkan guardian).

@@ -82,6 +82,23 @@ class TripGuardianPermission {
   }
 }
 
+/// Menghitung deadline UTC ISO-8601 trip hari ini dari [expectedTime] (`HH:mm`) + [gracePeriodMinutes] (`SG-01`).
+DateTime? computeTripDeadlineUtc({
+  required String? expectedTime,
+  required int gracePeriodMinutes,
+  DateTime? referenceLocalNow,
+}) {
+  if (expectedTime == null || expectedTime.trim().isEmpty) return null;
+  final parts = expectedTime.trim().split(':');
+  if (parts.length < 2) return null;
+  final hour = int.tryParse(parts[0]);
+  final minute = int.tryParse(parts[1]);
+  if (hour == null || minute == null) return null;
+  final now = referenceLocalNow ?? DateTime.now();
+  final expectedLocal = DateTime(now.year, now.month, now.day, hour, minute);
+  return expectedLocal.add(Duration(minutes: gracePeriodMinutes)).toUtc();
+}
+
 class UserTrip {
   final String id;
   final String userId;
@@ -105,6 +122,7 @@ class UserTrip {
   final DateTime? activeDate;
   final DateTime? lastTriggeredAt;
   final DateTime? snoozedUntil;
+  final DateTime? deadlineAt;
 
   const UserTrip({
     required this.id,
@@ -122,6 +140,7 @@ class UserTrip {
     this.activeDate,
     this.lastTriggeredAt,
     this.snoozedUntil,
+    this.deadlineAt,
   });
 
   /// Compatibility getter for activeDays
@@ -186,6 +205,9 @@ class UserTrip {
           : null,
       snoozedUntil: json['snoozed_until'] != null
           ? DateTime.tryParse(json['snoozed_until'] as String)
+          : null,
+      deadlineAt: json['deadline_at'] != null
+          ? DateTime.tryParse(json['deadline_at'] as String)
           : null,
     );
   }

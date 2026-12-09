@@ -66,6 +66,11 @@ class TripRepository {
         ? recurrenceDays
         : (activeDays ?? const [1, 2, 3, 4, 5, 6, 7]);
 
+    final deadlineAtUtc = computeTripDeadlineUtc(
+      expectedTime: expectedTime,
+      gracePeriodMinutes: gracePeriodMinutes,
+    );
+
     final tripData = {
       'user_id': userId,
       'title': title,
@@ -80,6 +85,8 @@ class TripRepository {
       'recurrence_days': days,
       'active_days': days,
       'status': TripStatus.scheduled.name,
+      if (deadlineAtUtc != null) 'deadline_at': deadlineAtUtc.toIso8601String(),
+      'timezone_offset_minutes': DateTime.now().timeZoneOffset.inMinutes,
     };
 
     final tripRes = await _supabaseService.client
@@ -199,8 +206,12 @@ class TripRepository {
     await _supabaseService.client.from('user_trips').update({
       'status': status.name,
       'active_date': todayDateOnly.toIso8601String(),
-      'last_triggered_at': today.toIso8601String(),
-      if (snoozedUntil != null) 'snoozed_until': snoozedUntil.toIso8601String(),
+      'last_triggered_at': today.toUtc().toIso8601String(),
+      'timezone_offset_minutes': today.timeZoneOffset.inMinutes,
+      if (snoozedUntil != null) ...{
+        'snoozed_until': snoozedUntil.toUtc().toIso8601String(),
+        'deadline_at': snoozedUntil.toUtc().toIso8601String(),
+      },
       if (status != TripStatus.snoozed) 'snoozed_until': null,
     }).eq('id', tripId);
   }

@@ -49,6 +49,23 @@ bool canGuardianJoinSosMediaStream({
   return permissions['video'] == true || permissions['mic'] == true;
 }
 
+/// Mengembalikan pesan peringatan jika lokasi SOS terakhir melampaui [threshold] (`SG-02`).
+String? formatStaleLocationWarning(
+  DateTime? updatedAt, {
+  DateTime? now,
+  Duration threshold = const Duration(minutes: 5),
+}) {
+  if (updatedAt == null) return null;
+  final referenceNow = (now ?? DateTime.now()).toUtc();
+  final diff = referenceNow.difference(updatedAt.toUtc());
+  if (diff <= threshold) return null;
+
+  final ageText = diff.inHours >= 1
+      ? '${diff.inHours} jam lalu'
+      : '${diff.inMinutes} menit lalu';
+  return 'Lokasi terakhir $ageText — perangkat korban mungkin offline';
+}
+
 /// Layar pembaca SOS untuk Guardian.
 ///
 /// Dibuka saat guardian mengetuk notifikasi SOS (FCM maupun realtime).
@@ -408,6 +425,37 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
                 'Diperbarui ${_formatTimestamp(_updatedAt!.toIso8601String())}',
                 style: MekaarTypography.caption.copyWith(
                   color: MekaarColors.textMutedOf(context),
+                ),
+              ),
+            ),
+
+          if (formatStaleLocationWarning(_updatedAt) case final staleWarning?)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: CustomCard(
+                margin: EdgeInsets.zero,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      MekaarIcons.warning,
+                      color: MekaarColors.stealthWarning,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        staleWarning,
+                        style: MekaarTypography.caption.copyWith(
+                          color: MekaarColors.stealthWarning,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ),

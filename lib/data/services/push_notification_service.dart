@@ -147,6 +147,12 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       await NotificationService.cancelLocalSOSNotification(
         sessionId: sessionId,
       );
+    } else if (type == 'trip_confirm' || type == 'trip_delayed') {
+      await PushNotificationService._handleTripPush(
+        type: type,
+        data: data,
+        sessionMode: sessionMode,
+      );
     } else if (type == 'device_command') {
       await DeviceCommandHandler.handle(data);
     } else {
@@ -398,6 +404,12 @@ class PushNotificationService {
           await NotificationService.cancelLocalSOSNotification(
             sessionId: sessionId,
           );
+        } else if (type == 'trip_confirm' || type == 'trip_delayed') {
+          await _handleTripPush(
+            type: type,
+            data: data,
+            sessionMode: sessionMode,
+          );
         } else if (type == 'device_command') {
           DeviceCommandHandler.handle(data);
         } else {
@@ -620,6 +632,61 @@ class PushNotificationService {
       return normalizeSessionUnlockMode(prefs.getString(sessionUnlockModeKey));
     } catch (_) {
       return 'master';
+    }
+  }
+
+  /// Menangani push FCM check-in rute dari server (`trip_confirm` / `trip_delayed`) (`SG-01`).
+  static Future<void> _handleTripPush({
+    required String type,
+    required Map<String, dynamic> data,
+    required String sessionMode,
+  }) async {
+    final tripId = data['tripId'] as String? ?? data['trip_id'] as String?;
+    final destinationLabel =
+        data['destinationLabel'] as String? ??
+        data['destination_label'] as String? ??
+        'Tujuan';
+
+    if (type == 'trip_confirm') {
+      if (shouldSuppressNotificationForSessionMode(
+        sessionMode: sessionMode,
+        type: 'message',
+        isVaultRestricted: false,
+      )) {
+        return;
+      }
+      if (tripId == null || tripId.isEmpty) return;
+      await NotificationService.showTripConfirmationNotification(
+        tripId: tripId,
+        destinationLabel: destinationLabel,
+        graceMinutes: 0,
+      );
+      return;
+    }
+
+    if (type == 'trip_delayed') {
+      final userId = data['userId'] as String? ?? data['user_id'] as String?;
+      final isVaultRestricted = await _isVaultRestricted(
+        roomId: null,
+        actorId: userId,
+      );
+      if (shouldSuppressNotificationForSessionMode(
+        sessionMode: sessionMode,
+        type: 'sos',
+        isVaultRestricted: isVaultRestricted,
+      )) {
+        return;
+      }
+      final resolvedLocal = await resolveLocalCallerName(
+        roomId: null,
+        callerId: userId,
+        isVaultLocked: false,
+      );
+      final ownerName = resolvedLocal != 'Mekaar' ? resolvedLocal : 'Seseorang';
+      await NotificationService.showNormalNotification(
+        title: '⚠️ Terlambat Check-In — $ownerName',
+        body: '$ownerName belum mengonfirmasi tiba di $destinationLabel.',
+      );
     }
   }
 
