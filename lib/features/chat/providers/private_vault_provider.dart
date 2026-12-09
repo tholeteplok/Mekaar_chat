@@ -88,6 +88,53 @@ buildNonCloakedNotificationNameMap({
   );
 }
 
+/// Membangun peta URL avatar lokal non-Vault (`room_<id>` / `sender_<id> -> url`)
+/// yang mengecualikan 100% ruang & kontak terselubung.
+Map<String, String> buildNonCloakedAvatarUrlMap({
+  required List<Map<String, dynamic>> rooms,
+  required List<ContactItem> contacts,
+  required Set<String> cloakedRoomIds,
+  required Set<String> cloakedContactIds,
+}) {
+  final avatarUrls = <String, String>{};
+
+  bool isValidHttpUrl(String? raw) {
+    if (raw == null) return false;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return false;
+    final uri = Uri.tryParse(trimmed);
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
+  for (final r in rooms) {
+    final roomId = (r['id'] as String?)?.trim();
+    if (roomId == null || roomId.isEmpty) continue;
+    final otherUserId = (r['otherUserId'] as String?)?.trim();
+    if (cloakedRoomIds.contains(roomId) ||
+        (otherUserId != null &&
+            otherUserId.isNotEmpty &&
+            cloakedContactIds.contains(otherUserId))) {
+      continue;
+    }
+    final url = (r['avatarUrl'] as String?)?.trim();
+    if (isValidHttpUrl(url)) {
+      avatarUrls['room_$roomId'] = url!;
+    }
+  }
+
+  for (final c in contacts) {
+    if (cloakedContactIds.contains(c.contactUserId)) continue;
+    final url = c.avatarUrl?.trim();
+    if (isValidHttpUrl(url)) {
+      avatarUrls['sender_${c.contactUserId}'] = url!;
+    }
+  }
+
+  return avatarUrls;
+}
+
 /// Membangun peta ruang terbisukan (`roomId -> mutedUntilEpochMs`).
 /// `0` menandakan bisu permanen; `> 0` menandakan timestamp kedaluwarsa UTC (ms).
 /// Menyertakan seluruh ruang (termasuk Vault) karena hanya menyimpan UUID buram
@@ -135,6 +182,12 @@ void _syncNotificationNameMapIfChanged({
     cloakedContactIds: cloakedContactIds,
   );
   final mutedRooms = buildMutedRoomsMap(rooms: rooms);
+  final avatarUrls = buildNonCloakedAvatarUrlMap(
+    rooms: rooms,
+    contacts: contacts,
+    cloakedRoomIds: cloakedRoomIds,
+    cloakedContactIds: cloakedContactIds,
+  );
   final roomEntries = nameMap.roomNames.entries
       .map((e) => '${e.key}=${e.value}:${nameMap.roomIsGroup[e.key] == true}')
       .toList()
@@ -147,8 +200,12 @@ void _syncNotificationNameMapIfChanged({
       .map((e) => '${e.key}=${e.value}')
       .toList()
     ..sort();
+  final avatarEntries = avatarUrls.entries
+      .map((e) => '${e.key}=${e.value}')
+      .toList()
+    ..sort();
   final sig =
-      '${roomEntries.join('|')}#${senderEntries.join('|')}#${mutedEntries.join('|')}';
+      '${roomEntries.join('|')}#${senderEntries.join('|')}#${mutedEntries.join('|')}#${avatarEntries.join('|')}';
   if (_lastSyncedNameMapSignature == sig) return;
   _lastSyncedNameMapSignature = sig;
   unawaited(
@@ -157,6 +214,7 @@ void _syncNotificationNameMapIfChanged({
       roomIsGroup: nameMap.roomIsGroup,
       senderNames: nameMap.senderNames,
       mutedRooms: mutedRooms,
+      avatarUrls: avatarUrls,
     ),
   );
 }

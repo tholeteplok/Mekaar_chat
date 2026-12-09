@@ -691,6 +691,7 @@ class PushNotificationService {
     required Map<String, bool> roomIsGroup,
     required Map<String, String> senderNames,
     Map<String, int>? mutedRooms,
+    Map<String, String>? avatarUrls,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -709,6 +710,7 @@ class PushNotificationService {
           'roomIsGroup': roomIsGroup,
           'senderNames': senderNames,
           'mutedRooms': ?mutedRooms,
+          'avatarUrls': ?avatarUrls,
         });
       } catch (e) {
         if (e is! MissingPluginException &&

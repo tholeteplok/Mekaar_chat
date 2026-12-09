@@ -3,10 +3,18 @@ package com.mekaar.mekaar_chat
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.Log
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.Executors
 
 object AegisNativeBridge {
     private const val TAG = "AegisNativeBridge"
@@ -27,6 +35,11 @@ object AegisNativeBridge {
     private const val KEY_ROOM_IS_GROUP = "room_is_group_json"
     private const val KEY_SENDER_NAMES = "sender_names_json"
     private const val KEY_MUTED_ROOMS = "room_muted_until_json"
+    private const val KEY_AVATAR_URLS = "avatar_urls_json"
+    private const val AVATAR_CACHE_DIR = "mekaar_notif_avatars"
+    private const val MAX_AVATAR_BYTES = 512 * 1024
+    private const val AVATAR_SIZE_PX = 128
+    private val avatarExecutor = Executors.newSingleThreadExecutor()
 
     fun isDebugBuild(context: Context): Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -49,7 +62,8 @@ object AegisNativeBridge {
         roomNames: Map<String, String>?,
         roomIsGroup: Map<String, Boolean>?,
         senderNames: Map<String, String>?,
-        mutedRooms: Map<String, Long>? = null
+        mutedRooms: Map<String, Long>? = null,
+        avatarUrls: Map<String, String>? = null
     ) {
         val prefs = context.getSharedPreferences(PREFS_NAME_MAP, Context.MODE_PRIVATE)
         val editor = prefs.edit()
@@ -66,6 +80,142 @@ object AegisNativeBridge {
             editor.putString(KEY_MUTED_ROOMS, JSONObject(mutedRooms).toString())
         }
         editor.apply()
+
+        if (avatarUrls != null) {
+            val appCtx = context.applicationContext
+            avatarExecutor.execute {
+                syncAvatarCacheSync(appCtx, avatarUrls)
+            }
+        }
+    }
+
+    private fun sanitizeAvatarKey(rawKey: String): String {
+        return rawKey.replace(Regex("[^a-zA-Z0-9_-]"), "_")
+    }
+
+    private fun getAvatarCacheDir(context: Context): File {
+        val dir = File(context.cacheDir, AVATAR_CACHE_DIR)
+        if (!dir.exists()) {
+            dir.mkdirs()
+        }
+        return dir
+    }
+
+    private fun syncAvatarCacheSync(context: Context, avatarUrls: Map<String, String>) {
+        try {
+            val prefs = context.getSharedPreferences(PREFS_NAME_MAP, Context.MODE_PRIVATE)
+            val prevJsonRaw = prefs.getString(KEY_AVATAR_URLS, null)
+            val prevJson = try {
+                if (prevJsonRaw != null) JSONObject(prevJsonRaw) else JSONObject()
+            } catch (_: Exception) {
+                JSONObject()
+            }
+
+            val dir = getAvatarCacheDir(context)
+            val validFileNames = HashSet<String>()
+            val nextUrlsJson = JSONObject()
+
+            for ((rawKey, url) in avatarUrls) {
+                if (rawKey.isBlank() || url.isBlank()) continue
+                val safeKey = sanitizeAvatarKey(rawKey)
+                val fileName = "$safeKey.png"
+                validFileNames.add(fileName)
+                nextUrlsJson.put(rawKey, url)
+
+                val outFile = File(dir, fileName)
+                val prevUrl = prevJson.optString(rawKey, "")
+                if (outFile.exists() && prevUrl == url) {
+                    continue
+                }
+
+                downloadAndSaveAvatar(url, outFile)
+            }
+
+            // Hapus avatar lama / kontak yang baru dipindahkan ke Vault
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && !validFileNames.contains(file.name)) {
+                    file.delete()
+                }
+            }
+
+            prefs.edit().putString(KEY_AVATAR_URLS, nextUrlsJson.toString()).apply()
+        } catch (_: Exception) {}
+    }
+
+    private fun downloadAndSaveAvatar(rawUrl: String, outFile: File) {
+        var conn: HttpURLConnection? = null
+        try {
+            val parsed = URL(rawUrl)
+            if (parsed.protocol != "http" && parsed.protocol != "https") return
+            conn = (parsed.openConnection() as? HttpURLConnection) ?: return
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.instanceFollowRedirects = true
+            if (conn.responseCode !in 200..299) return
+
+            val buffer = ByteArrayOutputStream()
+            conn.inputStream.use { input ->
+                val chunk = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(chunk)
+                    if (read == -1) break
+                    total += read
+                    if (total > MAX_AVATAR_BYTES) return
+                    buffer.write(chunk, 0, read)
+                }
+            }
+            val bytes = buffer.toByteArray()
+            val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return
+            val scaled = if (decoded.width > AVATAR_SIZE_PX || decoded.height > AVATAR_SIZE_PX) {
+                val aspect = decoded.width.toFloat() / decoded.height.coerceAtLeast(1)
+                val (tw, th) = if (aspect >= 1f) {
+                    AVATAR_SIZE_PX to (AVATAR_SIZE_PX / aspect).toInt().coerceAtLeast(1)
+                } else {
+                    (AVATAR_SIZE_PX * aspect).toInt().coerceAtLeast(1) to AVATAR_SIZE_PX
+                }
+                Bitmap.createScaledBitmap(decoded, tw, th, true).also {
+                    if (it != decoded) decoded.recycle()
+                }
+            } else {
+                decoded
+            }
+            FileOutputStream(outFile).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 90, fos)
+            }
+            scaled.recycle()
+        } catch (_: Exception) {
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * Memuat bitmap avatar non-Vault dari cache disk secara 0ms.
+     */
+    fun loadCachedAvatarBitmap(context: Context, key: String): Bitmap? {
+        if (key.isBlank()) return null
+        return try {
+            val dir = File(context.cacheDir, AVATAR_CACHE_DIR)
+            if (!dir.exists()) return null
+            val file = File(dir, "${sanitizeAvatarKey(key)}.png")
+            if (!file.exists() || !file.isFile) return null
+            BitmapFactory.decodeFile(file.absolutePath)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Menghapus seluruh bitmap avatar cache lokal (logout / mode duress).
+     */
+    fun clearAvatarCache(context: Context) {
+        try {
+            val dir = File(context.cacheDir, AVATAR_CACHE_DIR)
+            if (dir.exists()) {
+                dir.deleteRecursively()
+            }
+        } catch (_: Exception) {}
     }
 
     /**
@@ -206,6 +356,7 @@ object AegisNativeBridge {
             editor.remove(KEY_HIDDEN_ROOMS)
             editor.remove(KEY_HIDDEN_CONTACTS)
             editor.putBoolean(KEY_VAULT_UNLOCKED, false)
+            clearAvatarCache(context)
         }
         editor.apply()
         debugLog(context, TAG, "Sinkronisasi mode sesi native sukses")
@@ -241,6 +392,8 @@ object AegisNativeBridge {
             .edit()
             .clear()
             .apply()
+        clearAvatarCache(context)
+        MekaarMessageNotificationManager.clearUnreadState(context)
         debugLog(context, TAG, "Seluruh state native dibersihkan")
     }
 
