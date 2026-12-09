@@ -26,6 +26,7 @@ object AegisNativeBridge {
     private const val KEY_HIDDEN_ROOMS = "hidden_rooms_set"
     private const val KEY_HIDDEN_CONTACTS = "hidden_contacts_set"
     private const val KEY_VAULT_UNLOCKED = "vault_unlocked"
+    private const val KEY_CALL_ACTIVE = "call_active_flag"
     private const val KEY_SESSION_MODE = "session_unlock_mode"
     private const val KEY_SESSION_MODE_V2 = "sm_v2"
     private const val CODE_MODE_MASTER = "0"
@@ -378,6 +379,22 @@ object AegisNativeBridge {
             "decoy" -> "decoy"
             else -> "master"
         }
+    }
+
+    /**
+     * Menyimpan / membaca bendera status panggilan aktif untuk meredam
+     * notifikasi pesan latar belakang saat panggilan berlangsung (T29-2).
+     */
+    fun syncCallActive(context: Context, active: Boolean) {
+        context.getSharedPreferences(PREFS_VAULT, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_CALL_ACTIVE, active)
+            .apply()
+    }
+
+    fun isCallActive(context: Context): Boolean {
+        return context.getSharedPreferences(PREFS_VAULT, Context.MODE_PRIVATE)
+            .getBoolean(KEY_CALL_ACTIVE, false)
     }
 
     /**

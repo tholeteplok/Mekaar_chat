@@ -33,6 +33,24 @@ import '../../auth/providers/auth_provider.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/constants/icons.dart';
 
+/// Menentukan kebijakan layar & sensor proximity selama panggilan (T28-3).
+/// - Panggilan tidak aktif atau diminimalkan (PiP): lepas proximity & keep-screen-on.
+/// - Panggilan aktif dengan rute `earpiece` (suara maupun video): aktifkan proximity, lepas keep-screen-on.
+/// - Panggilan aktif dengan rute lain (speaker/bluetooth/wired): nonaktifkan proximity, aktifkan keep-screen-on.
+({bool enableProximity, bool keepScreenOn}) resolveCallScreenWakePolicy({
+  required bool isCallActive,
+  required bool isMinimized,
+  required String audioOutputKind,
+}) {
+  if (!isCallActive || isMinimized) {
+    return (enableProximity: false, keepScreenOn: false);
+  }
+  if (audioOutputKind == audioOutputEarpiece) {
+    return (enableProximity: true, keepScreenOn: false);
+  }
+  return (enableProximity: false, keepScreenOn: true);
+}
+
 /// Menentukan status kesiapan kontrol media (`_mediaReady`) saat state ICE/PeerConnection berubah.
 /// - `failed` / `closed` (terminal) menonaktifkan kontrol.
 /// - `disconnected` (transien jaringan) mempertahankan kontrol karena track lokal tetap aktif.
@@ -301,7 +319,30 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
     _loadAvatar();
     _initializeCall();
-    unawaited(WakelockService.enable());
+    _syncScreenAndProximityPolicy();
+  }
+
+  void _syncScreenAndProximityPolicy({bool waitForNoProximityOnDisable = false}) {
+    final policy = resolveCallScreenWakePolicy(
+      isCallActive: !_isDisposed && !_isEnding,
+      isMinimized: widget.isMinimized,
+      audioOutputKind: _activeAudioOutputKind,
+    );
+    if (policy.enableProximity) {
+      unawaited(WakelockService.disable());
+      unawaited(WakelockService.enableProximityScreenOff());
+      return;
+    }
+    unawaited(
+      WakelockService.disableProximityScreenOff(
+        waitForNoProximity: waitForNoProximityOnDisable,
+      ),
+    );
+    if (policy.keepScreenOn) {
+      unawaited(WakelockService.enable());
+    } else {
+      unawaited(WakelockService.disable());
+    }
   }
 
   @override
@@ -309,6 +350,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isMinimized && !widget.isMinimized) {
       _dismissKeyboard();
+    }
+    if (oldWidget.isMinimized != widget.isMinimized) {
+      _syncScreenAndProximityPolicy();
     }
   }
 
@@ -967,6 +1011,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
       _activeAudioOutputLabel =
           matched?.label ?? defaultAudioOutputLabel(initialKind);
     }
+    _syncScreenAndProximityPolicy();
 
     _attachAudioDeviceChangeListener();
   }
@@ -1017,6 +1062,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
             _activeAudioOutputLabel =
                 matched?.label ?? defaultAudioOutputLabel(effectiveKind);
           });
+          _syncScreenAndProximityPolicy();
         }
       },
     );
@@ -1078,6 +1124,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
         _activeAudioOutputLabel = defaultAudioOutputLabel(nextKind);
         _hasUserManuallySelectedAudioOutput = true;
       });
+      _syncScreenAndProximityPolicy();
       HapticService.trigger(MekaarHapticIntent.selection);
       return;
     }
@@ -1133,6 +1180,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
             _activeAudioOutputLabel = btDevice.label;
             _hasUserManuallySelectedAudioOutput = true;
           });
+          _syncScreenAndProximityPolicy();
           HapticService.trigger(MekaarHapticIntent.selection);
         }
       } else {
@@ -1171,6 +1219,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
       _activeAudioOutputLabel = targetDevice.label;
       _hasUserManuallySelectedAudioOutput = true;
     });
+    _syncScreenAndProximityPolicy();
     HapticService.trigger(MekaarHapticIntent.selection);
   }
 
@@ -1412,6 +1461,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
       _remoteRenderer.dispose();
       _remoteRendererInitialized = false;
     }
+    unawaited(WakelockService.disableProximityScreenOff(waitForNoProximity: true));
     unawaited(WakelockService.disable());
     super.dispose();
   }

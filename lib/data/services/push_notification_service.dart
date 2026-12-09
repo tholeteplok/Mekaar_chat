@@ -599,6 +599,7 @@ class PushNotificationService {
   }
 
   static const String sessionUnlockModeKey = 'mekaar_session_unlock_mode_v1';
+  static const String _prefCallActive = 'mekaar_call_active_v1';
   static const String _prefRoomNames = 'mekaar_notif_room_names_v1';
   static const String _prefRoomIsGroup = 'mekaar_notif_room_is_group_v1';
   static const String _prefSenderNames = 'mekaar_notif_sender_names_v1';
@@ -608,6 +609,28 @@ class PushNotificationService {
     if (mode == 'duress') return 'duress';
     if (mode == 'decoy') return 'decoy';
     return 'master';
+  }
+
+  /// Menyinkronkan bendera status panggilan aktif ke SharedPreferences Dart dan
+  /// layer native Android (`AegisNativeBridge.syncCallActive`) untuk mode senyap (T29-2).
+  static Future<void> syncCallActive(bool active) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_prefCallActive, active);
+    } catch (_) {}
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _callIntentChannel.invokeMethod('syncCallActive', {
+          'active': active,
+        });
+      } catch (e) {
+        if (e is! MissingPluginException &&
+            !e.toString().contains('MissingPluginException')) {
+          _logger.w('Gagal menyinkronkan status panggilan aktif ke native: $e');
+        }
+      }
+    }
   }
 
   /// Menyinkronkan mode unlock sesi ('master', 'decoy', atau 'duress')

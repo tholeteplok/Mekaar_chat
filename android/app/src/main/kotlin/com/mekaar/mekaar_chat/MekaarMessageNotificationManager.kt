@@ -329,9 +329,11 @@ object MekaarMessageNotificationManager {
             nonVaultSummaries.add(title to lastText)
         }
 
+        val isCallActive = AegisNativeBridge.isCallActive(context)
+
         if (nonVaultSummaries.isEmpty()) {
             // Semua ruang aktif berstatus Vault terkunci: tetap senyap & stealth di lockscreen
-            val stealthSummary = NotificationCompat.Builder(context, MESSAGE_CHANNEL_ID)
+            val stealthSummaryBuilder = NotificationCompat.Builder(context, MESSAGE_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_mekaar)
                 .setColor(0xFF136CFC.toInt())
                 .setContentTitle("Mekaar")
@@ -341,8 +343,10 @@ object MekaarMessageNotificationManager {
                 .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
                 .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setAutoCancel(true)
-                .build()
-            notificationManager.notify(SUMMARY_NOTIFICATION_ID, stealthSummary)
+            if (isCallActive) {
+                stealthSummaryBuilder.setSilent(true)
+            }
+            notificationManager.notify(SUMMARY_NOTIFICATION_ID, stealthSummaryBuilder.build())
             return
         }
 
@@ -373,6 +377,9 @@ object MekaarMessageNotificationManager {
 
         if (!hasVaultRooms) {
             summaryBuilder.setNumber(nonVaultTotalMessages)
+        }
+        if (isCallActive) {
+            summaryBuilder.setSilent(true)
         }
 
         notificationManager.notify(SUMMARY_NOTIFICATION_ID, summaryBuilder.build())
@@ -497,12 +504,19 @@ object MekaarMessageNotificationManager {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val isCallActive = AegisNativeBridge.isCallActive(context)
         val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val builder = NotificationCompat.Builder(context, targetChannelId)
             .setSmallIcon(R.drawable.ic_stat_mekaar)
             .setContentTitle(displayTitle)
             .setContentText(displayBody)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(
+                if (isCallActive) {
+                    NotificationCompat.PRIORITY_LOW
+                } else {
+                    NotificationCompat.PRIORITY_HIGH
+                }
+            )
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(if (isVaultLocked) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
@@ -511,9 +525,13 @@ object MekaarMessageNotificationManager {
             .setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_CHILDREN)
             .setContentIntent(pendingIntent)
 
-        // Pada Android pre-O, setel suara & getar secara eksplisit (tanpa DEFAULT_ALL yang menimpa getar kustom).
-        // Pada Android O+, NotificationChannel mengatur suara & getar agar tidak terjadi sinyal ganda.
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        // Gerbang Prioritas Panggilan (T29-2): senyapkan total saat panggilan aktif (tetap tercatat di shade)
+        if (isCallActive) {
+            builder.setSilent(true)
+                .setOnlyAlertOnce(true)
+        } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            // Pada Android pre-O, setel suara & getar secara eksplisit (tanpa DEFAULT_ALL yang menimpa getar kustom).
+            // Pada Android O+, NotificationChannel mengatur suara & getar agar tidak terjadi sinyal ganda.
             builder.setSound(soundUri)
                 .setVibrate(longArrayOf(0, 250, 250, 250))
         }

@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.PersistableBundle
+import android.os.PowerManager
 import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
@@ -44,6 +45,7 @@ class MainActivity : FlutterActivity() {
     private var pendingRingtoneResult: MethodChannel.Result? = null
     private var callIntentChannel: MethodChannel? = null
     private var pendingCallIntentData: MutableMap<String, Any?>? = null
+    private var proximityWakeLock: PowerManager.WakeLock? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -188,6 +190,11 @@ class MainActivity : FlutterActivity() {
                         AegisNativeBridge.syncSessionMode(this@MainActivity, mode)
                         result.success(true)
                     }
+                    "syncCallActive" -> {
+                        val active = call.argument<Boolean>("active") ?: false
+                        AegisNativeBridge.syncCallActive(this@MainActivity, active)
+                        result.success(true)
+                    }
                     "clearNativeNotificationState" -> {
                         AegisNativeBridge.clearAllNativeState(this@MainActivity)
                         result.success(true)
@@ -239,6 +246,12 @@ class MainActivity : FlutterActivity() {
             when (call.method) {
                 "enable" -> updateWakelock(enabled = true, result)
                 "disable" -> updateWakelock(enabled = false, result)
+                "enableProximity" -> enableProximityWakeLock(result)
+                "disableProximity" -> {
+                    val waitForNoProximity = call.argument<Boolean>("waitForNoProximity") ?: false
+                    disableProximityWakeLock(waitForNoProximity = waitForNoProximity)
+                    result.success(true)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -421,6 +434,47 @@ class MainActivity : FlutterActivity() {
                 window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             result.success(true)
+        }
+    }
+
+    private fun enableProximityWakeLock(result: MethodChannel.Result) {
+        try {
+            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (powerManager == null ||
+                !powerManager.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)
+            ) {
+                result.success(false)
+                return
+            }
+            val wl = proximityWakeLock ?: powerManager.newWakeLock(
+                PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                "mekaar:callProximity"
+            ).apply {
+                setReferenceCounted(false)
+                proximityWakeLock = this
+            }
+            if (!wl.isHeld) {
+                wl.acquire()
+            }
+            result.success(true)
+        } catch (e: Exception) {
+            AegisNativeBridge.debugLog(this, TAG, "Gagal mengaktifkan proximity wakelock: ${e.message}")
+            result.success(false)
+        }
+    }
+
+    private fun disableProximityWakeLock(waitForNoProximity: Boolean) {
+        try {
+            val wl = proximityWakeLock ?: return
+            if (wl.isHeld) {
+                if (waitForNoProximity && Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                    wl.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+                } else {
+                    wl.release()
+                }
+            }
+        } catch (e: Exception) {
+            AegisNativeBridge.debugLog(this, TAG, "Gagal melepas proximity wakelock: ${e.message}")
         }
     }
 
@@ -899,6 +953,11 @@ class MainActivity : FlutterActivity() {
     override fun onPause() {
         super.onPause()
         AegisNativeBridge.setAppInForeground(false)
+    }
+
+    override fun onDestroy() {
+        disableProximityWakeLock(waitForNoProximity = false)
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

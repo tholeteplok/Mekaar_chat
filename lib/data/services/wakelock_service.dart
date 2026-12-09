@@ -11,9 +11,13 @@ class WakelockService {
       MethodChannel('com.mekaar.mekaar_chat/wakelock');
 
   static bool _isEnabled = false;
+  static bool _isProximityEnabled = false;
 
   /// Status apakah wakelock sedang aktif.
   static bool get isEnabled => _isEnabled;
+
+  /// Status apakah proximity screen-off wakelock sedang aktif.
+  static bool get isProximityEnabled => _isProximityEnabled;
 
   /// Mengaktifkan wakelock agar layar tetap menyala dan tidak terkena timeout kunci layar.
   static Future<void> enable() async {
@@ -40,6 +44,42 @@ class WakelockService {
       }
     } catch (e) {
       _logger.w('WakelockService: Gagal menonaktifkan wakelock: $e');
+    }
+  }
+
+  /// Mengaktifkan proximity screen-off wake lock Android (mematikan layar + sentuh saat dekat telinga).
+  static Future<bool> enableProximityScreenOff() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return false;
+    try {
+      final success = await _channel.invokeMethod<bool>('enableProximity');
+      _isProximityEnabled = success == true;
+      if (_isProximityEnabled) {
+        _logger.d('WakelockService: Proximity screen-off diaktifkan (earpiece)');
+      }
+      return _isProximityEnabled;
+    } catch (e) {
+      _logger.w('WakelockService: Gagal mengaktifkan proximity wakelock: $e');
+      return false;
+    }
+  }
+
+  /// Melepas proximity screen-off wake lock.
+  /// Jika [waitForNoProximity] true, layar baru menyala setelah ponsel dijauhkan dari telinga.
+  static Future<void> disableProximityScreenOff({
+    bool waitForNoProximity = false,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final success = await _channel.invokeMethod<bool>(
+        'disableProximity',
+        {'waitForNoProximity': waitForNoProximity},
+      );
+      if (success == true) {
+        _isProximityEnabled = false;
+        _logger.d('WakelockService: Proximity screen-off dilepas');
+      }
+    } catch (e) {
+      _logger.w('WakelockService: Gagal melepas proximity wakelock: $e');
     }
   }
 }

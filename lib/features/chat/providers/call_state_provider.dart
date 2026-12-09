@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../data/services/push_notification_service.dart';
 
 /// Provider untuk melacak ID panggilan yang sedang aktif di perangkat ini.
 /// Digunakan oleh CallInvitationListener untuk menolak panggilan masuk baru (busy)
@@ -73,6 +75,7 @@ class ActiveCallOverlayController
   ActiveCallOverlayController() : super(const ActiveCallOverlayState());
 
   void startSession(ActiveCallSession session) {
+    unawaited(PushNotificationService.syncCallActive(true));
     final current = state.session;
     if (current != null &&
         current.matchesTarget(callId: session.callId, roomId: session.roomId)) {
@@ -98,6 +101,7 @@ class ActiveCallOverlayController
   }
 
   void endSession() {
+    unawaited(PushNotificationService.syncCallActive(false));
     if (!state.hasActiveSession && !state.isMinimized) return;
     state = const ActiveCallOverlayState();
   }

@@ -24,7 +24,18 @@ import '../../settings/providers/privacy_provider.dart';
 import '../../../features/auth/providers/auth_provider.dart';
 import 'app_realtime_listener.dart';
 import 'call_invitation_listener.dart';
+import 'call_state_provider.dart';
 import 'sos_alert_listener.dart';
+
+/// Predikat gerbang T29-1: saat ada sesi panggilan aktif, presentasi notifikasi
+/// pesan foreground (banner / notifikasi lokal) diredam seluruhnya; pesan tetap
+/// masuk daftar chat dan lencana unread.
+bool shouldSuppressMessagePresentationDuringCall({
+  required bool hasActiveCallSession,
+  String? activeCallId,
+}) =>
+    hasActiveCallSession ||
+    (activeCallId != null && activeCallId.trim().isNotEmpty);
 
 /// Listener terpusat untuk notifikasi pesan masuk (Opsi A dari Implementation Plan).
 ///
@@ -348,6 +359,17 @@ class MessageNotificationListener {
     bool isEncrypted, {
     String msgType = 'text',
   }) async {
+    // Gerbang Prioritas Panggilan (T29-1): selama panggilan aktif, tekan presentasi notifikasi pesan
+    final hasActiveCallSession =
+        _ref.read(activeCallOverlayProvider).hasActiveSession;
+    final activeCallId = _ref.read(activeCallIdProvider);
+    if (shouldSuppressMessagePresentationDuringCall(
+      hasActiveCallSession: hasActiveCallSession,
+      activeCallId: activeCallId,
+    )) {
+      return;
+    }
+
     // Cek apakah room di-mute oleh user (dengan cache in-memory)
     if (await _isRoomMuted(roomId)) return;
 
