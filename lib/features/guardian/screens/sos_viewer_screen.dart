@@ -22,6 +22,7 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_badge.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mika_illustration.dart';
+import '../../../data/repositories/sos_repository.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/sos_streaming_service.dart';
 import '../../../data/services/supabase_service.dart';
@@ -29,6 +30,24 @@ import '../../../data/services/turn_credentials_service.dart';
 import '../../sos/providers/device_lost_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../../../data/services/aegis_safety_signature_service.dart';
+
+/// Memeriksa apakah guardian berhak bergabung ke stream media (video/mic) sesi SOS.
+bool canGuardianJoinSosMediaStream({
+  required String? status,
+  DateTime? expiresAt,
+  Map<String, dynamic>? permissions,
+  DateTime? now,
+}) {
+  if (!isGuardianRelationActiveAt(
+    status: status,
+    expiresAt: expiresAt,
+    now: now,
+  )) {
+    return false;
+  }
+  if (permissions == null) return false;
+  return permissions['video'] == true || permissions['mic'] == true;
+}
 
 /// Layar pembaca SOS untuk Guardian.
 ///
@@ -68,6 +87,7 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
   SosStreamingService? _streamingService;
   final RTCVideoRenderer _remoteRenderer = RTCVideoRenderer();
   SosStreamState _streamState = SosStreamState.idle;
+  String? _streamStatusNote;
   bool _hasRemoteVideo = false;
 
   @override
@@ -117,6 +137,58 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
 
       final myUserId = SupabaseService().currentUserId;
       if (myUserId != null) {
+        String? ownerId = widget.userId;
+        if (ownerId == null || ownerId.isEmpty) {
+          final sessionRow = await Supabase.instance.client
+              .from('sos_sessions')
+              .select('user_id')
+              .eq('id', widget.sessionId)
+              .maybeSingle();
+          ownerId = sessionRow?['user_id'] as String?;
+        }
+
+        if (ownerId == null || ownerId.isEmpty) {
+          if (mounted) {
+            setState(() {
+              _streamState = SosStreamState.error;
+              _streamStatusNote = 'Izin media tidak diberikan pemilik';
+            });
+          }
+          return;
+        }
+
+        if (ownerId != myUserId) {
+          final guardianRow = await Supabase.instance.client
+              .from('guardians')
+              .select('status, expires_at, permissions')
+              .eq('owner_id', ownerId)
+              .eq('guardian_id', myUserId)
+              .maybeSingle();
+
+          final rawExpiry = guardianRow?['expires_at'] as String?;
+          final expiresAt =
+              rawExpiry != null ? DateTime.tryParse(rawExpiry) : null;
+          final rawPerms = guardianRow?['permissions'];
+          final permissions = rawPerms is Map
+              ? Map<String, dynamic>.from(rawPerms)
+              : null;
+
+          final canJoin = canGuardianJoinSosMediaStream(
+            status: guardianRow?['status'] as String?,
+            expiresAt: expiresAt,
+            permissions: permissions,
+          );
+          if (!canJoin) {
+            if (mounted) {
+              setState(() {
+                _streamState = SosStreamState.error;
+                _streamStatusNote = 'Izin media tidak diberikan pemilik';
+              });
+            }
+            return;
+          }
+        }
+
         await service.joinStream(
           sessionId: widget.sessionId,
           myUserId: myUserId,
@@ -553,10 +625,11 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
                   ),
                 ),
                 Text(
-                  _streamState == SosStreamState.waitingForViewer ||
-                          _streamState == SosStreamState.connecting
-                      ? 'Menghubungkan ke siaran korban…'
-                      : 'Menunggu korban mengaktifkan kamera.',
+                  _streamStatusNote ??
+                      (_streamState == SosStreamState.waitingForViewer ||
+                              _streamState == SosStreamState.connecting
+                          ? 'Menghubungkan ke siaran korban…'
+                          : 'Menunggu korban mengaktifkan kamera.'),
                   style: MekaarTypography.caption.copyWith(
                     color: MekaarColors.textMutedOf(context),
                   ),

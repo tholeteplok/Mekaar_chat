@@ -1,6 +1,18 @@
 import '../models/sos_session_model.dart';
 import '../services/supabase_service.dart';
 
+/// Memeriksa apakah relasi guardian berstatus aktif dan belum kedaluwarsa pada [now].
+bool isGuardianRelationActiveAt({
+  required String? status,
+  DateTime? expiresAt,
+  DateTime? now,
+}) {
+  if (status != 'active') return false;
+  if (expiresAt == null) return true;
+  final referenceNow = (now ?? DateTime.now()).toUtc();
+  return expiresAt.toUtc().isAfter(referenceNow);
+}
+
 class SOSRepository {
   final SupabaseService _supabaseService;
 
@@ -256,13 +268,28 @@ class SOSRepository {
     if (userId == null) return [];
 
     try {
+      final nowUtc = DateTime.now().toUtc();
+      final nowIso = nowUtc.toIso8601String();
       final response = await _supabaseService.client
           .from('guardians')
-          .select('guardian_id')
+          .select('guardian_id, status, expires_at')
           .eq('owner_id', userId)
-          .eq('status', 'active');
+          .eq('status', 'active')
+          .or('expires_at.is.null,expires_at.gt.$nowIso');
 
-      return (response as List).map((e) => e['guardian_id'] as String).toList();
+      return (response as List)
+          .where((e) {
+            final rawExpiry = e['expires_at'] as String?;
+            final expiresAt =
+                rawExpiry != null ? DateTime.tryParse(rawExpiry) : null;
+            return isGuardianRelationActiveAt(
+              status: e['status'] as String?,
+              expiresAt: expiresAt,
+              now: nowUtc,
+            );
+          })
+          .map((e) => e['guardian_id'] as String)
+          .toList();
     } catch (_) {
       return [];
     }

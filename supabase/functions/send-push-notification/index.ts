@@ -632,12 +632,14 @@ Deno.serve(async (req: Request) => {
         victimProfile?.username ||
         "Seseorang";
 
-      // Cari semua guardian aktif
+      // Cari semua guardian aktif yang belum kedaluwarsa (SG-03)
+      const nowIso = new Date().toISOString();
       const { data: guardianRelations } = await supabaseClient
         .from("guardians")
         .select("guardian_id")
         .eq("owner_id", userId)
-        .eq("status", "active");
+        .eq("status", "active")
+        .or(`expires_at.is.null,expires_at.gt.${nowIso}`);
 
       if (!guardianRelations || guardianRelations.length === 0) {
         return new Response(

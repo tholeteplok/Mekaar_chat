@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../../data/repositories/sos_repository.dart';
 import '../../../data/services/notification_service.dart';
 import '../../../data/services/notification_dedup_service.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -35,13 +36,26 @@ class SOSAlertListener {
 
   Future<void> _loadOwnerIds(String guardianId) async {
     try {
+      final nowUtc = DateTime.now().toUtc();
+      final nowIso = nowUtc.toIso8601String();
       final response = await _ref.read(supabaseServiceProvider).client
           .from('guardians')
-          .select('owner_id')
+          .select('owner_id, status, expires_at')
           .eq('guardian_id', guardianId)
-          .eq('status', 'active');
+          .eq('status', 'active')
+          .or('expires_at.is.null,expires_at.gt.$nowIso');
 
       _cachedOwnerIds = (response as List)
+          .where((e) {
+            final rawExpiry = e['expires_at'] as String?;
+            final expiresAt =
+                rawExpiry != null ? DateTime.tryParse(rawExpiry) : null;
+            return isGuardianRelationActiveAt(
+              status: e['status'] as String?,
+              expiresAt: expiresAt,
+              now: nowUtc,
+            );
+          })
           .map((e) => e['owner_id'] as String)
           .toList();
     } catch (e) {
