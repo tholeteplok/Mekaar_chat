@@ -136,11 +136,18 @@ class MainActivity : FlutterActivity() {
                         val roomIsGroup = call.argument<Map<String, Boolean>>("roomIsGroup")
                         @Suppress("UNCHECKED_CAST")
                         val senderNames = call.argument<Map<String, String>>("senderNames")
+                        @Suppress("UNCHECKED_CAST")
+                        val mutedRoomsRaw = call.argument<Map<String, Any?>>("mutedRooms")
+                        val mutedRooms = mutedRoomsRaw?.mapNotNull { (k, v) ->
+                            val num = (v as? Number)?.toLong() ?: return@mapNotNull null
+                            k to num
+                        }?.toMap()
                         AegisNativeBridge.syncNotificationNameMap(
                             this@MainActivity,
                             roomNames,
                             roomIsGroup,
-                            senderNames
+                            senderNames,
+                            mutedRooms
                         )
                         result.success(true)
                     }

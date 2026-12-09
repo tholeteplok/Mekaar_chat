@@ -18,6 +18,7 @@ import '../services/group_sender_key_store.dart';
 import '../services/local_message_database.dart';
 import '../services/aegis_shredder_service.dart';
 import '../services/media_upload_service.dart';
+import '../services/push_notification_service.dart';
 import 'reconnect_policy.dart';
 
 /// Hasil eksekusi penghapusan riwayat room (`burn_on_exit` / `scheduled_wipe`) (P2-2).
@@ -618,6 +619,7 @@ class ChatRepository {
         'otherUsername': '',
         'otherEmail': '',
         'isMuted': item['isMuted'] as bool? ?? false,
+        'mutedUntil': item['mutedUntil'] ?? item['muted_until'],
         'isArchived': item['isArchived'] as bool? ?? false,
         'lastMessageSenderId': lastMsgSenderId,
         'lastMessageIsSending': lastMsgIsSending,
@@ -682,7 +684,7 @@ class ChatRepository {
       roomsResponse = await _supabaseService.client
           .from('room_participants')
           .select(
-            'room_id, is_muted, is_archived, chat_rooms(id, room_type, name, avatar_url, description, encryption_version)',
+            'room_id, is_muted, muted_until, is_archived, chat_rooms(id, room_type, name, avatar_url, description, encryption_version)',
           )
           .eq('profile_id', userId)
           .isFilter('deleted_at', null)
@@ -691,7 +693,7 @@ class ChatRepository {
       roomsResponse = await _supabaseService.client
           .from('room_participants')
           .select(
-            'room_id, is_muted, is_archived, chat_rooms(id, room_type, name, avatar_url, description)',
+            'room_id, is_muted, muted_until, is_archived, chat_rooms(id, room_type, name, avatar_url, description)',
           )
           .eq('profile_id', userId)
           .isFilter('deleted_at', null)
@@ -917,6 +919,7 @@ class ChatRepository {
         'otherUsername': profile?['username'] ?? '',
         'otherEmail': profile?['email'] ?? '',
         'isMuted': row['is_muted'] as bool? ?? false,
+        'mutedUntil': row['muted_until'],
         'isArchived': row['is_archived'] as bool? ?? false,
         'lastReadAt': myLastReadTime,
         'otherLastReadAt': otherLastReadAt,
@@ -2631,6 +2634,12 @@ class ChatRepository {
     await _supabaseService.client.rpc(
       'toggle_room_mute',
       params: {'p_room_id': roomId, 'p_muted': muted},
+    );
+    unawaited(
+      PushNotificationService.updateSingleRoomMuteCache(
+        roomId: roomId,
+        isMuted: muted,
+      ),
     );
   }
 

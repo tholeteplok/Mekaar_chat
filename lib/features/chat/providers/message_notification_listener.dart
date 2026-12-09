@@ -378,12 +378,14 @@ class MessageNotificationListener {
       (r) => r?['id'] == roomId,
       orElse: () => null,
     );
+    String? roomAvatarUrl;
     if (room != null) {
       isGroup = room['isGroup'] == true;
+      roomAvatarUrl = room['avatarUrl'] as String?;
       if (isGroup) {
         groupName = room['name'] as String?;
         groupAvatar = room['avatar'] as String?;
-        groupAvatarUrl = room['avatarUrl'] as String?;
+        groupAvatarUrl = roomAvatarUrl;
       }
     }
 
@@ -455,7 +457,7 @@ class MessageNotificationListener {
                     : 'G'))
             : (senderName.isNotEmpty ? senderName[0].toUpperCase() : 'U'));
 
-    final avatarUrl = isCloaked ? null : (isGroup ? groupAvatarUrl : null);
+    final avatarUrl = isCloaked ? null : (isGroup ? groupAvatarUrl : roomAvatarUrl);
 
     await NotificationService.showMessageNotification(
       title: finalTitle,
@@ -464,6 +466,7 @@ class MessageNotificationListener {
       isGroup: isGroup,
       groupName: isCloaked ? null : groupName,
       senderName: isCloaked ? null : senderName,
+      isVaultLocked: isCloaked,
       route: NotificationRoute(
         type: NotificationRouteType.message,
         roomId: roomId,

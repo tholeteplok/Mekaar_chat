@@ -88,6 +88,40 @@ buildNonCloakedNotificationNameMap({
   );
 }
 
+/// Membangun peta ruang terbisukan (`roomId -> mutedUntilEpochMs`).
+/// `0` menandakan bisu permanen; `> 0` menandakan timestamp kedaluwarsa UTC (ms).
+/// Menyertakan seluruh ruang (termasuk Vault) karena hanya menyimpan UUID buram
+/// tanpa nama atau metadata pengirim.
+Map<String, int> buildMutedRoomsMap({
+  required List<Map<String, dynamic>> rooms,
+  DateTime? now,
+}) {
+  final mutedRooms = <String, int>{};
+  final nowUtc = (now ?? DateTime.now()).toUtc();
+
+  for (final r in rooms) {
+    if (r['isMuted'] != true) continue;
+    final roomId = (r['id'] as String?)?.trim();
+    if (roomId == null || roomId.isEmpty) continue;
+
+    final rawUntil = r['mutedUntil'];
+    DateTime? mutedUntilUtc;
+    if (rawUntil is DateTime) {
+      mutedUntilUtc = rawUntil.toUtc();
+    } else if (rawUntil is String && rawUntil.trim().isNotEmpty) {
+      mutedUntilUtc = DateTime.tryParse(rawUntil.trim())?.toUtc();
+    }
+
+    if (mutedUntilUtc == null) {
+      mutedRooms[roomId] = 0;
+    } else if (mutedUntilUtc.isAfter(nowUtc)) {
+      mutedRooms[roomId] = mutedUntilUtc.millisecondsSinceEpoch;
+    }
+  }
+
+  return mutedRooms;
+}
+
 void _syncNotificationNameMapIfChanged({
   required List<Map<String, dynamic>> rooms,
   required List<ContactItem> contacts,
@@ -100,6 +134,7 @@ void _syncNotificationNameMapIfChanged({
     cloakedRoomIds: cloakedRoomIds,
     cloakedContactIds: cloakedContactIds,
   );
+  final mutedRooms = buildMutedRoomsMap(rooms: rooms);
   final roomEntries = nameMap.roomNames.entries
       .map((e) => '${e.key}=${e.value}:${nameMap.roomIsGroup[e.key] == true}')
       .toList()
@@ -108,7 +143,12 @@ void _syncNotificationNameMapIfChanged({
       .map((e) => '${e.key}=${e.value}')
       .toList()
     ..sort();
-  final sig = '${roomEntries.join('|')}#${senderEntries.join('|')}';
+  final mutedEntries = mutedRooms.entries
+      .map((e) => '${e.key}=${e.value}')
+      .toList()
+    ..sort();
+  final sig =
+      '${roomEntries.join('|')}#${senderEntries.join('|')}#${mutedEntries.join('|')}';
   if (_lastSyncedNameMapSignature == sig) return;
   _lastSyncedNameMapSignature = sig;
   unawaited(
@@ -116,6 +156,7 @@ void _syncNotificationNameMapIfChanged({
       roomNames: nameMap.roomNames,
       roomIsGroup: nameMap.roomIsGroup,
       senderNames: nameMap.senderNames,
+      mutedRooms: mutedRooms,
     ),
   );
 }

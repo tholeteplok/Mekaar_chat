@@ -179,7 +179,13 @@ object MekaarCallNotificationManager {
             .setContentText("$typeLabel masuk...")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(
+                if (isVaultLocked) {
+                    NotificationCompat.VISIBILITY_SECRET
+                } else {
+                    NotificationCompat.VISIBILITY_PUBLIC
+                }
+            )
             .setAutoCancel(false)
             .setOngoing(true)
             .setContentIntent(fullScreenPendingIntent)

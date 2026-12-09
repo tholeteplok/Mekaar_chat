@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -12,6 +13,7 @@ import '../repositories/notification_preferences_repository.dart';
 import '../repositories/trip_repository.dart';
 import '../services/supabase_service.dart';
 import 'alarm_service.dart';
+import '../../core/navigation/app_navigator.dart';
 import '../../core/services/haptic_service.dart';
 import '../../core/widgets/mekaar_in_app_notification_banner.dart';
 
@@ -780,6 +782,16 @@ class NotificationService {
     return false;
   }
 
+  /// Menentukan apakah notifikasi pesan/missed-call harus disajikan lewat
+  /// `MekaarInAppNotificationBanner` (aplikasi di depan & bukan background isolate).
+  @visibleForTesting
+  static bool shouldUseInAppBanner({required bool allowInAppBanner}) {
+    if (!allowInAppBanner) return false;
+    if (AppNavigator.currentContext == null) return false;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    return lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
   static Future<void> showMessageNotification({
     required String title,
     required String body,
@@ -789,6 +801,8 @@ class NotificationService {
     bool isGroup = false,
     String? groupName,
     String? senderName,
+    bool isVaultLocked = false,
+    bool allowInAppBanner = true,
   }) async {
     // 1. Jika ini notifikasi grup, hormati preferensi switch on/off grup pengguna
     if (isGroup) {
@@ -803,8 +817,6 @@ class NotificationService {
       } catch (_) {}
     }
 
-    final systemNotificationsEnabled = await areNotificationsEnabled();
-
     final effectiveRoute =
         route ??
         NotificationRoute(
@@ -814,24 +826,24 @@ class NotificationService {
           groupName: groupName,
         );
 
-    if (!systemNotificationsEnabled) {
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      final isForeground =
-          lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    if (shouldUseInAppBanner(allowInAppBanner: allowInAppBanner)) {
+      MekaarInAppNotificationBanner.show(
+        title: title,
+        body: body,
+        avatarInitial: effectiveRoute.chatAvatar,
+        avatarUrl: effectiveRoute.chatAvatarUrl,
+        isGroup: isGroup,
+        groupName: groupName,
+        onTap: () {
+          _onNotificationTap?.call(effectiveRoute);
+        },
+      );
+      unawaited(HapticService.trigger(MekaarHapticIntent.selection));
+      return;
+    }
 
-      if (isForeground) {
-        MekaarInAppNotificationBanner.show(
-          title: title,
-          body: body,
-          avatarInitial: effectiveRoute.chatAvatar,
-          avatarUrl: effectiveRoute.chatAvatarUrl,
-          isGroup: isGroup,
-          groupName: groupName,
-          onTap: () {
-            _onNotificationTap?.call(effectiveRoute);
-          },
-        );
-      }
+    final systemNotificationsEnabled = await areNotificationsEnabled();
+    if (!systemNotificationsEnabled) {
       return;
     }
 
@@ -859,6 +871,9 @@ class NotificationService {
         playSound: true,
         enableVibration: true,
         category: AndroidNotificationCategory.message,
+        visibility: isVaultLocked
+            ? NotificationVisibility.secret
+            : NotificationVisibility.private,
         color: const Color(0xFF007AFF),
         styleInformation: BigTextStyleInformation(
           body,
@@ -889,32 +904,32 @@ class NotificationService {
     String? roomId,
     String? callId,
     String? callerId,
+    bool allowInAppBanner = true,
   }) async {
+    if (shouldUseInAppBanner(allowInAppBanner: allowInAppBanner)) {
+      final route = NotificationRoute(
+        type: NotificationRouteType.message,
+        roomId: roomId,
+        chatName: callerName,
+        otherUserId: callerId,
+      );
+      MekaarInAppNotificationBanner.show(
+        title: 'Panggilan Tak Terjawab',
+        body:
+            '$callerName mencoba menghubungi Anda (${callType == "video" ? "Video" : "Suara"})',
+        avatarInitial: callerName.isNotEmpty
+            ? callerName[0].toUpperCase()
+            : 'U',
+        onTap: () {
+          _onNotificationTap?.call(route);
+        },
+      );
+      unawaited(HapticService.trigger(MekaarHapticIntent.warning));
+      return;
+    }
+
     final systemNotificationsEnabled = await areNotificationsEnabled();
     if (!systemNotificationsEnabled) {
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      final isForeground =
-          lifecycle == null || lifecycle == AppLifecycleState.resumed;
-
-      if (isForeground) {
-        final route = NotificationRoute(
-          type: NotificationRouteType.message,
-          roomId: roomId,
-          chatName: callerName,
-          otherUserId: callerId,
-        );
-        MekaarInAppNotificationBanner.show(
-          title: 'Panggilan Tak Terjawab',
-          body:
-              '$callerName mencoba menghubungi Anda (${callType == "video" ? "Video" : "Suara"})',
-          avatarInitial: callerName.isNotEmpty
-              ? callerName[0].toUpperCase()
-              : 'U',
-          onTap: () {
-            _onNotificationTap?.call(route);
-          },
-        );
-      }
       return;
     }
 

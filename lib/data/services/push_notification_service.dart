@@ -85,6 +85,7 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
               roomId: roomId,
               callId: callId,
               callerId: isVaultRoom ? null : callerId,
+              allowInAppBanner: false,
             );
           }
         }
@@ -191,6 +192,9 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
       final senderId = data['senderId'] as String? ?? data['sender_id'] as String?;
       final msgType = data['msgType'] as String? ?? data['msg_type'] as String?;
+      if (await PushNotificationService.isRoomMuted(roomId)) {
+        return;
+      }
       final isVaultRoom = await PushNotificationService._isVaultRestricted(
         roomId: roomId,
         actorId: senderId,
@@ -226,6 +230,8 @@ Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
         isGroup: resolved.isGroup,
         groupName: isVaultRoom ? null : resolved.groupName,
         senderName: isVaultRoom ? null : resolved.senderName,
+        isVaultLocked: isVaultRoom,
+        allowInAppBanner: false,
         route: NotificationRoute(
           type: NotificationRouteType.message,
           roomId: roomId,
@@ -595,6 +601,7 @@ class PushNotificationService {
   static const String _prefRoomNames = 'mekaar_notif_room_names_v1';
   static const String _prefRoomIsGroup = 'mekaar_notif_room_is_group_v1';
   static const String _prefSenderNames = 'mekaar_notif_sender_names_v1';
+  static const String _prefMutedRooms = 'mekaar_notif_muted_rooms_v1';
 
   static String normalizeSessionUnlockMode(String? mode) {
     if (mode == 'duress') return 'duress';
@@ -676,17 +683,22 @@ class PushNotificationService {
   }
 
   /// Menyinkronkan peta nama lokal (hanya untuk ruang & kontak NON-cloaked)
-  /// ke SharedPreferences Dart dan layer native Android (`AegisNativeBridge`).
+  /// serta peta bisu per-ruang (`roomId -> mutedUntilEpochMs`) ke SharedPreferences Dart
+  /// dan layer native Android (`AegisNativeBridge`).
   static Future<void> syncNotificationNameMap({
     required Map<String, String> roomNames,
     required Map<String, bool> roomIsGroup,
     required Map<String, String> senderNames,
+    Map<String, int>? mutedRooms,
   }) async {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_prefRoomNames, jsonEncode(roomNames));
       await prefs.setString(_prefRoomIsGroup, jsonEncode(roomIsGroup));
       await prefs.setString(_prefSenderNames, jsonEncode(senderNames));
+      if (mutedRooms != null) {
+        await prefs.setString(_prefMutedRooms, jsonEncode(mutedRooms));
+      }
     } catch (_) {}
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
@@ -695,6 +707,7 @@ class PushNotificationService {
           'roomNames': roomNames,
           'roomIsGroup': roomIsGroup,
           'senderNames': senderNames,
+          'mutedRooms': ?mutedRooms,
         });
       } catch (e) {
         if (e is! MissingPluginException &&
@@ -703,6 +716,73 @@ class PushNotificationService {
         }
       }
     }
+  }
+
+  /// Memperbarui status bisu satu ruang di cache lokal & native seketika
+  /// setelah pengguna men-toggle mute tanpa menunggu refresh inbox penuh.
+  static Future<void> updateSingleRoomMuteCache({
+    required String roomId,
+    required bool isMuted,
+    DateTime? mutedUntil,
+  }) async {
+    if (roomId.isEmpty) return;
+    final updated = <String, int>{};
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefMutedRooms);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          for (final entry in decoded.entries) {
+            final k = entry.key.toString();
+            final v = entry.value;
+            if (v is num) {
+              updated[k] = v.toInt();
+            }
+          }
+        }
+      }
+      if (!isMuted) {
+        updated.remove(roomId);
+      } else if (mutedUntil == null) {
+        updated[roomId] = 0;
+      } else {
+        updated[roomId] = mutedUntil.toUtc().millisecondsSinceEpoch;
+      }
+      await prefs.setString(_prefMutedRooms, jsonEncode(updated));
+    } catch (_) {
+      return;
+    }
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        await _callIntentChannel.invokeMethod('syncNotificationNameMap', {
+          'mutedRooms': updated,
+        });
+      } catch (_) {}
+    }
+  }
+
+  /// Memeriksa apakah ruang sedang dibisukan dari cache lokal
+  /// (`0` = permanen, `> 0` = belum kedaluwarsa terhadap `now`).
+  static Future<bool> isRoomMuted(String? roomId, {DateTime? now}) async {
+    if (roomId == null || roomId.isEmpty) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_prefMutedRooms);
+      if (raw == null || raw.isEmpty) return false;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map || !decoded.containsKey(roomId)) return false;
+      final val = decoded[roomId];
+      if (val is! num) return false;
+      final untilMs = val.toInt();
+      if (untilMs == 0) return true;
+      if (untilMs > 0) {
+        final nowMs = (now ?? DateTime.now()).toUtc().millisecondsSinceEpoch;
+        return nowMs < untilMs;
+      }
+    } catch (_) {}
+    return false;
   }
 
   /// Menyusun cuplikan isi notifikasi lokal dari kode tipe pesan (`msgType`).

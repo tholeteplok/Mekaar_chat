@@ -26,6 +26,7 @@ object AegisNativeBridge {
     private const val KEY_ROOM_NAMES = "room_names_json"
     private const val KEY_ROOM_IS_GROUP = "room_is_group_json"
     private const val KEY_SENDER_NAMES = "sender_names_json"
+    private const val KEY_MUTED_ROOMS = "room_muted_until_json"
 
     fun isDebugBuild(context: Context): Boolean =
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -47,7 +48,8 @@ object AegisNativeBridge {
         context: Context,
         roomNames: Map<String, String>?,
         roomIsGroup: Map<String, Boolean>?,
-        senderNames: Map<String, String>?
+        senderNames: Map<String, String>?,
+        mutedRooms: Map<String, Long>? = null
     ) {
         val prefs = context.getSharedPreferences(PREFS_NAME_MAP, Context.MODE_PRIVATE)
         val editor = prefs.edit()
@@ -60,7 +62,31 @@ object AegisNativeBridge {
         if (senderNames != null) {
             editor.putString(KEY_SENDER_NAMES, JSONObject(senderNames).toString())
         }
+        if (mutedRooms != null) {
+            editor.putString(KEY_MUTED_ROOMS, JSONObject(mutedRooms).toString())
+        }
         editor.apply()
+    }
+
+    /**
+     * Memeriksa apakah ruang dibisukan (permanen: 0L, atau berjangka: > nowMs).
+     */
+    fun isRoomMuted(
+        context: Context,
+        roomId: String?,
+        nowMs: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (roomId.isNullOrEmpty()) return false
+        return try {
+            val raw = context.getSharedPreferences(PREFS_NAME_MAP, Context.MODE_PRIVATE)
+                .getString(KEY_MUTED_ROOMS, null) ?: return false
+            val json = JSONObject(raw)
+            if (!json.has(roomId)) return false
+            val untilMs = json.optLong(roomId, -1L)
+            untilMs == 0L || (untilMs > 0L && nowMs < untilMs)
+        } catch (_: Exception) {
+            false
+        }
     }
 
     fun resolveRoomName(context: Context, roomId: String?): String? {

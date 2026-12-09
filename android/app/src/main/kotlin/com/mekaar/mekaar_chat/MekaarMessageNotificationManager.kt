@@ -95,6 +95,12 @@ object MekaarMessageNotificationManager {
         val senderId = data["senderId"] ?: data["sender_id"]
         val msgType = data["msgType"] ?: data["msg_type"]
 
+        // Gerbang Bisu Per-Ruang (NU-01): hormati bisu permanen maupun berjangka (muted_until)
+        if (AegisNativeBridge.isRoomMuted(context, roomId)) {
+            AegisNativeBridge.debugLog(context, TAG, "Ruang dibisukan oleh pengguna. Lewati notifikasi pesan.")
+            return
+        }
+
         // Gerbang 1 (Prioritas Tertinggi): Cek penyamaran Vault Terkunci (tidak boleh dilewati peta nama)
         val isVaultLocked = AegisNativeBridge.isRoomVaultLocked(context, roomId, senderId)
 
