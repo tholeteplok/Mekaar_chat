@@ -201,24 +201,29 @@ void main() {
       expect(tripRepo, contains("'deadline_at'"));
     });
 
-    test('Android WorkManager & klien UI Wave 3 terpasang lengkap', () {
+    test('Android JobScheduler & klien UI Wave 3 terpasang lengkap', () {
       final gradle = File('android/app/build.gradle.kts').readAsStringSync();
-      final worker = File('android/app/src/main/kotlin/com/mekaar/mekaar_chat/SosOfflineFlushWorker.kt').readAsStringSync();
+      final manifest = File('android/app/src/main/AndroidManifest.xml').readAsStringSync();
+      final jobService = File('android/app/src/main/kotlin/com/mekaar/mekaar_chat/SosOfflineFlushJobService.kt').readAsStringSync();
       final mainActivity = File('android/app/src/main/kotlin/com/mekaar/mekaar_chat/MainActivity.kt').readAsStringSync();
       final sosProvider = File('lib/features/sos/providers/sos_provider.dart').readAsStringSync();
       final sosActiveScreen = File('lib/features/sos/screens/sos_active_screen.dart').readAsStringSync();
       final sosViewerScreen = File('lib/features/guardian/screens/sos_viewer_screen.dart').readAsStringSync();
 
-      expect(gradle, contains('androidx.work:work-runtime-ktx'));
-      expect(worker, contains('NetworkType.CONNECTED'));
-      expect(worker, contains('flutter.pending_sos_queue'));
-      expect(worker, contains('AndroidKeyStore'));
-      expect(worker, contains('AES/GCM/NoPadding'));
-      expect(worker, contains('/rest/v1/sos_sessions'));
-      expect(worker, contains('/auth/v1/token?grant_type=refresh_token'));
-      expect(worker, contains('Result.retry()'));
-      expect(mainActivity, contains('"scheduleSosOfflineFlush" ->'));
-      expect(mainActivity, contains('"cancelSosOfflineFlush" ->'));
+      expect(gradle, isNot(contains('androidx.work:work-runtime-ktx')));
+      expect(manifest, contains('com.mekaar.mekaar_chat.SosOfflineFlushJobService'));
+      expect(manifest, contains('android.permission.BIND_JOB_SERVICE'));
+      expect(jobService, contains('JobService'));
+      expect(jobService, contains('JobScheduler'));
+      expect(jobService, contains('NETWORK_TYPE_ANY'));
+      expect(jobService, contains('flutter.pending_sos_queue'));
+      expect(jobService, contains('AndroidKeyStore'));
+      expect(jobService, contains('AES/GCM/NoPadding'));
+      expect(jobService, contains('/rest/v1/sos_sessions'));
+      expect(jobService, contains('/auth/v1/token?grant_type=refresh_token'));
+      expect(jobService, contains('jobFinished(params, needsReschedule)'));
+      expect(mainActivity, contains('SosOfflineFlushJobService.schedule('));
+      expect(mainActivity, contains('SosOfflineFlushJobService.cancel('));
       expect(sosProvider, contains('scheduleSosOfflineFlush'));
       expect(sosProvider, contains('confirmResumeActiveSOS'));
       expect(sosProvider, contains('hasAnyActiveGuardianWithMicPermission'));
