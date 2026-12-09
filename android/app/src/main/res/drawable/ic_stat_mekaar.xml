@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Siluet monokrom logo Mekaar (dua lobus atas dengan dua lubang mata) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M4.2,17.2C4.2,19.1 4.8,20.2 6.8,20.2L10.6,20.2C16.2,20.2 20.4,16.1 20.4,10.6C20.4,6.4 18.1,4.0 15.6,4.0C14.1,4.0 13.0,5.1 12.0,6.2C11.0,5.1 9.9,4.0 8.4,4.0C5.9,4.0 4.2,6.4 4.2,10.4ZM8.5,8.7A1.8,1.8 0 1,0 8.5,12.3A1.8,1.8 0 1,0 8.5,8.7ZM15.5,8.7A1.8,1.8 0 1,0 15.5,12.3A1.8,1.8 0 1,0 15.5,8.7Z" />
+</vector>

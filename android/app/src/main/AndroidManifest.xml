@@ -82,6 +82,13 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_mekaar" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_color"
+            android:resource="@color/mekaar_notification_accent" />
         
         <!-- UCropActivity required by image_cropper package -->
         <activity
@@ -103,6 +110,11 @@
         <!-- Receiver for handling call actions like Decline/Dismiss without waking Flutter -->
         <receiver
             android:name="com.mekaar.mekaar_chat.MekaarCallActionReceiver"
+            android:exported="false" />
+
+        <!-- Receiver for handling message actions like Mark Read without waking Flutter -->
+        <receiver
+            android:name="com.mekaar.mekaar_chat.MekaarMessageActionReceiver"
             android:exported="false" />
 
         <!-- Custom Firebase Messaging Receiver intercepting high-priority calls & SOS -->

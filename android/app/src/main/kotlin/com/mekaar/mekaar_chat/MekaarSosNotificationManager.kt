@@ -94,7 +94,8 @@ object MekaarSosNotificationManager {
             ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
 
         val builder = NotificationCompat.Builder(context, SOS_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_mekaar)
+            .setColor(0xFFE53935.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -108,7 +109,7 @@ object MekaarSosNotificationManager {
             .setSound(alarmUri)
             .setVibrate(longArrayOf(0, 500, 200, 500, 200, 1000))
             .addAction(
-                android.R.drawable.ic_dialog_map,
+                R.drawable.ic_notif_map_pin,
                 "Lihat Lokasi",
                 pendingIntent
             )

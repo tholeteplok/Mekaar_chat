@@ -9,6 +9,7 @@ import 'package:logger/logger.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import '../../core/constants/colors.dart';
 import '../repositories/notification_preferences_repository.dart';
 import '../repositories/trip_repository.dart';
 import '../services/supabase_service.dart';
@@ -44,6 +45,7 @@ class NotificationRoute {
   final String? callerName;
   final String? callerAvatarUrl;
   final String? callType;
+  final bool isOutgoingCallback;
 
   // SOS
   final String? sessionId;
@@ -65,6 +67,7 @@ class NotificationRoute {
     this.callerName,
     this.callerAvatarUrl,
     this.callType,
+    this.isOutgoingCallback = false,
     this.sessionId,
     this.userId,
     this.userName,
@@ -85,6 +88,7 @@ class NotificationRoute {
     'callerName': callerName,
     'callerAvatarUrl': callerAvatarUrl,
     'callType': callType,
+    'isOutgoingCallback': isOutgoingCallback,
     'sessionId': sessionId,
     'userId': userId,
     'userName': userName,
@@ -121,6 +125,7 @@ class NotificationRoute {
         callerName: decoded['callerName'] as String?,
         callerAvatarUrl: decoded['callerAvatarUrl'] as String?,
         callType: decoded['callType'] as String?,
+        isOutgoingCallback: decoded['isOutgoingCallback'] == true,
         sessionId: decoded['sessionId'] as String?,
         userId: decoded['userId'] as String?,
         userName: decoded['userName'] as String?,
@@ -265,7 +270,7 @@ class NotificationService {
     _onCallAction = onCallAction;
     try {
       const androidSettings = AndroidInitializationSettings(
-        '@mipmap/ic_launcher',
+        '@drawable/ic_stat_mekaar',
       );
       final iosSettings = DarwinInitializationSettings(
         requestAlertPermission: true,
@@ -874,7 +879,7 @@ class NotificationService {
         visibility: isVaultLocked
             ? NotificationVisibility.secret
             : NotificationVisibility.private,
-        color: const Color(0xFF007AFF),
+        color: MekaarColors.primary,
         styleInformation: BigTextStyleInformation(
           body,
           contentTitle: title,
@@ -1100,6 +1105,69 @@ class NotificationService {
       return syncedCount;
     } catch (e) {
       _logger.w('Gagal membaca antrean tolak panggilan native: $e');
+      return 0;
+    }
+  }
+
+  /// Membaca & menyinkronkan aksi "Tandai dibaca" native (`mark_read_<roomId>`)
+  /// yang ditekan dari notifikasi saat aplikasi di background/mati (NU-04).
+  static Future<int> consumeAndSyncNativeMarkReadRooms({
+    Future<List<String>> Function()? fetchRoomIds,
+    Future<void> Function(String roomId)? markReadExecutor,
+  }) async {
+    try {
+      final List<String> roomIds;
+      if (fetchRoomIds != null) {
+        roomIds = await fetchRoomIds();
+      } else if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final raw = await const MethodChannel(
+          'com.mekaar.mekaar_chat/call_intent',
+        ).invokeListMethod<String>('consumePendingMarkReadRooms');
+        roomIds = raw ?? const <String>[];
+      } else {
+        return 0;
+      }
+
+      if (roomIds.isEmpty) return 0;
+
+      int syncedCount = 0;
+      for (final roomId in roomIds) {
+        if (roomId.trim().isEmpty) continue;
+        try {
+          if (markReadExecutor != null) {
+            await markReadExecutor(roomId);
+          } else {
+            if (!SupabaseService.isInitialized) {
+              throw StateError('Supabase belum siap');
+            }
+            final client = SupabaseService().client;
+            final userId = client.auth.currentUser?.id;
+            if (userId == null) {
+              throw StateError('Pengguna belum masuk');
+            }
+            try {
+              await client.rpc(
+                'mark_room_read',
+                params: {'room_uuid': roomId},
+              );
+            } catch (_) {
+              await client
+                  .from('room_participants')
+                  .update({
+                    'last_read_at': DateTime.now().toUtc().toIso8601String(),
+                  })
+                  .eq('room_id', roomId)
+                  .eq('profile_id', userId);
+            }
+          }
+          syncedCount++;
+        } catch (e) {
+          _logger.w('Gagal sinkronisasi tandai dibaca native ($roomId): $e');
+        }
+      }
+      return syncedCount;
+    } catch (e) {
+      _logger.w('Gagal membaca antrean tandai dibaca native: $e');
       return 0;
     }
   }

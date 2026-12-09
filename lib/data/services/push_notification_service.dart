@@ -593,6 +593,7 @@ class PushNotificationService {
       callerId: callerId,
       callerName: callerName,
       callType: callType,
+      isOutgoingCallback: action == 'callback',
     );
     onNotificationClick(route);
   }
@@ -1046,11 +1047,25 @@ class PushNotificationService {
     }
   }
 
+  @visibleForTesting
+  static bool isValidRouteTarget(NotificationRoute route) =>
+      _routeHasTarget(route);
+
+  @visibleForTesting
+  static void handleCallIntentPayloadForTest(
+    Map<String, dynamic> data,
+    Function(NotificationRoute route) onNotificationClick,
+  ) =>
+      _handleCallIntentPayload(data, onNotificationClick);
+
   static bool _routeHasTarget(NotificationRoute route) {
     switch (route.type) {
       case NotificationRouteType.message:
         return route.roomId != null && route.roomId!.isNotEmpty;
       case NotificationRouteType.call:
+        if (route.isOutgoingCallback) {
+          return route.roomId != null && route.callerId != null;
+        }
         return route.callId != null &&
             route.roomId != null &&
             route.callerId != null;

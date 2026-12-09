@@ -117,6 +117,26 @@ class MainActivity : FlutterActivity() {
                         } catch (_: Exception) {}
                         result.success(declinedIds)
                     }
+                    "consumePendingMarkReadRooms" -> {
+                        val roomIds = mutableListOf<String>()
+                        try {
+                            val prefs = getSharedPreferences(MekaarMessageActionReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                            val prefix = "mark_read_"
+                            val matchedKeys = prefs.all.keys.filter { it.startsWith(prefix) }
+                            if (matchedKeys.isNotEmpty()) {
+                                val editor = prefs.edit()
+                                for (k in matchedKeys) {
+                                    val rid = k.removePrefix(prefix)
+                                    if (rid.isNotEmpty()) {
+                                        roomIds.add(rid)
+                                    }
+                                    editor.remove(k)
+                                }
+                                editor.apply()
+                            }
+                        } catch (_: Exception) {}
+                        result.success(roomIds)
+                    }
                     "syncVaultState" -> {
                         val hiddenRoomIds = call.argument<List<String>>("hiddenRoomIds")
                         val hiddenContactUserIds = call.argument<List<String>>("hiddenContactUserIds")
@@ -960,7 +980,16 @@ class MainActivity : FlutterActivity() {
                 "com.mekaar.mekaar_chat.ACTION_ANSWER_CALL" -> "answer"
                 "com.mekaar.mekaar_chat.ACTION_VIEW_CALL" -> "view"
                 "com.mekaar.mekaar_chat.ACTION_DECLINE_CALL" -> "decline"
+                "com.mekaar.mekaar_chat.ACTION_CALLBACK_CALL" -> "callback"
                 else -> null
+            }
+
+            if (callAction == "callback") {
+                val missedNotifId = intentToProcess.getIntExtra("missedNotificationId", -1)
+                if (missedNotifId != -1) {
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                    nm.cancel(missedNotifId)
+                }
             }
 
             if (callId != null || roomId != null) {

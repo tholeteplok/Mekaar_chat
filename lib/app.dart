@@ -198,6 +198,7 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
         } catch (_) {}
         unawaited(() async {
           try {
+            await NotificationService.consumeAndSyncNativeMarkReadRooms();
             final ok = await ChatRoomsNotifier.refreshRoomsWithResult(
               ref.read(chatRoomsProvider.notifier),
               forceLoading: false,

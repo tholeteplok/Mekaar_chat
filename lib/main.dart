@@ -25,6 +25,7 @@ import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:mekaar_chat/data/services/aegis_shredder_service.dart';
+import 'package:mekaar_chat/data/services/local_message_database.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'app.dart';
 
@@ -187,6 +188,8 @@ Future<void> _initializeSecondaryServices() async {
         unawaited(NotificationService.flushPendingBackgroundActions());
         // Sinkronkan penolakan panggilan native yang ditekan saat aplikasi mati (N-05)
         unawaited(NotificationService.consumeAndSyncNativeDeclinedCalls());
+        // Sinkronkan aksi "Tandai dibaca" native yang ditekan dari notifikasi (NU-04)
+        unawaited(NotificationService.consumeAndSyncNativeMarkReadRooms());
       } catch (e) {
         logger.w('NotificationService initialization non-fatal error: $e');
       }
@@ -470,11 +473,19 @@ void handleNotificationRoute(
       final callId = route.callId;
       final roomId = route.roomId;
       final callerId = route.callerId;
-      if (callId == null || roomId == null || callerId == null) return;
+      if (roomId == null || callerId == null) return;
+      if (!route.isOutgoingCallback && callId == null) return;
 
       bool isVaultLocked = false;
+      bool isDecoyOrGuest = LocalMessageDatabase.instance.isDecoy;
       try {
         final container = ProviderScope.containerOf(context, listen: false);
+        try {
+          final authState = container.read(authProvider);
+          if (authState.isDecoyActive || authState.isDuressActive) {
+            isDecoyOrGuest = true;
+          }
+        } catch (_) {}
         final hiddenRooms =
             await PrivateContactRepository().getHiddenRoomIds();
         if (hiddenRooms.contains(roomId)) {
@@ -495,13 +506,32 @@ void handleNotificationRoute(
         return;
       }
 
+      if (route.isOutgoingCallback) {
+        if (isDecoyOrGuest || isVaultLocked) return;
+        final currentUserId = SupabaseService().currentUserId;
+        if (currentUserId == null || currentUserId.isEmpty) return;
+        Navigator.pushNamed(
+          context,
+          AppRoutes.call,
+          arguments: {
+            'roomId': roomId,
+            'chatName': route.callerName ?? 'Seseorang',
+            'callerId': currentUserId,
+            'receiverId': callerId,
+            'isCaller': true,
+            'callType': route.callType ?? 'voice',
+          },
+        );
+        return;
+      }
+
       // PENGECAHAN TRANSISI: layar panggilan masuk sengaja memakai
       // MaterialPageRoute (platform-feel slide-up ala dialer OS), bukan
       // MekaarPageRoute fade. Jangan diubah tanpa revisi design.md.
       Navigator.of(context).push(
         MaterialPageRoute(
           builder: (_) => IncomingCallScreen(
-            callId: callId,
+            callId: callId!,
             roomId: roomId,
             callerId: callerId,
             callerName: isVaultLocked

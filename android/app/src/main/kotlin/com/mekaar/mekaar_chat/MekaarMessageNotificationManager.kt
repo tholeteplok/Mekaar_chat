@@ -5,7 +5,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.graphics.Color
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
@@ -44,7 +43,7 @@ object MekaarMessageNotificationManager {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 250, 250)
                 enableLights(true)
-                lightColor = Color.BLUE
+                lightColor = 0xFF136CFC.toInt()
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             }
             notificationManager.createNotificationChannel(personalChannel)
@@ -59,7 +58,7 @@ object MekaarMessageNotificationManager {
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 250, 250)
                 enableLights(true)
-                lightColor = Color.BLUE
+                lightColor = 0xFF136CFC.toInt()
                 lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
             }
             notificationManager.createNotificationChannel(groupChannel)
@@ -183,7 +182,7 @@ object MekaarMessageNotificationManager {
 
         val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         val builder = NotificationCompat.Builder(context, targetChannelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_mekaar)
             .setContentTitle(displayTitle)
             .setContentText(displayBody)
             .setStyle(NotificationCompat.BigTextStyle().bigText(displayBody).setSummaryText(summaryText))
@@ -191,12 +190,32 @@ object MekaarMessageNotificationManager {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setVisibility(if (isVaultLocked) NotificationCompat.VISIBILITY_SECRET else NotificationCompat.VISIBILITY_PRIVATE)
             .setAutoCancel(true)
-            .setColor(0xFF007AFF.toInt())
+            .setColor(0xFF136CFC.toInt())
             .setSound(soundUri)
             .setVibrate(longArrayOf(0, 250, 250, 250))
             .setDefaults(NotificationCompat.DEFAULT_ALL)
             .setGroup(if (!roomId.isNullOrEmpty()) "room_$roomId" else "mekaar_group")
             .setContentIntent(pendingIntent)
+
+        // NU-04: Aksi cepat "Tandai dibaca" khusus ruang non-Vault agar privasi tetap terjaga
+        if (!isVaultLocked && !roomId.isNullOrEmpty()) {
+            val markReadIntent = Intent(context, MekaarMessageActionReceiver::class.java).apply {
+                action = MekaarMessageActionReceiver.ACTION_MARK_READ
+                putExtra("roomId", roomId)
+                AegisNativeBridge.attachIntentNonce(context, this)
+            }
+            val markReadPendingIntent = PendingIntent.getBroadcast(
+                context,
+                notificationId + 1,
+                markReadIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                R.drawable.ic_notif_check,
+                "Tandai dibaca",
+                markReadPendingIntent
+            )
+        }
 
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager

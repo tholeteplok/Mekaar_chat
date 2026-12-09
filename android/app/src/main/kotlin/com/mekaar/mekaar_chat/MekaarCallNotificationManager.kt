@@ -11,6 +11,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.Person
 
 object MekaarCallNotificationManager {
     private const val TAG = "MekaarCallNotif"
@@ -172,13 +173,18 @@ object MekaarCallNotificationManager {
         )
 
         val defaultRingtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        val callerPerson = Person.Builder()
+            .setName(callerName)
+            .setImportant(true)
+            .build()
 
         val builder = NotificationCompat.Builder(context, CALL_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_mekaar)
             .setContentTitle(callerName)
             .setContentText("$typeLabel masuk...")
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setCategory(NotificationCompat.CATEGORY_CALL)
+            .setColor(0xFF136CFC.toInt())
             .setVisibility(
                 if (isVaultLocked) {
                     NotificationCompat.VISIBILITY_SECRET
@@ -192,15 +198,12 @@ object MekaarCallNotificationManager {
             .setFullScreenIntent(fullScreenPendingIntent, true)
             .setSound(defaultRingtoneUri)
             .setVibrate(longArrayOf(0, 1000, 1000, 1000, 1000, 1000))
-            .addAction(
-                android.R.drawable.ic_menu_close_clear_cancel,
-                "Tolak",
-                declinePendingIntent
-            )
-            .addAction(
-                android.R.drawable.ic_menu_call,
-                "Terima",
-                answerPendingIntent
+            .setStyle(
+                NotificationCompat.CallStyle.forIncomingCall(
+                    callerPerson,
+                    declinePendingIntent,
+                    answerPendingIntent
+                )
             )
 
         val notificationManager =
@@ -288,13 +291,47 @@ object MekaarCallNotificationManager {
         )
 
         val builder = NotificationCompat.Builder(context, MISSED_CALL_CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_mekaar)
             .setContentTitle("Panggilan Tak Terjawab")
             .setContentText("$callerName ($typeLabel)")
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_MISSED_CALL)
+            .setVisibility(
+                if (isVaultLocked) {
+                    NotificationCompat.VISIBILITY_SECRET
+                } else {
+                    NotificationCompat.VISIBILITY_PRIVATE
+                }
+            )
+            .setColor(0xFFFF3B30.toInt())
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
+
+        // NU-06: Tombol "Panggil balik" langsung panggilan keluar (non-vault saja)
+        if (!isVaultLocked && roomId.isNotEmpty() && callerId.isNotEmpty()) {
+            val callbackIntent = Intent(context, MainActivity::class.java).apply {
+                action = "com.mekaar.mekaar_chat.ACTION_CALLBACK_CALL"
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra("roomId", roomId)
+                putExtra("callerId", callerId)
+                putExtra("callerName", callerName)
+                putExtra("callType", callType)
+                putExtra("callAction", "callback")
+                putExtra("missedNotificationId", notificationId)
+                AegisNativeBridge.attachIntentNonce(context, this)
+            }
+            val callbackPendingIntent = PendingIntent.getActivity(
+                context,
+                notificationId + 3,
+                callbackIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                R.drawable.ic_notif_call,
+                "Panggil balik",
+                callbackPendingIntent
+            )
+        }
 
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
