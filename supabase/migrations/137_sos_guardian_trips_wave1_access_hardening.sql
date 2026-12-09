@@ -62,14 +62,17 @@ CREATE POLICY "Access location pings during active SOS"
   FOR SELECT
   TO authenticated
   USING (
-    auth.uid() = user_id
-    OR EXISTS (
+    EXISTS (
       SELECT 1
       FROM public.sos_sessions s
-      WHERE s.user_id = location_pings.user_id
-        AND s.status = 'active'
-        AND (location_pings.session_id IS NULL OR s.id = location_pings.session_id)
-        AND public.is_active_unexpired_guardian(s.user_id, auth.uid(), 'gps')
+      WHERE s.id = location_pings.session_id
+        AND (
+          s.user_id = auth.uid()
+          OR (
+            s.status = 'active'
+            AND public.is_active_unexpired_guardian(s.user_id, auth.uid(), 'gps')
+          )
+        )
     )
   );
 

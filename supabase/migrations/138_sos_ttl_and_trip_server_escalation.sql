@@ -49,7 +49,7 @@ BEGIN
     AND (
       COALESCE(
         (
-          SELECT MAX(lp.created_at)
+          SELECT MAX(lp."timestamp")
           FROM public.location_pings lp
           WHERE lp.session_id = s.id
         ),
