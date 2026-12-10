@@ -20,7 +20,7 @@ class _RecordingAuthRepository extends Fake implements AuthRepository {
   Future<bool> isPINSet() async => true;
 
   @override
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount({required String password}) async {
     deleteCalled = true;
   }
 }
@@ -42,7 +42,7 @@ void main() {
         );
 
         await expectLater(
-          notifierDuress.deleteAccount(),
+          notifierDuress.deleteAccount(password: 'Pass123!'),
           throwsException,
         );
         expect(repoDuress.deleteCalled, isFalse);
@@ -57,7 +57,7 @@ void main() {
         );
 
         await expectLater(
-          notifierDecoy.deleteAccount(),
+          notifierDecoy.deleteAccount(password: 'Pass123!'),
           throwsException,
         );
         expect(repoDecoy.deleteCalled, isFalse);
@@ -74,7 +74,7 @@ void main() {
 
         final verifyStart = dart.indexOf('MekaarPinVerificationSheet.verify(');
         expect(verifyStart, greaterThan(0));
-        final deleteIdx = dart.indexOf('deleteAccount()', verifyStart);
+        final deleteIdx = dart.indexOf('deleteAccount(password:', verifyStart);
         expect(deleteIdx, greaterThan(verifyStart));
         final block = dart.substring(verifyStart, deleteIdx);
 

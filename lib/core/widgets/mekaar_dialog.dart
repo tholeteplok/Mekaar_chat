@@ -28,7 +28,8 @@ class MekaarDialog extends StatelessWidget {
   static Future<T?> showConfirmation<T>({
     required BuildContext context,
     required String title,
-    required String message,
+    String? message,
+    Widget? customContent,
     required List<Widget> actions,
     Widget? icon,
     bool barrierDismissible = true,
@@ -41,7 +42,33 @@ class MekaarDialog extends StatelessWidget {
         icon: icon,
         title: title,
         message: message,
+        customContent: customContent,
         actions: actions,
+        isDestructive: isDestructive,
+      ),
+    );
+  }
+
+  /// Menampilkan dialog terpusat untuk meminta kata sandi akun pada aksi
+  /// berisiko tinggi (mis. penghapusan akun permanen, HA-03).
+  static Future<String?> showPasswordPrompt({
+    required BuildContext context,
+    required String title,
+    required String message,
+    String hintText = 'Kata sandi akun',
+    String confirmLabel = 'Konfirmasi',
+    String cancelLabel = 'Batal',
+    bool isDestructive = true,
+  }) {
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _MekaarPasswordPromptDialog(
+        title: title,
+        message: message,
+        hintText: hintText,
+        confirmLabel: confirmLabel,
+        cancelLabel: cancelLabel,
         isDestructive: isDestructive,
       ),
     );
@@ -290,6 +317,118 @@ class MekaarDialog extends StatelessWidget {
                 )
               : null),
       actions: actions,
+    );
+  }
+}
+
+class _MekaarPasswordPromptDialog extends StatefulWidget {
+  final String title;
+  final String message;
+  final String hintText;
+  final String confirmLabel;
+  final String cancelLabel;
+  final bool isDestructive;
+
+  const _MekaarPasswordPromptDialog({
+    required this.title,
+    required this.message,
+    required this.hintText,
+    required this.confirmLabel,
+    required this.cancelLabel,
+    required this.isDestructive,
+  });
+
+  @override
+  State<_MekaarPasswordPromptDialog> createState() =>
+      _MekaarPasswordPromptDialogState();
+}
+
+class _MekaarPasswordPromptDialogState
+    extends State<_MekaarPasswordPromptDialog> {
+  late final TextEditingController _controller;
+  bool _obscure = true;
+  String? _errorText;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final raw = _controller.text;
+    if (raw.trim().isEmpty) {
+      setState(() => _errorText = 'Kata sandi wajib diisi.');
+      return;
+    }
+    Navigator.pop(context, raw);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return MekaarDialog(
+      icon: Icon(
+        MekaarIcons.lockOutline,
+        color: widget.isDestructive ? colorScheme.error : colorScheme.primary,
+      ),
+      title: widget.title,
+      isDestructive: widget.isDestructive,
+      customContent: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.message,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.45,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: MekaarSpacing.md),
+          TextField(
+            controller: _controller,
+            obscureText: _obscure,
+            autofocus: true,
+            decoration: InputDecoration(
+              labelText: widget.hintText,
+              errorText: _errorText,
+              border: const OutlineInputBorder(),
+              suffixIcon: IconButton(
+                icon: Icon(_obscure ? MekaarIcons.eye : MekaarIcons.eyeOff),
+                tooltip: _obscure
+                    ? 'Tampilkan kata sandi'
+                    : 'Sembunyikan kata sandi',
+                onPressed: () => setState(() => _obscure = !_obscure),
+              ),
+            ),
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          style: widget.isDestructive
+              ? FilledButton.styleFrom(
+                  backgroundColor: MekaarColors.sosDeep,
+                  foregroundColor: Colors.white,
+                )
+              : null,
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }

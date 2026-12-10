@@ -230,6 +230,16 @@ class GroupE2eeService {
     await getOrGenerateIdentityKeyPair(userId: userId);
   }
 
+  /// Menghapus permanen seed identitas Ed25519 milik [userId] dari secure
+  /// storage tanpa membuat ulang kunci baru (dipakai saat hapus akun, HA-08).
+  Future<void> deleteLocalIdentity({String? userId}) async {
+    _identityKeyPair = null;
+    final storageKey = _getStorageKey(userId);
+    await _secureStorage
+        .delete(key: storageKey)
+        .timeout(const Duration(seconds: 2));
+  }
+
   Future<SenderKeyRecord> _generateSenderKeyUnlocked(
     String groupId, {
     int keyId = 1,

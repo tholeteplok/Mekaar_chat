@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:logger/logger.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../models/vault_item.dart';
 import 'aegis_memory_guard_service.dart';
+import 'aegis_shredder_service.dart';
 import 'aegis_stream_cipher_service.dart';
 import 'database_key_service.dart';
 
@@ -407,5 +409,50 @@ class LocalVaultDatabase {
       _db = null;
       _dbInitCompleter = null;
     }
+  }
+
+  /// Menghapus seluruh berkas database SQLCipher brankas (Master, Guest, Duress)
+  /// beserta folder berkas brankas terenkripsi (`vault_files`) saat hapus akun (HA-08).
+  Future<void> wipeAllSpaces() async {
+    try {
+      await close();
+    } catch (e) {
+      _logger.w('Gagal menutup koneksi brankas saat wipe: $e');
+    }
+
+    try {
+      final dbPath = await getDatabasesPath();
+      for (final space in VaultSpace.values) {
+        final basePath = '$dbPath/${space.dbFileName}';
+        for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+          final file = File('$basePath$suffix');
+          try {
+            if (await file.exists()) {
+              await AegisShredderService.instance.shredFile(file.path);
+              if (await file.exists()) {
+                await file.delete();
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+
+    try {
+      final appDocDir = await getApplicationDocumentsDirectory();
+      final vaultRoot = Directory('${appDocDir.path}/vault_files');
+      if (await vaultRoot.exists()) {
+        await for (final entity in vaultRoot.list(recursive: true, followLinks: false)) {
+          if (entity is File) {
+            try {
+              await AegisShredderService.instance.shredFile(entity.path);
+            } catch (_) {}
+          }
+        }
+        if (await vaultRoot.exists()) {
+          await vaultRoot.delete(recursive: true);
+        }
+      }
+    } catch (_) {}
   }
 }

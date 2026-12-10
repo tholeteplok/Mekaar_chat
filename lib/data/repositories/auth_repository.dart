@@ -15,6 +15,8 @@ import '../services/e2ee_service.dart';
 import '../services/group_e2ee_service.dart';
 import '../services/group_key_distribution_service.dart';
 import '../services/local_message_database.dart';
+import '../services/local_storage_usage_service.dart';
+import '../services/local_vault_database.dart';
 import '../services/supabase_service.dart';
 import '../services/turn_credentials_service.dart';
 import 'device_repository.dart';
@@ -579,52 +581,153 @@ class AuthRepository {
     }
   }
 
-  /// Menghapus akun pengguna secara permanen dari server melalui RPC `delete_my_account`,
-  /// lalu membersihkan seluruh PIN, kunci E2EE, cache lokal, dan sesi perangkat.
-  /// Melempar exception secara fail-closed (mis. `LEGAL_HOLD_BLOCKED`) tanpa menyentuh sesi lokal.
-  Future<void> deleteAccount() async {
-    await _supabaseService.client.rpc('delete_my_account');
-
+  /// Menghapus akun pengguna secara permanen dari server melalui Edge Function
+  /// `delete-account` (wajib re-autentikasi kata sandi), lalu membersihkan tuntas
+  /// seluruh PIN, kunci privat E2EE, brankas lokal, cache media, & sesi perangkat.
+  /// Melempar exception secara fail-closed (mis. `LEGAL_HOLD_BLOCKED`,
+  /// `INVALID_PASSWORD`, `ACCOUNT_SUSPENDED`, `ACTIVE_SOS_BLOCKED`) tanpa menyentuh data lokal.
+  Future<void> deleteAccount({required String password}) async {
+    final userId = _supabaseService.currentUserId;
+    final FunctionResponse res;
     try {
-      await _secureStorage
-          .delete(key: 'pin_hash')
-          .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'duress_pin_hash')
-          .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'decoy_pin_hash')
-          .timeout(const Duration(seconds: 1));
-    } catch (_) {}
-
-    try {
-      final userId = _supabaseService.currentUserId;
-      final prefs = await SharedPreferences.getInstance();
-      if (userId != null) {
-        await prefs.remove('$_kProfileCachePrefix$userId');
-        await prefs.remove('$_kHasPinSetPrefix$userId');
-        for (final key in prefs.getKeys().toList()) {
-          if (key.startsWith('e2ee_key_trust_${userId}_') ||
-              key.startsWith('pinned_rooms_${userId}_') ||
-              key.startsWith('pr_v2_') ||
-              key.startsWith('screen_protection_room_')) {
-            await prefs.remove(key);
-          }
-        }
+      res = await _supabaseService.client.functions.invoke(
+        'delete-account',
+        body: {'password': password},
+      );
+    } on FunctionException catch (e) {
+      final details = e.details;
+      if (details is Map) {
+        final code = details['code']?.toString().trim() ?? 'DELETE_FAILED';
+        final errMsg = details['error']?.toString().trim() ??
+            e.reasonPhrase ??
+            'Gagal menghapus akun di server.';
+        throw Exception('$code: $errMsg');
       }
-      await prefs.remove(_kHasPinSetKey);
+      throw Exception(
+        'DELETE_FAILED: ${details?.toString() ?? e.reasonPhrase ?? 'Gagal menghapus akun di server.'}',
+      );
+    }
+
+    if (res.status < 200 || res.status >= 300) {
+      final data = res.data;
+      if (data is Map) {
+        final code = data['code']?.toString().trim() ?? 'DELETE_FAILED';
+        final errMsg = data['error']?.toString().trim() ??
+            'Gagal menghapus akun di server.';
+        throw Exception('$code: $errMsg');
+      }
+      throw Exception(
+        'DELETE_FAILED: Gagal menghapus akun di server (${res.status}).',
+      );
+    }
+
+    if (res.data is Map && (res.data as Map)['deleted'] != true) {
+      final data = res.data as Map;
+      final code = data['code']?.toString().trim() ?? 'DELETE_FAILED';
+      final errMsg = data['error']?.toString().trim() ??
+          'Konfirmasi penghapusan akun dari server tidak valid.';
+      throw Exception('$code: $errMsg');
+    }
+
+    await _performCompleteLocalAccountWipe(userId);
+  }
+
+  /// Pembersihan lokal tuntas pasca penghapusan akun sukses (HA-08).
+  /// Tiap komponen diisolasi agar kegagalan satu subsistem tidak menghentikan
+  /// pemusnahan kunci/data subsistem lainnya.
+  Future<void> _performCompleteLocalAccountWipe(String? userId) async {
+    const secureKeysToDelete = <String>[
+      'pin_hash',
+      'duress_pin_hash',
+      'decoy_pin_hash',
+      'pin_attempts',
+      'pin_locked_until',
+      'mekaar_vault_failed_attempts',
+      'mekaar_vault_locked_until',
+    ];
+    for (final key in secureKeysToDelete) {
+      try {
+        await _secureStorage
+            .delete(key: key)
+            .timeout(const Duration(seconds: 1));
+      } catch (e) {
+        debugPrint('DeleteAccount wipe secure key ($key) warning: $e');
+      }
+    }
+
+    if (userId != null && userId.isNotEmpty) {
+      try {
+        await E2eeService.instance.deleteLocalKeyForUser(userId);
+      } catch (e) {
+        debugPrint('DeleteAccount wipe X25519 key warning: $e');
+        E2eeService.instance.clearSession();
+      }
+
+      try {
+        await GroupE2eeService.instance.deleteLocalIdentity(userId: userId);
+      } catch (e) {
+        debugPrint('DeleteAccount wipe Ed25519 seed warning: $e');
+        GroupE2eeService.instance.clearSession();
+      }
+    } else {
       E2eeService.instance.clearSession();
       GroupE2eeService.instance.clearSession();
+    }
+
+    try {
       GroupKeyDistributionService.instance.clearSession();
       TurnCredentialsService.clearCache();
-      await LocalMessageDatabase.instance.clearAll();
     } catch (_) {}
+
+    try {
+      await LocalMessageDatabase.instance.clearAll();
+    } catch (e) {
+      debugPrint('DeleteAccount wipe LocalMessageDatabase warning: $e');
+    }
+
+    try {
+      await LocalVaultDatabase.instance.wipeAllSpaces();
+    } catch (e) {
+      debugPrint('DeleteAccount wipe LocalVaultDatabase warning: $e');
+    }
+
+    try {
+      await LocalStorageUsageService().clearMediaCache(accountId: userId);
+    } catch (e) {
+      debugPrint('DeleteAccount wipe media cache warning: $e');
+    }
+
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if (userId != null && userId.isNotEmpty) {
+        await prefs.remove('$_kProfileCachePrefix$userId');
+        await prefs.remove('$_kHasPinSetPrefix$userId');
+      }
+      await prefs.remove(_kHasPinSetKey);
+      await prefs.remove('mekaar_vault_active_slots_list');
+      await prefs.remove('mekaar_vault_pin_lock_enabled');
+      for (final key in prefs.getKeys().toList()) {
+        if ((userId != null &&
+                (key.startsWith('e2ee_key_trust_${userId}_') ||
+                    key.startsWith('pinned_rooms_${userId}_'))) ||
+            key.startsWith('pr_v2_') ||
+            key.startsWith('screen_protection_room_') ||
+            key.startsWith('mekaar_vault_slot_name_') ||
+            key.startsWith('pin_lock_')) {
+          await prefs.remove(key);
+        }
+      }
+    } catch (e) {
+      debugPrint('DeleteAccount wipe SharedPreferences warning: $e');
+    }
 
     try {
       if (SupabaseService.isInitialized) {
         await _supabaseService.client.auth.signOut();
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('DeleteAccount signOut warning: $e');
+    }
   }
 
   static const _kProfileCachePrefix = 'cached_profile_';

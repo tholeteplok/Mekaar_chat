@@ -346,6 +346,22 @@ class E2eeService {
     _lastForceRefreshAt.clear();
   }
 
+  /// Hapus permanen kunci privat identitas X25519 milik [userId] dari
+  /// secure storage serta bersihkan cache sesi (dipakai saat hapus akun, HA-08).
+  Future<void> deleteLocalKeyForUser(String userId) async {
+    if (userId.isEmpty) {
+      clearSession();
+      return;
+    }
+    try {
+      await _secureStorage
+          .delete(key: _storageKeyFor(userId))
+          .timeout(const Duration(seconds: 2));
+    } finally {
+      clearSession();
+    }
+  }
+
   // ── Kunci room (ECDH + HKDF) ───────────────────────────────
 
   /// Ambil/derive kunci room. Melempar [E2eeUnavailableException] bila

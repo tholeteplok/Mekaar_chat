@@ -423,6 +423,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   String _getSenderDisplayName(Message? msg) {
     if (msg == null) return '';
+    if (msg.isFromDeletedUser) return 'Pengguna Terhapus';
     final myId =
         ref.read(authProvider).user?.id ??
         Supabase.instance.client.auth.currentUser?.id;

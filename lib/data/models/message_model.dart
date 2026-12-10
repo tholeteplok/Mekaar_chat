@@ -50,6 +50,7 @@ class Message {
   });
 
   bool get isEdited => editedAt != null;
+  bool get isFromDeletedUser => senderId.isEmpty;
 
   factory Message.fromJson(Map<String, dynamic> json) {
     // Parse message type safely
@@ -78,7 +79,7 @@ class Message {
     return Message(
       id: json['id'] as String,
       roomId: json['room_id'] as String,
-      senderId: json['sender_id'] as String,
+      senderId: (json['sender_id'] as String?) ?? '',
       content: json['content'] as String? ?? '',
       mediaUrl: json['media_url'] as String?,
       type: mType,

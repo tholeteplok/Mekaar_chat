@@ -321,9 +321,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       return;
     }
 
+    final password = await MekaarDialog.showPasswordPrompt(
+      context: context,
+      title: MekaarCopy.deleteAccountPasswordTitle,
+      message: MekaarCopy.deleteAccountPasswordMessage,
+      hintText: MekaarCopy.deleteAccountPasswordHint,
+      confirmLabel: MekaarCopy.deleteAccountPasswordAction,
+      isDestructive: true,
+    );
+
+    if (password == null || password.isEmpty || !mounted) return;
+
     try {
       final nav = Navigator.of(context);
-      await ref.read(authProvider.notifier).deleteAccount();
+      await ref.read(authProvider.notifier).deleteAccount(password: password);
       nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
     } catch (e) {
       if (mounted) {
