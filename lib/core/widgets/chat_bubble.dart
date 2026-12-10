@@ -850,6 +850,10 @@ class ChatBubble extends ConsumerWidget {
       case MessageType.text:
         if (!message.isDeleted &&
             message.content == '[mekaar_group_pending_key]') {
+          final isStalePending = DateTime.now()
+                  .toUtc()
+                  .difference(message.createdAt.toUtc()) >
+              const Duration(minutes: 5);
           return Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -861,7 +865,9 @@ class ChatBubble extends ConsumerWidget {
               const SizedBox(width: 6),
               Flexible(
                 child: Text(
-                  'Pesan terenkripsi sedang memulihkan kunci...',
+                  isStalePending
+                      ? 'Pesan terenkripsi lama tidak dapat didekripsi di perangkat ini'
+                      : 'Pesan terenkripsi sedang memulihkan kunci...',
                   style: resolveBubbleTextStyle(
                     color: MekaarColors.textMutedOf(context),
                     fontSize: 13,

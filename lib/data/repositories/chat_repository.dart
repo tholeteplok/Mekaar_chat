@@ -91,6 +91,40 @@ class ChatRepository {
   /// agar pembaruan pesan (edit / live location) otomatis membatalkan cache basi.
   final Map<String, DateTime> _decryptedUpdatedAtCache = {};
 
+  /// Cooldown throttle pemeriksaan penyusutan anggota grup (KG-02).
+  final Map<String, DateTime> _lastGroupShrinkCheckAt = {};
+
+  /// Memicu pemeriksaan rekey pasif saat keanggotaan grup v1 menyusut dengan throttle 30 detik.
+  Future<void> _checkGroupShrinkIfDue(
+    String roomId,
+    String userId, {
+    Duration cooldown = const Duration(seconds: 30),
+  }) async {
+    final now = DateTime.now().toUtc();
+    final last = _lastGroupShrinkCheckAt[roomId];
+    if (last != null && now.difference(last) < cooldown) {
+      return;
+    }
+    _lastGroupShrinkCheckAt[roomId] = now;
+    try {
+      final encVersion = await getRoomEncryptionVersion(roomId);
+      if (encVersion != 1) return;
+      final membersResp = await _supabaseService.client
+          .from('room_participants')
+          .select('profile_id')
+          .eq('room_id', roomId)
+          .isFilter('deleted_at', null);
+      final memberIds = (membersResp as List)
+          .map((r) => r['profile_id'] as String)
+          .toList();
+      await GroupKeyDistributionService.instance.checkAndRekeyIfMembershipShrunk(
+        groupId: roomId,
+        currentUserId: userId,
+        currentMemberIds: memberIds,
+      );
+    } catch (_) {}
+  }
+
   /// Ukuran jendela awal & halaman pagination pesan per room (A3).
   static const int defaultRoomPageSize = 300;
 
@@ -98,6 +132,7 @@ class ChatRepository {
   void clearSessionCaches() {
     _decryptedContentCache.clear();
     _decryptedUpdatedAtCache.clear();
+    _lastGroupShrinkCheckAt.clear();
     _roomEncryptionVersions.clear();
     _roomTypeCache.clear();
     _activeRoomMessagePools.clear();
@@ -1299,6 +1334,9 @@ class ChatRepository {
           }).toList();
 
           final isGroup = await isGroupRoom(roomId);
+          if (isGroup && msgs.isNotEmpty) {
+            unawaited(_checkGroupShrinkIfDue(roomId, userId));
+          }
           // Urutkan kronologis agar dekripsi berantai (Sender Keys) memproses counter secara berurutan
           msgs.sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
@@ -1903,6 +1941,9 @@ class ChatRepository {
       final encVersion = await getRoomEncryptionVersion(roomId);
       if (encVersion == 1) {
         try {
+          // KG-02: Pastikan penyusutan keanggotaan grup terdeteksi sebelum enkripsi pesan
+          await _checkGroupShrinkIfDue(roomId, userId);
+
           // Pemicu rotasi berkala (Temuan 3, Brief §4.4, D3: 5.000 pesan atau 30 hari)
           final ourRecord =
               await GroupE2eeService.instance.getOrGenerateOurSenderKey(roomId);

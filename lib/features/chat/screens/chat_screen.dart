@@ -231,6 +231,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   late Set<String> _hiddenCallIds;
   String? _reactionAnchorMessageId;
   PeerKeyEvaluation? _peerKeyTrust;
+  List<({String userId, String displayName, PeerKeyEvaluation evaluation})>
+  _changedGroupMemberKeys = const [];
 
   int get _autoDeleteHours => _controller.autoDeleteHours;
   int get _autoDeleteMinutes => _controller.autoDeleteMinutes;
@@ -636,6 +638,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             _resolvedAvatarUrl = gAvatarUrl;
           }
         });
+        unawaited(
+          _checkGroupMembersKeyTrust(
+            participantNames: names,
+            currentUserId: currentUserId,
+          ),
+        );
       }
     } catch (_) {}
   }
@@ -938,6 +946,78 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ed25519Verified: eval.ed25519Verified,
         );
       });
+    }
+  }
+
+  /// Mengevaluasi kunci identitas anggota grup E2EE v1 via trust store (KG-05).
+  Future<void> _checkGroupMembersKeyTrust({
+    required Map<String, String> participantNames,
+    required String? currentUserId,
+  }) async {
+    if (!mounted ||
+        !_effectiveIsGroup ||
+        LocalMessageDatabase.instance.isDecoy ||
+        GuestSessionGuard.isRestrictedSession(ref)) {
+      return;
+    }
+    final ownerId = currentUserId ?? ref.read(authProvider).user?.id ?? '';
+    if (ownerId.isEmpty) return;
+
+    final memberIds = participantNames.keys
+        .where((id) => id != ownerId)
+        .take(25)
+        .toList();
+    if (memberIds.isEmpty) return;
+
+    final changed =
+        <({String userId, String displayName, PeerKeyEvaluation evaluation})>[];
+    for (final memberId in memberIds) {
+      if (!mounted) return;
+      try {
+        final peerKeys = await E2eeService.instance.getPeerPublicKeys(memberId);
+        final peerPub = peerKeys.x25519PublicKey;
+        final peerEdPub = peerKeys.ed25519IdentityKey;
+        if (peerPub == null || peerPub.isEmpty) continue;
+        final fp = E2eeService.getPublicKeyFingerprint(peerPub);
+        if (fp.isEmpty) continue;
+        final edFp = (peerEdPub != null && peerEdPub.isNotEmpty)
+            ? E2eeService.getPublicKeyFingerprint(peerEdPub)
+            : null;
+        final eval = await E2eeKeyTrustService.instance.evaluatePeerFingerprint(
+          ownerUserId: ownerId,
+          peerUserId: memberId,
+          currentFingerprint: fp,
+          currentEd25519Fingerprint: edFp,
+        );
+        if (eval.shouldShowBanner) {
+          changed.add((
+            userId: memberId,
+            displayName: participantNames[memberId] ?? 'Anggota',
+            evaluation: eval,
+          ));
+        }
+      } catch (_) {}
+    }
+
+    if (mounted) {
+      setState(() => _changedGroupMemberKeys = changed);
+    }
+  }
+
+  Future<void> _dismissGroupKeyChangedBanner() async {
+    final ownerId = ref.read(authProvider).user?.id ?? '';
+    if (ownerId.isEmpty) return;
+    final items = List.of(_changedGroupMemberKeys);
+    for (final item in items) {
+      await E2eeKeyTrustService.instance.acknowledgeKeyChange(
+        ownerUserId: ownerId,
+        peerUserId: item.userId,
+        currentFingerprint: item.evaluation.currentFingerprint,
+        currentEd25519Fingerprint: item.evaluation.currentEd25519Fingerprint,
+      );
+    }
+    if (mounted) {
+      setState(() => _changedGroupMemberKeys = const []);
     }
   }
 
@@ -2046,7 +2126,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         MediaQuery.paddingOf(context).top + kToolbarHeight + 6.0;
     final hasOwnedLiveBanner =
         activeLiveSession != null && activeLiveSession.roomId == widget.chatId;
-    final showKeyChangedBanner = _peerKeyTrust?.shouldShowBanner == true;
+    final showKeyChangedBanner =
+        (_peerKeyTrust?.shouldShowBanner == true) ||
+        (_effectiveIsGroup && _changedGroupMemberKeys.isNotEmpty);
     final topAreaHeight =
         baseTopAreaHeight +
         (hasOwnedLiveBanner ? 52.0 : 0.0) +
@@ -2711,6 +2793,66 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           padding: EdgeInsets.zero,
                           constraints: const BoxConstraints(),
                           onPressed: _dismissKeyChangedBanner,
+                        ),
+                      ),
+                    );
+                  } else if (_effectiveIsGroup &&
+                      _changedGroupMemberKeys.isNotEmpty) {
+                    final hasVerifiedChange = _changedGroupMemberKeys.any(
+                      (item) =>
+                          item.evaluation.status ==
+                          PeerKeyTrustStatus.changedFromVerified,
+                    );
+                    final bannerColor = hasVerifiedChange
+                        ? MekaarColors.sosCoral
+                        : MekaarColors.warnAmber;
+                    final firstItem = _changedGroupMemberKeys.first;
+                    final bannerText = _changedGroupMemberKeys.length == 1
+                        ? 'Kunci identitas ${firstItem.displayName} berubah. Ketuk untuk memeriksa di detail grup.'
+                        : '${_changedGroupMemberKeys.length} anggota grup mengalami perubahan kunci identitas. Ketuk untuk memeriksa.';
+                    keyChangedBanner = GestureDetector(
+                      key: const ValueKey('group_e2ee_key_changed_banner'),
+                      onTap: () {
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.groupDetails,
+                          arguments: {
+                            'roomId': widget.chatId,
+                            'groupName': _effectiveChatName,
+                            'groupAvatarUrl': _resolvedAvatarUrl,
+                          },
+                        ).then((_) {
+                          if (mounted) unawaited(_loadGroupParticipants());
+                        });
+                      },
+                      child: MekaarBanner(
+                        color: bannerColor,
+                        icon: hasVerifiedChange
+                            ? SolarIconsBold.shieldWarning
+                            : SolarIconsOutline.shieldWarning,
+                        margin: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                        content: Text(
+                          bannerText,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: MekaarColors.textPrimaryOf(context),
+                          ),
+                        ),
+                        action: IconButton(
+                          icon: Icon(
+                            SolarIconsOutline.closeCircle,
+                            size: 18,
+                            color: MekaarColors.textMutedOf(context),
+                          ),
+                          tooltip: 'Tutup peringatan',
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          onPressed: _dismissGroupKeyChangedBanner,
                         ),
                       ),
                     );
