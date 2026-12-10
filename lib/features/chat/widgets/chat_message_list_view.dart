@@ -26,6 +26,7 @@ import '../../auth/providers/auth_provider.dart';
 import '../../settings/providers/chat_theme_provider.dart';
 import '../../settings/providers/privacy_provider.dart';
 import '../providers/chat_provider.dart';
+import '../providers/e2ee_room_status_provider.dart';
 import '../providers/forwarding_protection_provider.dart';
 import '../utils/chat_key_registry.dart';
 import 'call_history_bubble.dart';
@@ -1025,6 +1026,17 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
       _initialMessageIds.add(msg.id);
     }
 
+    final e2eeStatus = widget.isGroup
+        ? ref.watch(e2eeRoomStatusProvider(widget.chatId))
+        : null;
+    final showUnencryptedWarning =
+        widget.isGroup &&
+        e2eeStatus == E2eeRoomStatus.groupE2eeReady &&
+        !msg.isEncrypted &&
+        msg.type != MessageType.system &&
+        !msg.isDeleted &&
+        !msg.isSending;
+
     final bubble = ChatBubble(
       message: msg,
       isMe: isMe,
@@ -1056,6 +1068,7 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
       onReplyTap: widget.onReplyTap,
       highlightQuery: widget.searchQuery.isNotEmpty ? widget.searchQuery : null,
       animateEntrance: animateEntrance,
+      showUnencryptedWarning: showUnencryptedWarning,
       onEdit: (editMsg, newContent) {
         if (!actions.canEdit(editMsg, isGuardianRoom: widget.isGuardian)) {
           return;

@@ -97,6 +97,7 @@ class ChatBubble extends ConsumerWidget {
   final String? highlightQuery;
   final bool animateEntrance;
   final VoidCallback? onStopLiveLocation;
+  final bool showUnencryptedWarning;
 
   const ChatBubble({
     super.key,
@@ -130,6 +131,7 @@ class ChatBubble extends ConsumerWidget {
     this.highlightQuery,
     this.animateEntrance = false,
     this.onStopLiveLocation,
+    this.showUnencryptedWarning = false,
   });
 
   ReadReceiptStatus _getReceiptStatus() {
@@ -440,6 +442,8 @@ class ChatBubble extends ConsumerWidget {
                       spec.headerWidget!,
                     if (message.isForwarded && !isDeleted)
                       _buildForwardedTag(metaColor, fontFamily),
+                    if (showUnencryptedWarning && !isDeleted)
+                      _buildUnencryptedTag(metaColor, fontFamily),
                     if (!isMe &&
                         senderName != null &&
                         senderName!.isNotEmpty &&
@@ -571,6 +575,8 @@ class ChatBubble extends ConsumerWidget {
                     if (hasHeader) spec.headerWidget!,
                     if (message.isForwarded && !isDeleted)
                       _buildForwardedTag(metaColor, fontFamily),
+                    if (showUnencryptedWarning && !isDeleted)
+                      _buildUnencryptedTag(metaColor, fontFamily),
                     if (hasSenderName) ...[
                       if (isComic)
                         Padding(
@@ -757,20 +763,41 @@ class ChatBubble extends ConsumerWidget {
     return AnimatedPresetBubbleEntrance(spec: entranceSpec, child: bubbleBody);
   }
 
-  Widget _buildForwardedTag(Color metaColor, String? fontFamily) {
+  Widget _buildForwardedTag(Color metaColor, String? fontFamily) =>
+      _buildMetaBadgeTag(
+        icon: MekaarIcons.forward,
+        label: 'Diteruskan',
+        metaColor: metaColor,
+        fontFamily: fontFamily,
+      );
+
+  Widget _buildUnencryptedTag(Color metaColor, String? fontFamily) =>
+      _buildMetaBadgeTag(
+        icon: MekaarIcons.warningAmberRounded,
+        label: 'Tidak terenkripsi',
+        metaColor: metaColor,
+        fontFamily: fontFamily,
+      );
+
+  Widget _buildMetaBadgeTag({
+    required IconData icon,
+    required String label,
+    required Color metaColor,
+    String? fontFamily,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 4),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(
-            MekaarIcons.forward,
+            icon,
             size: 13,
             color: metaColor,
           ),
           const SizedBox(width: 4),
           Text(
-            'Diteruskan',
+            label,
             style: resolveBubbleTextStyle(
               fontSize: 11,
               fontStyle: FontStyle.italic,

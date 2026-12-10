@@ -3172,6 +3172,7 @@ class ChatRepository {
           'avatar_url': avatarUrl,
           'description': description,
           'created_by': userId,
+          'encryption_version': 1,
         })
         .select()
         .single();

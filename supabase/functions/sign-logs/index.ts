@@ -58,10 +58,40 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const MAX_EXPORT_ROWS = 5000;
+const SIGN_LOGS_RATE_LIMIT_MAX = 5;
+const SIGN_LOGS_RATE_LIMIT_WINDOW_MS = 60_000;
+const signLogsRateLimiter = new Map<string, { count: number; resetAt: number }>();
+
+function checkSignLogsRateLimit(userId: string): boolean {
+  const now = Date.now();
+  const entry = signLogsRateLimiter.get(userId);
+  if (!entry || now >= entry.resetAt) {
+    signLogsRateLimiter.set(userId, {
+      count: 1,
+      resetAt: now + SIGN_LOGS_RATE_LIMIT_WINDOW_MS,
+    });
+    return true;
+  }
+  if (entry.count >= SIGN_LOGS_RATE_LIMIT_MAX) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+function escapeCsvCell(value: unknown): string {
+  const raw = value == null
+    ? ""
+    : (typeof value === "string" ? value : JSON.stringify(value));
+  const escaped = raw.replace(/"/g, '""');
+  return /[",\r\n]/.test(escaped) ? `"${escaped}"` : escaped;
+}
+
 function hexToBytes(hex: string): Uint8Array {
   const clean = hex.trim().toLowerCase();
   if (!/^[0-9a-f]+$/.test(clean) || clean.length % 2 !== 0) {
-    throw new Error("LOG_SIGNING_ED25519_PRIVATE_KEY tidak valid (hex)");
+    throw new Error("Invalid signing key format");
   }
   const out = new Uint8Array(clean.length / 2);
   for (let i = 0; i < out.length; i++) {
@@ -81,6 +111,13 @@ Deno.serve(async (req: Request) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
+  if (req.method !== "POST") {
+    return new Response(JSON.stringify({ error: "Method not allowed" }), {
+      status: 405,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
   try {
     const authHeader = req.headers.get("Authorization");
     if (!authHeader) {
@@ -92,13 +129,11 @@ Deno.serve(async (req: Request) => {
 
     const privHex = Deno.env.get("LOG_SIGNING_ED25519_PRIVATE_KEY");
     if (!privHex) {
-      // Fail closed: jangan pernah keluarkan dokumen yang diklaim
-      // "ditandatangani" tanpa kunci penandatanganan yang benar terpasang.
+      // Fail closed tanpa membocorkan nama variabel env ke respons publik (EF-05)
+      console.error("LOG_SIGNING_ED25519_PRIVATE_KEY belum disetel");
       return new Response(
         JSON.stringify({
-          error:
-            "Server belum dikonfigurasi untuk penandatanganan log " +
-            "(LOG_SIGNING_ED25519_PRIVATE_KEY belum diset).",
+          error: "Layanan penandatanganan log belum tersedia.",
         }),
         {
           status: 500,
@@ -123,29 +158,50 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Ambil log milik user (soft-delete diabaikan)
+    if (!checkSignLogsRateLimit(user.id)) {
+      return new Response(
+        JSON.stringify({ error: "Terlalu banyak permintaan ekspor log." }),
+        {
+          status: 429,
+          headers: {
+            ...corsHeaders,
+            "Content-Type": "application/json",
+            "Retry-After": "60",
+          },
+        },
+      );
+    }
+
+    // Ambil log milik user (soft-delete diabaikan, dibatasi MAX_EXPORT_ROWS)
     const { data: logs, error } = await supabaseClient
       .from("security_logs")
       .select("id, event_type, details, created_at")
       .eq("user_id", user.id)
       .is("deleted_at", null)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      .limit(MAX_EXPORT_ROWS);
 
     if (error) {
-      return new Response(JSON.stringify({ error: error.message }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
+      console.error("sign-logs query error:", error);
+      return new Response(
+        JSON.stringify({ error: "Gagal mengambil data log keamanan" }),
+        {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        },
+      );
     }
 
     const rows = (logs as Array<Record<string, unknown>>) ?? [];
     const csvHeader = "ID,Event Type,Details,Created At";
-    const csvLines = rows.map((row) => {
-      const details = row.details
-        ? JSON.stringify(row.details).replace(/,/g, ";")
-        : "";
-      return `${row.id},${row.event_type},"${details}",${row.created_at}`;
-    });
+    const csvLines = rows.map((row) =>
+      [
+        escapeCsvCell(row.id),
+        escapeCsvCell(row.event_type),
+        escapeCsvCell(row.details),
+        escapeCsvCell(row.created_at),
+      ].join(","),
+    );
     const csv = [csvHeader, ...csvLines].join("\n");
 
     // Tanda tangan Ed25519 atas isi CSV + user id + timestamp penandatanganan.
@@ -178,9 +234,13 @@ Deno.serve(async (req: Request) => {
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   } catch (err) {
-    return new Response(JSON.stringify({ error: String(err) }), {
-      status: 500,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
+    console.error("sign-logs error:", err);
+    return new Response(
+      JSON.stringify({ error: "Terjadi kesalahan internal server" }),
+      {
+        status: 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      },
+    );
   }
 });
