@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../data/models/message_model.dart';
@@ -120,14 +119,10 @@ class MessageContextMenu extends StatelessWidget {
                     await FileExportService.resolveOrDownloadFile(message);
                 if (!context.mounted) return;
                 if (localFile != null) {
-                  final meta = message.fileMeta;
-                  final fileName = meta?.fileName ??
-                      localFile.path.split(Platform.pathSeparator).last;
                   final exported =
-                      await FileExportService.exportToMekaarDownloads(
-                    file: localFile,
-                    fileName: fileName,
-                    mimeType: meta?.mimeType,
+                      await FileExportService.exportMessageToDownloads(
+                    message,
+                    localFile,
                   );
                   if (!context.mounted) return;
                   if (exported != null) {

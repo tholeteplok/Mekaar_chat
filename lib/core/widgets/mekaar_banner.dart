@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../constants/colors.dart';
 import '../constants/dimensions.dart';
+import '../constants/icons.dart';
 import '../constants/typography.dart';
 
 /// Banner informasi/peringatan standar MEKAAR — satu bahasa untuk
@@ -132,6 +133,85 @@ class MekaarBanner extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+
+  /// Banner peringatan metadata berkas untuk pratinjau kirim Dokumen (EX-02).
+  factory MekaarBanner.documentMetadataWarning({
+    Key? key,
+    required bool hasVisualMedia,
+    VoidCallback? onSendAsMedia,
+    EdgeInsetsGeometry? margin,
+  }) {
+    if (!hasVisualMedia) {
+      return MekaarBanner(
+        key: key,
+        color: MekaarColors.info,
+        icon: MekaarIcons.infoOutline,
+        margin: margin,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        content: Builder(
+          builder: (context) => Text(
+            'Berkas dikirim utuh beserta nama dan propertinya (mis. penulis dokumen).',
+            style: MekaarTypography.caption.copyWith(
+              color: MekaarColors.textPrimaryOf(context),
+              fontWeight: FontWeight.w500,
+              height: 1.35,
+            ),
+          ),
+        ),
+      );
+    }
+
+    return MekaarBanner(
+      key: key,
+      color: MekaarColors.warnAmber,
+      icon: MekaarIcons.warningAmberRounded,
+      margin: margin,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      content: Builder(
+        builder: (context) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Foto/video dikirim utuh',
+              style: MekaarTypography.labelLG.copyWith(
+                color: MekaarColors.textPrimaryOf(context),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Lokasi GPS, info kamera, dan nama berkas asli ikut terkirim ke penerima.',
+              style: MekaarTypography.caption.copyWith(
+                color: MekaarColors.textSecondaryOf(context),
+                fontWeight: FontWeight.w500,
+                height: 1.35,
+              ),
+            ),
+            if (onSendAsMedia != null) ...[
+              const SizedBox(height: MekaarSpacing.sm),
+              TextButton(
+                key: const ValueKey('send_visual_as_media_button'),
+                style: TextButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: MekaarSpacing.sm,
+                    vertical: MekaarSpacing.xs,
+                  ),
+                  minimumSize: const Size(0, 36),
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  foregroundColor: MekaarColors.accentTextOf(context),
+                ),
+                onPressed: onSendAsMedia,
+                child: const Text(
+                  'Kirim sebagai Foto/Video (metadata dibersihkan)',
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
     );
   }

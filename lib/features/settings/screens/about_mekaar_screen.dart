@@ -165,9 +165,9 @@ class _AboutMekaarScreenState extends ConsumerState<AboutMekaarScreen> {
           ),
           (
             icon: SolarIconsBold.database,
-            title: 'Sanitasi Metadata Storage',
+            title: 'Sanitasi Metadata Server & Foto',
             desc:
-                'Media obrolan tersimpan sebagai blob biner acak (.bin) tanpa memuat nama file asli, roomId, atau userId pada server.',
+                'Server hanya menyimpan blob acak (.bin) tanpa nama berkas, roomId, atau userId. Foto & video dari galeri/kamera di-encode ulang tanpa EXIF/GPS; berkas yang dikirim lewat Dokumen tetap utuh.',
           ),
           (
             icon: SolarIconsBold.bellOff,

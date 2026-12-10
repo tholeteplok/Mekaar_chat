@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:mime/mime.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/icons.dart';
@@ -7,6 +8,7 @@ import '../../../core/constants/media_attachment_limits.dart';
 import '../../../core/constants/themes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/widgets/mekaar_banner.dart';
 import '../../../data/models/message_model.dart';
 
 /// Item dokumen kandidat pada lembar pratinjau kirim dokumen.
@@ -15,17 +17,71 @@ class DocumentDraftItem {
   final String fileName;
   final int fileSize;
 
+  static const Set<String> _convertibleImageMimes = {
+    'image/jpeg',
+    'image/png',
+    'image/heic',
+    'image/heif',
+    'image/webp',
+  };
+
+  static const Set<String> _convertibleImageExts = {
+    'jpg',
+    'jpeg',
+    'png',
+    'heic',
+    'heif',
+    'webp',
+  };
+
+  static const Set<String> _convertibleVideoMimes = {
+    'video/mp4',
+    'video/quicktime',
+    'video/3gpp',
+    'video/x-matroska',
+  };
+
+  static const Set<String> _convertibleVideoExts = {
+    'mp4',
+    'mov',
+    '3gp',
+    'mkv',
+  };
+
   const DocumentDraftItem({
     required this.file,
     required this.fileName,
     required this.fileSize,
   });
+
+  String get _lowerExt {
+    final idx = fileName.lastIndexOf('.');
+    if (idx == -1 || idx >= fileName.length - 1) return '';
+    return fileName.substring(idx + 1).toLowerCase();
+  }
+
+  bool get isConvertibleImage {
+    final mime = lookupMimeType(fileName)?.toLowerCase();
+    if (mime != null) {
+      return _convertibleImageMimes.contains(mime);
+    }
+    return _convertibleImageExts.contains(_lowerExt);
+  }
+
+  bool get isConvertibleVideo {
+    final mime = lookupMimeType(fileName)?.toLowerCase();
+    if (mime != null) {
+      return _convertibleVideoMimes.contains(mime);
+    }
+    return _convertibleVideoExts.contains(_lowerExt);
+  }
 }
 
 /// Hasil dari lembar konfirmasi/pratinjau pengiriman dokumen berkas.
 class DocumentSendResult {
   final List<DocumentDraftItem> items;
   final String caption;
+  final bool sendVisualAsMedia;
 
   File get file => items.first.file;
   String get fileName => items.first.fileName;
@@ -36,6 +92,7 @@ class DocumentSendResult {
     required String fileName,
     required int fileSize,
     required this.caption,
+    this.sendVisualAsMedia = false,
   }) : items = [
          DocumentDraftItem(file: file, fileName: fileName, fileSize: fileSize),
        ];
@@ -43,6 +100,7 @@ class DocumentSendResult {
   DocumentSendResult.multi({
     required this.items,
     required this.caption,
+    this.sendVisualAsMedia = false,
   }) : assert(items.isNotEmpty, 'Minimal 1 dokumen harus disediakan.');
 }
 
@@ -113,13 +171,17 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
     setState(() => _items.removeAt(index));
   }
 
-  void _handleSend() {
+  bool get _hasVisualMedia =>
+      _items.any((d) => d.isConvertibleImage || d.isConvertibleVideo);
+
+  void _handleSend({bool sendVisualAsMedia = false}) {
     if (_items.isEmpty) return;
     HapticService.trigger(MekaarHapticIntent.selection);
     Navigator.of(context).pop(
       DocumentSendResult.multi(
         items: List<DocumentDraftItem>.unmodifiable(_items),
         caption: _captionController.text.trim(),
+        sendVisualAsMedia: sendVisualAsMedia,
       ),
     );
   }
@@ -215,6 +277,13 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
                   ),
                 ),
               ),
+            MekaarBanner.documentMetadataWarning(
+              hasVisualMedia: _hasVisualMedia,
+              onSendAsMedia: _hasVisualMedia
+                  ? () => _handleSend(sendVisualAsMedia: true)
+                  : null,
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            ),
             Expanded(
               child: isMulti
                   ? ListView.separated(

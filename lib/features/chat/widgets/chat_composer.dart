@@ -21,6 +21,7 @@ import '../../../core/constants/media_attachment_limits.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/constants/motion.dart';
 import '../../../data/services/media_compressor.dart';
+import '../../../data/services/media_metadata_stripper.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/bubbles/bubble_media_helper.dart';
@@ -799,11 +800,31 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                 'Mengirim berkas ${i + 1}/${sendResult.items.length}...',
           );
         }
-        await widget.onSendMedia!(
-          sendResult.items[i].file,
-          MessageType.file,
-          caption: i == 0 ? sendResult.caption : null,
-        );
+        final item = sendResult.items[i];
+        final cap = i == 0 ? sendResult.caption : null;
+        if (sendResult.sendVisualAsMedia && item.isConvertibleImage) {
+          await widget.onSendMedia!(
+            item.file,
+            MessageType.image,
+            caption: cap,
+          );
+        } else if (sendResult.sendVisualAsMedia && item.isConvertibleVideo) {
+          await widget.onSendMedia!(
+            item.file,
+            MessageType.video,
+            caption: cap,
+          );
+        } else {
+          await widget.onSendMedia!(
+            item.file,
+            MessageType.file,
+            caption: cap,
+          );
+        }
+      }
+    } on MediaSanitizationException catch (e) {
+      if (mounted) {
+        MekaarSnackbar.error(context, e.message);
       }
     } catch (e) {
       if (mounted) {
@@ -1470,7 +1491,8 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
       final tempFile = File(
         '${tempDir.path}/gboard_${DateTime.now().millisecondsSinceEpoch}.$ext',
       );
-      await tempFile.writeAsBytes(bytes);
+      final sanitized = MediaMetadataStripper.stripKeyboardMedia(bytes);
+      await tempFile.writeAsBytes(sanitized);
 
       await widget.onSendMedia!(tempFile, MessageType.image, isViewOnce: false);
     } catch (e) {

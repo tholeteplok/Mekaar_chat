@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -139,13 +137,9 @@ class ChatFileActionHandler {
       try {
         final localFile = await FileExportService.resolveOrDownloadFile(msg);
         if (localFile != null) {
-          final meta = msg.fileMeta;
-          final fileName = meta?.fileName ??
-              localFile.path.split(Platform.pathSeparator).last;
-          final exported = await FileExportService.exportToMekaarDownloads(
-            file: localFile,
-            fileName: fileName,
-            mimeType: meta?.mimeType,
+          final exported = await FileExportService.exportMessageToDownloads(
+            msg,
+            localFile,
           );
           if (exported != null) {
             successCount++;

@@ -64,7 +64,7 @@ void main() {
       // ── Tab 1: Komunikasi (Data in Motion) ──
       expect(find.text('Pilar 1: Keamanan Komunikasi'), findsOneWidget);
       expect(find.text('Enkripsi Ujung-ke-Ujung (E2EE)'), findsOneWidget);
-      expect(find.text('Sanitasi Metadata Storage'), findsOneWidget);
+      expect(find.text('Sanitasi Metadata Server & Foto'), findsOneWidget);
       expect(find.text('Notifikasi Senyap & Mandiri (Silent FCM)'),
           findsOneWidget);
       expect(find.text('Anti-IP Leak WebRTC Relay'), findsOneWidget);
