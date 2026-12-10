@@ -163,34 +163,47 @@ class AuthRepository {
     return response.user;
   }
 
-  /// Send password reset OTP code to user's email.
-  /// Resolves username to email if necessary.
+  /// Meminta pengiriman tautan/OTP pemulihan password melalui Edge Function tanpa oracle email (PM-01).
   Future<String> sendPasswordResetEmail(String input) async {
-    final email = await resolveEmailFromUsername(input);
-    if (email == null || email.isEmpty) {
-      throw Exception('Akun dengan email/username tersebut tidak ditemukan.');
+    final clean = input.trim();
+    if (clean.isEmpty) {
+      throw Exception('Email atau username wajib diisi.');
     }
-    await _supabaseService.client.auth.resetPasswordForEmail(email);
-    return email;
+
+    final response = await _supabaseService.client.functions.invoke(
+      'request-password-reset',
+      body: {'identifier': clean},
+    );
+    if (response.status >= 400) {
+      final errMsg = response.data is Map
+          ? (response.data['error'] as String? ??
+                'Gagal memproses permintaan pemulihan.')
+          : 'Gagal memproses permintaan pemulihan.';
+      throw Exception(errMsg);
+    }
+    return clean.contains('@') ? clean : '';
   }
 
-  /// Verify recovery OTP code/token and update user's password.
+  /// Verifikasi OTP recovery wajib selalu dijalankan sebelum update password,
+  /// lalu tutup sesi pemulihan agar tidak tertinggal sesi aktif (PM-02).
   Future<void> resetPasswordWithOtp({
     required String email,
     required String token,
     required String newPassword,
   }) async {
-    final session = _supabaseService.client.auth.currentSession;
-    if (session == null) {
-      await _supabaseService.client.auth.verifyOTP(
-        email: email,
-        token: token,
-        type: OtpType.recovery,
-      );
+    final cleanEmail = email.trim();
+    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
+      throw Exception('Masukkan alamat email terdaftar yang valid.');
     }
+    await _supabaseService.client.auth.verifyOTP(
+      email: cleanEmail,
+      token: token.trim(),
+      type: OtpType.recovery,
+    );
     await _supabaseService.client.auth.updateUser(
       UserAttributes(password: newPassword),
     );
+    await _supabaseService.client.auth.signOut();
   }
 
   // Sign up with email, password, and username
@@ -286,19 +299,6 @@ class AuthRepository {
       final errStr = e.toString();
       if (errStr.contains('Akun ditangguhkan')) {
         rethrow;
-      }
-
-      // Coba fallback jika Edge Function mengalami kendala koneksi / cold start
-      try {
-        final email = await resolveEmailFromUsername(clean);
-        if (email != null && email.isNotEmpty) {
-          return await signInWithEmail(email, password);
-        }
-      } catch (fallbackError) {
-        debugPrint('Fallback resolve_login_email failed: $fallbackError');
-        if (fallbackError is AuthException) {
-          rethrow;
-        }
       }
 
       // Jika exception awal adalah FunctionException dengan payload error

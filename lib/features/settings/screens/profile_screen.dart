@@ -312,9 +312,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       context,
       title: MekaarCopy.deleteAccountPinTitle,
       subtitle: MekaarCopy.deleteAccountPinSubtitle,
+      allowDuress: false,
+      allowDecoy: false,
+      bindToActiveSession: true,
     );
 
-    if (!pinVerified || !mounted) return;
+    if (!pinVerified || !mounted || ref.read(authProvider).isDecoyActive) {
+      return;
+    }
 
     try {
       final nav = Navigator.of(context);

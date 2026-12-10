@@ -24,6 +24,7 @@ class _ForgotPasswordScreenState
     extends ConsumerState<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
+  final _otpEmailController = TextEditingController();
   final _otpController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
@@ -37,6 +38,7 @@ class _ForgotPasswordScreenState
   @override
   void dispose() {
     _emailController.dispose();
+    _otpEmailController.dispose();
     _otpController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
@@ -44,24 +46,29 @@ class _ForgotPasswordScreenState
   }
 
   Future<void> _submitRequest() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
     final input = _emailController.text.trim();
     try {
       final email =
-          await ref.read(authProvider.notifier).sendPasswordReset(input) ??
-              input;
+          await ref.read(authProvider.notifier).sendPasswordReset(input) ?? '';
 
       if (!mounted) return;
 
       HapticService.trigger(MekaarHapticIntent.success);
-      _resolvedEmail = email;
+      if (email.contains('@')) {
+        _resolvedEmail = email;
+        _otpEmailController.text = email;
+      } else if (input.contains('@')) {
+        _resolvedEmail = input;
+        _otpEmailController.text = input;
+      }
 
       MekaarSnackbar.success(
         context,
-        'Cek email Anda untuk link reset password.',
+        'Jika akun terdaftar, tautan dan kode pemulihan telah dikirim ke email Anda.',
       );
     } catch (e) {
       if (!mounted) return;
@@ -72,37 +79,43 @@ class _ForgotPasswordScreenState
   }
 
   Future<void> _submitOtpFallback() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
+    setState(() => _isLoading = true);
 
-    final otp = _otpController.text.trim();
-    final newPassword = _newPasswordController.text.trim();
+    try {
+      final email = _otpEmailController.text.trim();
+      final otp = _otpController.text.trim();
+      final newPassword = _newPasswordController.text.trim();
 
-    final success = await ref.read(authProvider.notifier).confirmPasswordReset(
-          email: _resolvedEmail.isNotEmpty
-              ? _resolvedEmail
-              : _emailController.text.trim(),
-          token: otp,
-          newPassword: newPassword,
+      final success = await ref
+          .read(authProvider.notifier)
+          .confirmPasswordReset(
+            email: email,
+            token: otp,
+            newPassword: newPassword,
+          );
+
+      if (!mounted) return;
+
+      if (success) {
+        HapticService.trigger(MekaarHapticIntent.success);
+        MekaarSnackbar.success(
+          context,
+          'Password berhasil diperbarui! Silakan masuk dengan password baru.',
         );
-
-    if (!mounted) return;
-
-    if (success) {
-      HapticService.trigger(MekaarHapticIntent.success);
-      MekaarSnackbar.success(
-        context,
-        'Password berhasil diperbarui! Silakan masuk dengan password baru.',
-      );
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        AppRoutes.login,
-        (route) => false,
-      );
-    } else {
-      final error =
-          ref.read(authProvider).error ?? 'Gagal memperbarui password';
-      MekaarSnackbar.error(context, error);
+        Navigator.pushNamedAndRemoveUntil(
+          context,
+          AppRoutes.login,
+          (route) => false,
+        );
+      } else {
+        final error =
+            ref.read(authProvider).error ?? 'Gagal memperbarui password';
+        MekaarSnackbar.error(context, error);
+      }
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -145,8 +158,8 @@ class _ForgotPasswordScreenState
                 const SizedBox(height: 8),
                 Text(
                   _showOtpFallback
-                      ? 'Masukkan kode 6-digit OTP dan password baru Anda.'
-                      : 'Masukkan alamat email terdaftar Anda. Kami akan mengirimkan link pemulihan password.',
+                      ? 'Masukkan alamat email akun, kode 6-digit OTP, dan password baru Anda.'
+                      : 'Masukkan alamat email atau username terdaftar Anda. Kami akan mengirimkan link pemulihan password.',
                   style: TextStyle(
                     color: textSecondary,
                     fontSize: 14,
@@ -222,6 +235,14 @@ class _ForgotPasswordScreenState
                   Center(
                     child: TextButton(
                       onPressed: () {
+                        if (_otpEmailController.text.trim().isEmpty) {
+                          if (_resolvedEmail.contains('@')) {
+                            _otpEmailController.text = _resolvedEmail;
+                          } else if (_emailController.text.trim().contains('@')) {
+                            _otpEmailController.text =
+                                _emailController.text.trim();
+                          }
+                        }
                         setState(() => _showOtpFallback = true);
                       },
                       child: const Text(
@@ -234,6 +255,46 @@ class _ForgotPasswordScreenState
                     ),
                   ),
                 ] else ...[
+                  TextFormField(
+                    controller: _otpEmailController,
+                    keyboardType: TextInputType.emailAddress,
+                    autofillHints: const [AutofillHints.email],
+                    style: TextStyle(color: textPrimary),
+                    decoration: InputDecoration(
+                      filled: true,
+                      fillColor: surface2Color,
+                      hintText: 'Alamat Email Terdaftar',
+                      hintStyle: TextStyle(color: textMuted),
+                      prefixIcon: Icon(
+                        SolarIconsOutline.letter,
+                        size: 20,
+                        color: textSecondary,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                        borderSide: BorderSide(color: cardBorder),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                        borderSide: BorderSide(color: cardBorder),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                        borderSide: const BorderSide(
+                          color: AppColors.blue,
+                          width: 1.5,
+                        ),
+                      ),
+                    ),
+                    validator: (v) {
+                      final e = v?.trim() ?? '';
+                      if (e.isEmpty || !e.contains('@')) {
+                        return 'Masukkan alamat email yang valid';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 16),
                   TextFormField(
                     controller: _otpController,
                     keyboardType: TextInputType.text,
@@ -375,7 +436,8 @@ class _ForgotPasswordScreenState
                       ),
                     ),
                     validator: (v) {
-                      if (v != _newPasswordController.text) {
+                      if ((v?.trim() ?? '') !=
+                          _newPasswordController.text.trim()) {
                         return 'Konfirmasi password tidak cocok';
                       }
                       return null;

@@ -49,6 +49,7 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
       await Supabase.instance.client.auth.updateUser(
         UserAttributes(password: _passwordController.text.trim()),
       );
+      await Supabase.instance.client.auth.signOut();
 
       if (!mounted) return;
 
