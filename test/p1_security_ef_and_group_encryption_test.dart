@@ -186,5 +186,30 @@ void main() {
         );
       },
     );
+
+    test(
+      'seluruh supabase/functions/*/index.ts tidak diawali komentar # non-shebang',
+      () {
+        final functionsDir = Directory('supabase/functions');
+        expect(functionsDir.existsSync(), isTrue);
+
+        final indexFiles = functionsDir
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => f.uri.pathSegments.last == 'index.ts')
+            .toList();
+        expect(indexFiles, isNotEmpty);
+
+        for (final file in indexFiles) {
+          final content = file.readAsStringSync();
+          expect(
+            RegExp(r'^#(?!\!)', multiLine: true).hasMatch(content),
+            isFalse,
+            reason:
+                '${file.path} tidak boleh memakai komentar # (harus // atau /* */)',
+          );
+        }
+      },
+    );
   });
 }
