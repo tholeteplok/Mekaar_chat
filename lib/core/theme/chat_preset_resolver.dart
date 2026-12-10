@@ -386,9 +386,7 @@ class ChatPresetResolver {
               )
             : null;
 
-        final txtColor = color1.computeLuminance() < 0.45
-            ? Colors.white
-            : const Color(0xFF1A1A1A);
+        final txtColor = MekaarColors.pickContrastingInk(color1, color2);
 
         final isDark = Theme.of(context).brightness == Brightness.dark;
 
@@ -728,7 +726,7 @@ class ChatPresetResolver {
         if (isMe) {
           const txt = Colors.white;
           return ChatBubbleSpec(
-            backgroundColor: const Color(0xFF5B8731), // Grass Block Green
+            backgroundColor: const Color(0xFF3F621E), // Deep Grass Block Green
             borderRadius: BorderRadius.zero,
             boxShadow: const [
               BoxShadow(
@@ -778,7 +776,7 @@ class ChatPresetResolver {
         if (isMe) {
           const txt = Colors.white;
           return ChatBubbleSpec(
-            backgroundColor: const Color(0xFF5B8731), // Grass Block Green
+            backgroundColor: const Color(0xFF3F621E), // Deep Grass Block Green
             borderRadius: BorderRadius.zero,
             boxShadow: const [
               BoxShadow(
@@ -892,7 +890,10 @@ class ChatPresetResolver {
         }
       } else {
         if (isMe) {
-          const txt = Colors.white;
+          final txt = MekaarColors.pickContrastingInk(
+            const Color(0xFFF472B6),
+            const Color(0xFFFB7185),
+          );
           return ChatBubbleSpec(
             backgroundColor: const Color(0xFFF472B6),
             gradient: const LinearGradient(
@@ -998,7 +999,7 @@ class ChatPresetResolver {
         if (isMe) {
           const txt = Color(0xFFF4EFE8);
           return ChatBubbleSpec(
-            backgroundColor: const Color(0xFF6B7F6E), // Sage Green
+            backgroundColor: const Color(0xFF4A5E4D), // Deep Sage Green
             border: Border.all(color: const Color(0xFF5A6D5D), width: 1.0),
             borderRadius: borderRad,
             boxShadow: const [
@@ -1147,8 +1148,11 @@ class ChatPresetResolver {
       final custom1 = parseHexColor(pref.outgoingColor1);
       if (custom1 != null) {
         final accent = custom1;
-        final isAccentDark = accent.computeLuminance() < 0.45;
-        final iconClr = isDark ? Colors.white : (isAccentDark ? accent : const Color(0xFF1E293B));
+        final isAccentContrastEnough =
+            MekaarColors.contrastRatio(accent, Colors.white) >= 4.5;
+        final iconClr = isDark
+            ? Colors.white
+            : (isAccentContrastEnough ? accent : const Color(0xFF1E293B));
         return ChatRoomThemeSpec(
           preset: isComicPreference(pref) ? ChatThemePreset.comic : pref.preset,
           primaryAccentColor: accent,
@@ -1417,9 +1421,9 @@ class ChatPresetResolver {
     final text = isMe ? '❖ [SENT.8BIT]' : '❖ [RECV.8BIT]';
     Color color;
     if (isDark) {
-      color = isMe ? const Color(0xFF82B947) : const Color(0xFF686868);
+      color = isMe ? const Color(0xFFDCFCE7) : const Color(0xFFD4D4D8);
     } else {
-      color = isMe ? const Color(0xFF82B947) : const Color(0xFF8C734B);
+      color = isMe ? const Color(0xFFDCFCE7) : const Color(0xFF3E270F);
     }
 
     return Padding(

@@ -136,8 +136,8 @@ class MekaarDialog extends StatelessWidget {
               style: TextStyle(
                 color: confirmColor ??
                     (isDestructive
-                        ? Theme.of(context).colorScheme.error
-                        : Theme.of(context).colorScheme.primary),
+                        ? MekaarColors.errorTextOf(context)
+                        : MekaarColors.accentTextOf(context)),
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -229,7 +229,7 @@ class MekaarDialog extends StatelessWidget {
               Navigator.pop(context, StopLiveLocationAction.stopAndDelete),
           child: Text(
             'Hentikan & Hapus',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+            style: TextStyle(color: MekaarColors.errorTextOf(context)),
           ),
         ),
         FilledButton(
@@ -281,7 +281,7 @@ class MekaarDialog extends StatelessWidget {
         FilledButton(
           style: FilledButton.styleFrom(
             backgroundColor: MekaarColors.guardianTeal,
-            foregroundColor: Colors.white,
+            foregroundColor: MekaarColors.textOnTeal,
           ),
           onPressed: () => Navigator.pop(context, true),
           child: Text(confirmLabel),

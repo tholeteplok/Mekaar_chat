@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -22,6 +23,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
   });
 
   group('SOSFeatureEnabledNotifier Tests', () {
@@ -120,6 +122,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
 
       // Bar SOS bawah ("Tahan 2 dtk untuk darurat" & SOSButton) tidak boleh muncul
       expect(find.text('Tahan 2 dtk untuk darurat'), findsNothing);
@@ -142,6 +145,7 @@ void main() {
         ),
       );
       await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
 
       // Bar SOS bawah ("Bantuan Darurat (Tahan 2 dtk)" & SOSButton) wajib muncul
       expect(find.text('Bantuan Darurat (Tahan 2 dtk)'), findsOneWidget);

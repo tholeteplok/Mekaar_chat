@@ -18,8 +18,13 @@ import '../services/haptic_service.dart';
 class MekaarSnackbar {
   MekaarSnackbar._();
 
-  static const Duration _durationShort = Duration(seconds: 2);
-  static const Duration _durationLong = Duration(seconds: 4);
+  static const Duration _durationShort = Duration(milliseconds: 3500);
+  static const Duration _durationLong = Duration(seconds: 5);
+  static const Duration _durationUndo = Duration(seconds: 6);
+
+  static Duration get defaultShortDuration => _durationShort;
+  static Duration get defaultLongDuration => _durationLong;
+  static Duration get defaultUndoDuration => _durationUndo;
 
   /// Sukses — teal, ikon ceklis.
   static void success(
@@ -71,7 +76,7 @@ class MekaarSnackbar {
       action: (actionLabel != null && onAction != null)
           ? SnackBarAction(
               label: actionLabel,
-              textColor: MekaarColors.primaryOf(context),
+              textColor: MekaarColors.accentTextOf(context),
               onPressed: () {
                 HapticService.trigger(MekaarHapticIntent.selection);
                 onAction();
@@ -102,12 +107,12 @@ class MekaarSnackbar {
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
   }
 
-  /// Urungkan (Undo) — aksi dapat dibalik, durasi 5 detik, aksi SnackBarAction.
+  /// Urungkan (Undo) — aksi dapat dibalik, durasi 6 detik, aksi SnackBarAction.
   static void undo(
     BuildContext context,
     String message, {
     required VoidCallback onUndo,
-    Duration duration = const Duration(seconds: 5),
+    Duration duration = _durationUndo,
     String actionLabel = 'Urungkan',
   }) {
     HapticService.trigger(MekaarHapticIntent.selection);
@@ -119,7 +124,7 @@ class MekaarSnackbar {
       duration,
       action: SnackBarAction(
         label: actionLabel,
-        textColor: MekaarColors.primaryOf(context),
+        textColor: MekaarColors.accentTextOf(context),
         onPressed: () {
           HapticService.trigger(MekaarHapticIntent.success);
           onUndo();

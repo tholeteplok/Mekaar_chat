@@ -227,14 +227,49 @@ class MekaarColors {
 
   static Color outgoingBubbleBorderOf(BuildContext c) => Colors.transparent;
 
+  /// Warna teks destruktif adaptif yang memenuhi rasio kontras WCAG AA (>= 4.5:1)
+  /// pada tema terang maupun gelap (AK-13).
+  static Color errorTextOf(BuildContext c) =>
+      isDarkContext(c) ? const Color(0xFFFF8A8A) : AppColors.sosDeep;
+
+  /// Menghitung rasio kontras WCAG 2.1 antara dua warna (`1.0` s.d. `21.0`).
+  static double contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    final lighter = la > lb ? la : lb;
+    final darker = la > lb ? lb : la;
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  /// Memilih tinta ([lightInk] atau [darkInk]) dengan rasio kontras terburuk
+  /// paling tinggi terhadap [background1] (dan [background2] untuk gradien) (AK-06).
+  static Color pickContrastingInk(
+    Color background1, [
+    Color? background2,
+    Color lightInk = Colors.white,
+    Color darkInk = AppColors.darkBlue,
+  ]) {
+    final lightWorst = background2 != null
+        ? (contrastRatio(lightInk, background1) <
+                  contrastRatio(lightInk, background2)
+              ? contrastRatio(lightInk, background1)
+              : contrastRatio(lightInk, background2))
+        : contrastRatio(lightInk, background1);
+    final darkWorst = background2 != null
+        ? (contrastRatio(darkInk, background1) <
+                  contrastRatio(darkInk, background2)
+              ? contrastRatio(darkInk, background1)
+              : contrastRatio(darkInk, background2))
+        : contrastRatio(darkInk, background1);
+    return lightWorst >= darkWorst ? lightInk : darkInk;
+  }
+
   /// Warna teks pada gelembung keluar (outgoing).
-  /// Otomatis beralih ke warna gelap kontras tinggi (AppColors.darkBlue)
-  /// jika warna latar gelembung memiliki luminansi terang (luminance > 0.5)
-  /// untuk memenuhi standar aksesibilitas kontras WCAG AA.
+  /// Memilih tinta putih atau gelap berdasarkan rasio kontras WCAG AA
+  /// tertinggi terhadap [bubbleColor] (AK-06).
   static Color outgoingTextOf(BuildContext c, [Color? bubbleColor]) {
     if (bubbleColor != null) {
-      final luminance = bubbleColor.computeLuminance();
-      return luminance > 0.5 ? AppColors.darkBlue : Colors.white;
+      return pickContrastingInk(bubbleColor);
     }
     return Colors.white;
   }

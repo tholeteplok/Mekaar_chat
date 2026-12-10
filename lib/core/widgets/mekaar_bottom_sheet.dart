@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/colors.dart';
 import '../constants/dimensions.dart';
+import '../constants/icons.dart';
 
 /// MekaarBottomSheet — Bottom sheet terpusat bergaya MEKAAR.
 ///
@@ -12,6 +13,7 @@ class MekaarBottomSheet extends StatelessWidget {
   final String? title;
   final Widget? leading;
   final bool showDragHandle;
+  final bool showCloseButton;
   final bool isScrollControlled;
   final EdgeInsetsGeometry? padding;
   final Color? backgroundColor;
@@ -22,6 +24,7 @@ class MekaarBottomSheet extends StatelessWidget {
     this.title,
     this.leading,
     this.showDragHandle = true,
+    this.showCloseButton = true,
     this.isScrollControlled = true,
     this.padding,
     this.backgroundColor,
@@ -37,6 +40,7 @@ class MekaarBottomSheet extends StatelessWidget {
     String? title,
     Widget? leading,
     bool showDragHandle = true,
+    bool? showCloseButton,
     bool isScrollControlled = true,
     bool isDismissible = true,
     bool enableDrag = true,
@@ -54,6 +58,7 @@ class MekaarBottomSheet extends StatelessWidget {
         title: title,
         leading: leading,
         showDragHandle: showDragHandle,
+        showCloseButton: showCloseButton ?? isDismissible,
         isScrollControlled: isScrollControlled,
         padding: padding,
         backgroundColor: backgroundColor,
@@ -117,14 +122,31 @@ class MekaarBottomSheet extends StatelessWidget {
                         const SizedBox(width: MekaarSpacing.sm),
                       ],
                       Expanded(
-                        child: Text(
-                          title ?? '',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            title ?? '',
+                            style: const TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
+                      if (showCloseButton)
+                        IconButton(
+                          icon: Icon(
+                            MekaarIcons.close,
+                            size: 20,
+                            color: MekaarColors.textSecondaryOf(context),
+                          ),
+                          tooltip: 'Tutup',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
                     ],
                   ),
                   const SizedBox(height: MekaarSpacing.md),
