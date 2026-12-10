@@ -588,6 +588,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         imageQuality: 85,
         maxWidth: 1920,
         maxHeight: 1920,
+        requestFullMetadata: false,
       );
       if (pickedList.isEmpty || !mounted) return;
 
@@ -715,6 +716,10 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
           isViewOnce: result.files.length == 1 ? result.isViewOnce : false,
           albumId: albumId,
         );
+      }
+    } on MediaSanitizationException catch (e) {
+      if (mounted) {
+        MekaarSnackbar.error(context, e.message);
       }
     } catch (_) {
     } finally {

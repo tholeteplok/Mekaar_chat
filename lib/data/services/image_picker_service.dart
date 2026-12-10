@@ -41,6 +41,8 @@ class ImagePickerService {
       minWidth: 512,
       minHeight: 512,
       format: CompressFormat.jpeg,
+      keepExif: false,
+      autoCorrectionAngle: true,
     );
   }
 
@@ -55,6 +57,7 @@ class ImagePickerService {
         imageQuality: 100,
         maxWidth: 2048,
         maxHeight: 2048,
+        requestFullMetadata: false,
       );
 
       if (pickedFile == null) return null;

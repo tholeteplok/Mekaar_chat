@@ -18,6 +18,7 @@ import '../../../data/models/message_model.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../../../data/models/location_payload.dart';
 import '../../../data/services/location_service.dart';
+import '../../../data/services/media_compressor.dart';
 import '../../../data/services/media_upload_service.dart';
 import '../../settings/providers/chat_theme_provider.dart';
 import '../providers/chat_provider.dart';
@@ -267,22 +268,59 @@ class ChatMediaHandler {
       ),
     );
 
+    File? sanitizedTempFile;
     Future<void> cleanupTempFileIfScratch() async {
-      try {
-        final sysTemp = Directory.systemTemp.path.toLowerCase();
-        final filePathLower = file.path.toLowerCase();
-        if (filePathLower.startsWith(sysTemp) && await file.exists()) {
-          await file.delete();
-        }
-      } catch (_) {}
+      final extraScratch = sanitizedTempFile;
+      for (final candidate in [
+        file,
+        if (extraScratch != null) extraScratch,
+      ]) {
+        try {
+          final sysTemp = Directory.systemTemp.path.toLowerCase();
+          final filePathLower = candidate.path.toLowerCase();
+          if (filePathLower.startsWith(sysTemp) && await candidate.exists()) {
+            await candidate.delete();
+          }
+        } catch (_) {}
+      }
     }
 
     try {
+      final precomputedMediaKind = type == MessageType.image
+          ? (mediaKind ?? inferKeyboardMediaKind(file.path))
+          : null;
+
+      // EX-01 / EX-05: Sanitasi fail-closed foto (non-sticker/non-gif) dan video
+      // di gerbang pengiriman tunggal agar share intent atau jalur lain tidak
+      // pernah mengirim berkas mentah bersama EXIF/GPS.
+      var fileToUpload = file;
+      if (type == MessageType.image &&
+          precomputedMediaKind != 'sticker' &&
+          precomputedMediaKind != 'gif' &&
+          !MediaCompressor.isAlreadySanitizedImage(fileToUpload)) {
+        fileToUpload = await MediaCompressor.compressImage(
+          fileToUpload,
+          shredOriginal: false,
+        );
+        if (fileToUpload.absolute.path != file.absolute.path) {
+          sanitizedTempFile = fileToUpload;
+        }
+      } else if (type == MessageType.video &&
+          !MediaCompressor.isAlreadySanitizedVideo(fileToUpload)) {
+        fileToUpload = await MediaCompressor.compressVideo(
+          fileToUpload,
+          shredOriginal: false,
+        );
+        if (fileToUpload.absolute.path != file.absolute.path) {
+          sanitizedTempFile = fileToUpload;
+        }
+      }
+
       // S-05: Semua media chat wajib dienkripsi di klien (AES-256-GCM + padding)
       // ke blobs/<uuid>.bin sebelum diunggah ke bucket chat-media, baik pada room E2EE
       // maupun room warisan non-E2EE agar tidak ada byte plaintext yang tersimpan di server.
       final result = await uploader.uploadEncryptedChatMedia(
-        file,
+        fileToUpload,
         chatId,
         cancelToken: cancelToken,
       );
@@ -295,9 +333,7 @@ class ChatMediaHandler {
       }
 
       uploadedUrl = url;
-      final effectiveMediaKind = type == MessageType.image
-          ? (mediaKind ?? inferKeyboardMediaKind(file.path))
-          : null;
+      final effectiveMediaKind = precomputedMediaKind;
       final isViewOnceToSend = effectiveMediaKind != null
           ? false
           : (isViewOnce ?? false);
@@ -305,10 +341,10 @@ class ChatMediaHandler {
       final trimmedCaption = caption?.trim();
       String contentPayload;
       if (type == MessageType.file) {
-        final originalFileName = file.path.split(Platform.pathSeparator).last;
-        final fileSize = await file.length();
+        final originalFileName = fileToUpload.path.split(Platform.pathSeparator).last;
+        final fileSize = await fileToUpload.length();
         final mimeType =
-            lookupMimeType(file.path) ?? 'application/octet-stream';
+            lookupMimeType(fileToUpload.path) ?? 'application/octet-stream';
         contentPayload = FileAttachmentMeta(
           fileName: originalFileName,
           fileSize: fileSize,
@@ -343,7 +379,7 @@ class ChatMediaHandler {
           );
 
       // Daftarkan langsung berkas lokal ke memory & disk cache agar tidak berkedip
-      registerLocalMedia(sentMsg.id, file, url: url);
+      registerLocalMedia(sentMsg.id, fileToUpload, url: url);
 
       ref
           .read(chatRoomsProvider.notifier)
@@ -361,6 +397,11 @@ class ChatMediaHandler {
 
       onAfterSend?.call();
       onScrollToBottom();
+    } on MediaSanitizationException catch (e) {
+      await cleanupTempFileIfScratch();
+      if (context.mounted) {
+        MekaarSnackbar.error(context, e.message);
+      }
     } on MediaUploadCancelledException {
       if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
         try {

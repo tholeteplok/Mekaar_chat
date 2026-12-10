@@ -136,7 +136,10 @@ class _ChatThemeSettingsScreenState
   }
 
   Future<void> _pickImageFromGallery() async {
-    final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
+    final XFile? image = await _picker.pickImage(
+      source: ImageSource.gallery,
+      requestFullMetadata: false,
+    );
     if (image != null) {
       await ref
           .read(chatThemeProvider.notifier)

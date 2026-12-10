@@ -204,6 +204,7 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
       maxWidth: 600,
       maxHeight: 600,
       imageQuality: 85,
+      requestFullMetadata: false,
     );
     if (image == null || !mounted) return;
 

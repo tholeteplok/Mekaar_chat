@@ -47,7 +47,8 @@ class GuardianSOSAlertBanner extends ConsumerWidget {
         return Padding(
           padding: padding,
           child: MekaarBanner(
-            color: MekaarColors.sosRed,
+            color: MekaarColors.sosDeep,
+            isSolid: true,
             margin: EdgeInsets.zero,
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             icon: SolarIconsBold.danger,
@@ -69,11 +70,11 @@ class GuardianSOSAlertBanner extends ConsumerWidget {
                       : 'Sesi SOS sedang aktif • Ketuk untuk lacak',
                   style: MekaarTypography.bodySM.copyWith(
                     color: hasTacticalMessage
-                        ? const Color(0xFFFEF08A) // Soft warning yellow
-                        : Colors.white.withValues(alpha: 0.85),
+                        ? Colors.white
+                        : Colors.white.withValues(alpha: 0.90),
                     fontSize: 11,
                     fontWeight: hasTacticalMessage
-                        ? FontWeight.bold
+                        ? FontWeight.w700
                         : FontWeight.normal,
                   ),
                 ),
@@ -82,75 +83,99 @@ class GuardianSOSAlertBanner extends ConsumerWidget {
             action: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                InkWell(
-                  onTap: () {
-                    HapticService.trigger(MekaarHapticIntent.selection);
-                    AlarmService.stopSOSAlarm();
-                  },
-                  borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 36, minWidth: 36),
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.2),
+                Semantics(
+                  button: true,
+                  label: 'Bisukan alarm darurat',
+                  child: Tooltip(
+                    message: 'Bisukan alarm',
+                    child: InkWell(
+                      onTap: () {
+                        HapticService.trigger(MekaarHapticIntent.selection);
+                        AlarmService.stopSOSAlarm();
+                      },
                       borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                    ),
-                    child: const Icon(
-                      SolarIconsOutline.volumeCross,
-                      color: Colors.white,
-                      size: 16,
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minHeight: 48,
+                          minWidth: 48,
+                        ),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.2),
+                          borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                        ),
+                        child: const Icon(
+                          SolarIconsOutline.volumeCross,
+                          color: Colors.white,
+                          size: 18,
+                        ),
+                      ),
                     ),
                   ),
                 ),
                 const SizedBox(width: 6),
-                InkWell(
-                  onTap: () {
-                    HapticService.trigger(MekaarHapticIntent.destructive);
-                    AlarmService.stopSOSAlarm();
-                    Navigator.pushNamed(
-                      context,
-                      AppRoutes.sosViewer,
-                      arguments: {
-                        'sessionId': sessionId,
-                        'userId': victimId,
-                        'userName': victimName,
-                        'message': victimMessage,
+                Semantics(
+                  button: true,
+                  label: 'Lacak lokasi darurat $victimName',
+                  child: Tooltip(
+                    message: 'Lacak lokasi darurat',
+                    child: InkWell(
+                      onTap: () {
+                        HapticService.trigger(MekaarHapticIntent.destructive);
+                        AlarmService.stopSOSAlarm();
+                        Navigator.pushNamed(
+                          context,
+                          AppRoutes.sosViewer,
+                          arguments: {
+                            'sessionId': sessionId,
+                            'userId': victimId,
+                            'userName': victimName,
+                            'message': victimMessage,
+                          },
+                        );
                       },
-                    );
-                  },
-                  borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
                       borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          blurRadius: 4,
-                          offset: const Offset(0, 2),
+                      child: Container(
+                        constraints: const BoxConstraints(
+                          minHeight: 48,
+                          minWidth: 48,
                         ),
-                      ],
-                    ),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          SolarIconsBold.routing,
-                          color: MekaarColors.sosRed,
-                          size: 14,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
                         ),
-                        SizedBox(width: 4),
-                        Text(
-                          'Lacak',
-                          style: TextStyle(
-                            color: MekaarColors.sosRed,
-                            fontSize: 12,
-                            fontWeight: FontWeight.bold,
-                          ),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.2),
+                              blurRadius: 4,
+                              offset: const Offset(0, 2),
+                            ),
+                          ],
                         ),
-                      ],
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              SolarIconsBold.routing,
+                              color: MekaarColors.sosDeep,
+                              size: 16,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Lacak',
+                              style: TextStyle(
+                                color: MekaarColors.sosDeep,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

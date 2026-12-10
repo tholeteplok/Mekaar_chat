@@ -50,6 +50,7 @@ class _CreateGroupDetailsScreenState
       maxWidth: 600,
       maxHeight: 600,
       imageQuality: 85,
+      requestFullMetadata: false,
     );
     if (image != null) {
       setState(() => _avatarFile = File(image.path));
