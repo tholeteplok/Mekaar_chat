@@ -71,6 +71,12 @@ class _MekaarAppState extends ConsumerState<MekaarApp> with WidgetsBindingObserv
       ref.read(notificationMaskingProvider);
       NotificationService.maskingEnabled =
           ref.read(notificationMaskingProvider.notifier).enforcedValue;
+      if (!LocalMessageDatabase.instance.isDecoy &&
+          ref.read(authProvider).user != null) {
+        try {
+          unawaited(ref.read(chatActionsProvider).cleanupOrphanedLiveSession());
+        } catch (_) {}
+      }
     });
   }
 

@@ -17,6 +17,7 @@ import '../../../core/services/mekaar_clipboard_service.dart';
 import '../../../core/utils/chat_text_formatter.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mekaar_banner.dart';
+import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_live_location_banner.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -2576,9 +2577,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           },
                         );
                       },
-                      onStop: () => ref
-                          .read(chatActionsProvider)
-                          .stopLiveLocationShare(),
+                      onStop: () async {
+                        final choice =
+                            await MekaarDialog.showStopLiveLocationDialog(
+                          context: context,
+                        );
+                        if (choice == null || !mounted) return;
+                        final actions = ref.read(chatActionsProvider);
+                        if (choice == StopLiveLocationAction.stopAndDelete) {
+                          await actions.deleteMessageForEveryone(
+                            activeLive.messageId,
+                            roomId: widget.chatId,
+                          );
+                        } else {
+                          await actions.stopLiveLocationShare();
+                        }
+                      },
                     );
                   } else if (activeLiveMsg != null &&
                       activeLivePayload != null &&
@@ -2610,13 +2624,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         );
                       },
                       onStop: isMine
-                          ? () => ref
-                                .read(chatActionsProvider)
-                                .endLiveLocationMessage(
+                          ? () async {
+                              final choice =
+                                  await MekaarDialog.showStopLiveLocationDialog(
+                                context: context,
+                              );
+                              if (choice == null || !mounted) return;
+                              final actions = ref.read(chatActionsProvider);
+                              if (choice ==
+                                  StopLiveLocationAction.stopAndDelete) {
+                                await actions.deleteMessageForEveryone(
+                                  msg.id,
+                                  roomId: widget.chatId,
+                                );
+                              } else {
+                                await actions.endLiveLocationMessage(
                                   messageId: msg.id,
                                   latitude: payload.latitude,
                                   longitude: payload.longitude,
-                                )
+                                );
+                              }
+                            }
                           : null,
                     );
                   }

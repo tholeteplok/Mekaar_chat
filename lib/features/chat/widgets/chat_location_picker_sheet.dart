@@ -13,6 +13,7 @@ import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
+import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_map_preview.dart';
 import '../../../data/services/location_service.dart';
 import '../../../data/services/nominatim_service.dart';
@@ -169,7 +170,20 @@ class _ChatLocationPickerSheetState
 
   Future<void> _stopLiveShare() async {
     HapticService.trigger(MekaarHapticIntent.warning);
-    await ref.read(chatActionsProvider).stopLiveLocationShare();
+    final activeLive = ref.read(activeLiveLocationProvider);
+    final choice = await MekaarDialog.showStopLiveLocationDialog(
+      context: context,
+    );
+    if (choice == null || !mounted) return;
+    final actions = ref.read(chatActionsProvider);
+    if (choice == StopLiveLocationAction.stopAndDelete && activeLive != null) {
+      await actions.deleteMessageForEveryone(
+        activeLive.messageId,
+        roomId: activeLive.roomId,
+      );
+    } else {
+      await actions.stopLiveLocationShare();
+    }
     if (mounted) Navigator.pop(context);
   }
 

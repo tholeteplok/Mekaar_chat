@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:location/location.dart' as loc;
 import '../../../data/models/call_model.dart';
@@ -1071,10 +1073,82 @@ class ChatActionsNotifier {
     );
   }
 
+  @visibleForTesting
+  static const String persistedLiveSessionKey =
+      'mekaar_active_live_location_session_v1';
+
   StreamSubscription<loc.LocationData>? _liveLocationSub;
   Timer? _liveLocationTimer;
   LiveLocationSessionState? _activeLiveSession;
   final Set<String> _deletingLiveMessageIds = {};
+
+  Future<void> _persistLiveSession(LiveLocationSessionState session) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        persistedLiveSessionKey,
+        jsonEncode({
+          'roomId': session.roomId,
+          'messageId': session.messageId,
+          'expiresAtMs': session.expiresAtUtc.toUtc().millisecondsSinceEpoch,
+          'lastUpdatedAtMs':
+              session.lastUpdatedAtUtc.toUtc().millisecondsSinceEpoch,
+          'latitude': session.latitude,
+          'longitude': session.longitude,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _clearPersistedLiveSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(persistedLiveSessionKey);
+    } catch (_) {}
+  }
+
+  /// Membersihkan sesi lokasi live yatim (LK-05) bila proses aplikasi pengirim
+  /// sebelumnya terbunuh (LMK) saat sesi live masih berjalan.
+  Future<bool> cleanupOrphanedLiveSession() async {
+    if (_activeLiveSession != null) return false;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(persistedLiveSessionKey);
+      if (raw == null || raw.isEmpty) return false;
+      await prefs.remove(persistedLiveSessionKey);
+
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return false;
+      final messageId = decoded['messageId']?.toString();
+      final expiresAtMs = (decoded['expiresAtMs'] as num?)?.toInt();
+      final latitude = (decoded['latitude'] as num?)?.toDouble();
+      final longitude = (decoded['longitude'] as num?)?.toDouble();
+      if (messageId == null ||
+          messageId.isEmpty ||
+          expiresAtMs == null ||
+          latitude == null ||
+          longitude == null) {
+        return false;
+      }
+
+      final expiresAtUtc = DateTime.fromMillisecondsSinceEpoch(
+        expiresAtMs,
+        isUtc: true,
+      );
+      if (!DateTime.now().toUtc().isBefore(expiresAtUtc)) {
+        return false;
+      }
+
+      await endLiveLocationMessage(
+        messageId: messageId,
+        latitude: latitude,
+        longitude: longitude,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @visibleForTesting
   void setActiveLiveSessionForTesting(LiveLocationSessionState? session) {
@@ -1123,6 +1197,7 @@ class ChatActionsNotifier {
       latitude: locData.latitude,
       longitude: locData.longitude,
     );
+    unawaited(_persistLiveSession(_activeLiveSession!));
     try {
       _ref.read(activeLiveLocationProvider.notifier).state = _activeLiveSession;
     } catch (_) {}
@@ -1160,6 +1235,9 @@ class ChatActionsNotifier {
           latitude: data.latitude,
           longitude: data.longitude,
         );
+        if (_activeLiveSession != null) {
+          unawaited(_persistLiveSession(_activeLiveSession!));
+        }
         try {
           _ref.read(activeLiveLocationProvider.notifier).state =
               _activeLiveSession;
@@ -1187,6 +1265,7 @@ class ChatActionsNotifier {
     _liveLocationSub = null;
     _liveLocationTimer?.cancel();
     _liveLocationTimer = null;
+    unawaited(_clearPersistedLiveSession());
 
     if (markEnded && prevSession != null) {
       final nowUtc = DateTime.now().toUtc();
@@ -1214,6 +1293,7 @@ class ChatActionsNotifier {
       await stopLiveLocationShare(markEnded: true);
       return;
     }
+    unawaited(_clearPersistedLiveSession());
     final nowUtc = DateTime.now().toUtc();
     try {
       await _chatRepository.updateMessageContent(

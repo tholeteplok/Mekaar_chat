@@ -18,6 +18,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_badge.dart';
+import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/models/location_payload.dart';
@@ -495,17 +496,35 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                       child: TextButton.icon(
                         onPressed: () async {
                           HapticService.trigger(MekaarHapticIntent.warning);
-                          await ref
-                              .read(chatActionsProvider)
-                              .endLiveLocationMessage(
-                                messageId: widget.messageId!,
-                                latitude: currentLat,
-                                longitude: currentLon,
+                          final choice =
+                              await MekaarDialog.showStopLiveLocationDialog(
+                            context: context,
+                          );
+                          if (choice == null || !context.mounted) return;
+                          final actions = ref.read(chatActionsProvider);
+                          if (choice == StopLiveLocationAction.stopAndDelete) {
+                            await actions.deleteMessageForEveryone(
+                              widget.messageId!,
+                              roomId: widget.roomId,
+                            );
+                            if (context.mounted) {
+                              MekaarSnackbar.info(
+                                context,
+                                'Berbagi lokasi dihentikan dan pesan lokasi dihapus.',
                               );
+                              Navigator.pop(context);
+                            }
+                            return;
+                          }
+                          await actions.endLiveLocationMessage(
+                            messageId: widget.messageId!,
+                            latitude: currentLat,
+                            longitude: currentLon,
+                          );
                           if (context.mounted) {
                             MekaarSnackbar.info(
                               context,
-                              'Berbagi lokasi live dihentikan.',
+                              'Berbagi lokasi live dihentikan. Titik terakhir tetap tersimpan di riwayat chat.',
                             );
                           }
                         },
