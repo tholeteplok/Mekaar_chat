@@ -498,6 +498,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton(
+                      tooltip: 'Tutup kamera',
                       icon: Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(

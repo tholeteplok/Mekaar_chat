@@ -313,28 +313,33 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
           ),
         ),
         const SizedBox(width: 4),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: _handleWaveformTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: SizedBox(
-              width: _waveformWidth,
-              height: 20,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: List.generate(15, (index) {
-                  final played = (index / 15) <= _progress;
-                  return Container(
-                    width: 3,
-                    height: (4 + (index % 4) * 3.0).toDouble(),
-                    margin: const EdgeInsets.symmetric(horizontal: 1),
-                    decoration: BoxDecoration(
-                      color: played ? activeWave : inactiveWave,
-                      borderRadius: BorderRadius.circular(MekaarRadius.xxs),
-                    ),
-                  );
-                }),
+        Semantics(
+          slider: true,
+          label: 'Posisi pemutaran pesan suara',
+          value: '${(_progress * 100).round()}%',
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapUp: _handleWaveformTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: SizedBox(
+                width: _waveformWidth,
+                height: 20,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: List.generate(15, (index) {
+                    final played = (index / 15) <= _progress;
+                    return Container(
+                      width: 3,
+                      height: (4 + (index % 4) * 3.0).toDouble(),
+                      margin: const EdgeInsets.symmetric(horizontal: 1),
+                      decoration: BoxDecoration(
+                        color: played ? activeWave : inactiveWave,
+                        borderRadius: BorderRadius.circular(MekaarRadius.xxs),
+                      ),
+                    );
+                  }),
+                ),
               ),
             ),
           ),
@@ -357,18 +362,26 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
           child: InkWell(
             onTap: _cyclePlaybackRate,
             borderRadius: BorderRadius.circular(MekaarRadius.pill),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: mainColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(MekaarRadius.pill),
-              ),
-              child: Text(
-                formatVoicePlaybackRate(_playbackRate),
-                style: TextStyle(
-                  color: mainColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: mainColor.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(MekaarRadius.pill),
+                  ),
+                  child: Text(
+                    formatVoicePlaybackRate(_playbackRate),
+                    style: TextStyle(
+                      color: mainColor,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
             ),

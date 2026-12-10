@@ -284,7 +284,12 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
                         )
                       else if (_searchController.text.isNotEmpty)
                         IconButton(
+                          tooltip: 'Hapus pencarian',
                           visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
                           icon: Icon(
                             SolarIconsOutline.closeCircle,
                             size: 18,

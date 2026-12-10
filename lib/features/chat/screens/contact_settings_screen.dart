@@ -825,6 +825,9 @@ class _ContactSettingsScreenState extends ConsumerState<ContactSettingsScreen> {
                                               : 'Belum diverifikasi • Ketuk ikon mata untuk melihat'))),
                         trailing: _e2eeFingerprint.isNotEmpty
                             ? IconButton(
+                                tooltip: _showE2eeFingerprint
+                                    ? 'Sembunyikan sidik jari keamanan'
+                                    : 'Tampilkan sidik jari keamanan',
                                 icon: Icon(
                                   _showE2eeFingerprint
                                       ? SolarIconsOutline.eyeClosed

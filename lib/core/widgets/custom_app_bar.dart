@@ -113,8 +113,8 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ],
       ),
-      child: SizedBox(
-        height: kToolbarHeight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: kToolbarHeight),
         child: Row(
           children: [
             if (canPop)
@@ -141,14 +141,18 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                   onTap: onAvatarTap,
                 )
               else
-                GestureDetector(
-                  onTap: onAvatarTap,
-                  child: Avatar(
-                    initial: avatarInitial,
-                    imageUrl: avatarUrl,
-                    size: 38,
-                    isGuardian: isGuardian,
-                    heroTag: avatarHeroTag,
+                Semantics(
+                  button: onAvatarTap != null,
+                  label: 'Buka info $title',
+                  child: GestureDetector(
+                    onTap: onAvatarTap,
+                    child: Avatar(
+                      initial: avatarInitial,
+                      imageUrl: avatarUrl,
+                      size: 38,
+                      isGuardian: isGuardian,
+                      heroTag: avatarHeroTag,
+                    ),
                   ),
                 ),
               const SizedBox(width: 10),
@@ -201,7 +205,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: isOnline
-                                    ? MekaarColors.success
+                                    ? MekaarColors.successTextOf(context)
                                     : (subtitleColor ??
                                           MekaarColors.textMutedOf(context)),
                               ),
@@ -215,7 +219,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w400,
                                 color: isOnline && showOnlineIndicator
-                                    ? MekaarColors.success
+                                    ? MekaarColors.successTextOf(context)
                                     : (subtitleColor ??
                                           MekaarColors.textMutedOf(context)),
                               ),

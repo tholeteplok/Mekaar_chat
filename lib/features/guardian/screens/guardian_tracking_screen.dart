@@ -163,6 +163,7 @@ class _GuardianTrackingScreenState
         subtitle: 'Lokasi terakhir dari sesi SOS yang Anda jaga',
         actions: [
           IconButton(
+            tooltip: 'Muat ulang lokasi',
             icon: const Icon(SolarIconsOutline.refresh),
             onPressed: _isLoading ? null : _loadSessions,
           ),

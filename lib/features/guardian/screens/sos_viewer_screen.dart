@@ -372,6 +372,7 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
             },
           ),
           IconButton(
+            tooltip: 'Muat ulang status SOS',
             icon: const Icon(SolarIconsOutline.refresh),
             onPressed: _isLoading ? null : _loadPing,
           ),

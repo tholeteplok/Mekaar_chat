@@ -1770,6 +1770,7 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
         ),
       ),
       trailing: IconButton(
+        tooltip: 'Unduh berkas',
         icon: const Icon(SolarIconsOutline.downloadSquare, size: 22),
         color: MekaarColors.textSecondaryOf(context),
         onPressed: () async {

@@ -315,7 +315,7 @@ class ChatAppBar extends ConsumerWidget {
       return Padding(
         padding: EdgeInsets.only(top: topPadding + 4, left: 12, right: 12),
         child: MekaarGlassBlurContainer(
-          height: 52,
+          constraints: const BoxConstraints(minHeight: 52),
           borderRadius: BorderRadius.circular(MekaarRadius.pill),
           border: Border.all(color: frostedBorder, width: 1),
           customColor: frostedBg,
@@ -323,6 +323,7 @@ class ChatAppBar extends ConsumerWidget {
           child: Row(
             children: [
               IconButton(
+                tooltip: 'Tutup pencarian',
                 icon: Icon(
                   SolarIconsOutline.arrowLeft,
                   color: roomThemeSpec.iconColor,
@@ -446,6 +447,7 @@ class ChatAppBar extends ConsumerWidget {
                   ),
                 ],
                 IconButton(
+                  tooltip: 'Hapus kata pencarian',
                   icon: Icon(
                     SolarIconsOutline.closeCircle,
                     color: MekaarColors.textMutedOf(context),
@@ -453,8 +455,8 @@ class ChatAppBar extends ConsumerWidget {
                   ),
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
+                    minWidth: 48,
+                    minHeight: 48,
                   ),
                   padding: EdgeInsets.zero,
                   onPressed: onClearSearchQuery,

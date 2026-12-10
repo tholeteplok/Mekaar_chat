@@ -32,6 +32,7 @@ class TripListScreen extends ConsumerWidget {
             SettingsTopBar(
               title: 'Auto Check-In Rute',
               trailing: IconButton(
+                tooltip: 'Tambah rencana perjalanan',
                 icon: const Icon(
                   SolarIconsOutline.addCircle,
                   color: MekaarColors.cyan,

@@ -343,7 +343,7 @@ class ChatBubble extends ConsumerWidget {
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
                     : (isMe
-                          ? textColor.withValues(alpha: 0.7)
+                          ? textColor.withValues(alpha: 0.92)
                           : MekaarColors.textMutedOf(context));
 
                 Widget buildTimestampWidget() {
@@ -355,7 +355,7 @@ class ChatBubble extends ConsumerWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.38),
+                        color: Colors.black.withValues(alpha: 0.68),
                         borderRadius: BorderRadius.circular(
                           MekaarRadius.pill,
                         ),
@@ -366,7 +366,7 @@ class ChatBubble extends ConsumerWidget {
                           Text(
                             _bubbleTimeFormat.format(message.createdAt.toLocal()),
                             style: const TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w500,
                               color: Colors.white,
                             ),
@@ -377,6 +377,9 @@ class ChatBubble extends ConsumerWidget {
                             ReadReceiptIcon(
                               status: receiptStatus,
                               color: Colors.white,
+                              readColor: MekaarColors.readReceiptColorFor(
+                                Colors.black,
+                              ),
                             ),
                           ],
                         ],
@@ -424,6 +427,9 @@ class ChatBubble extends ConsumerWidget {
                         ReadReceiptIcon(
                           status: receiptStatus,
                           color: metaColor,
+                          readColor: MekaarColors.readReceiptColorFor(
+                            activeSpec.backgroundColor,
+                          ),
                         ),
                       ],
                     ],
@@ -448,24 +454,28 @@ class ChatBubble extends ConsumerWidget {
                         senderName != null &&
                         senderName!.isNotEmpty &&
                         !isDeleted) ...[
-                      GestureDetector(
-                        onTap: onSenderTap != null
-                            ? () {
-                                HapticService.trigger(
-                                  MekaarHapticIntent.selection,
-                                );
-                                onSenderTap!();
-                              }
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text(
-                            senderName!,
-                            style: resolveBubbleTextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: MekaarColors.accentOf(context),
-                              fontFamily: fontFamily,
+                      Semantics(
+                        button: onSenderTap != null,
+                        label: 'Lihat profil ${senderName!}',
+                        child: GestureDetector(
+                          onTap: onSenderTap != null
+                              ? () {
+                                  HapticService.trigger(
+                                    MekaarHapticIntent.selection,
+                                  );
+                                  onSenderTap!();
+                                }
+                              : null,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              senderName!,
+                              style: resolveBubbleTextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                                color: MekaarColors.accentOf(context),
+                                fontFamily: fontFamily,
+                              ),
                             ),
                           ),
                         ),
@@ -515,7 +525,7 @@ class ChatBubble extends ConsumerWidget {
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
                     : (isMe
-                          ? textColor.withValues(alpha: 0.7)
+                          ? textColor.withValues(alpha: 0.92)
                           : MekaarColors.textMutedOf(context));
 
                 Widget buildTimestampWidget() {
@@ -545,7 +555,7 @@ class ChatBubble extends ConsumerWidget {
                       Text(
                         _bubbleTimeFormat.format(message.createdAt.toLocal()),
                         style: resolveBubbleTextStyle(
-                          fontSize: 9.5,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w500,
                           color: metaColor,
                           fontFamily: fontFamily,
@@ -559,7 +569,9 @@ class ChatBubble extends ConsumerWidget {
                           color: metaColor,
                           readColor: isComic
                               ? MekaarComicPalette.of(context).readCheck
-                              : null,
+                              : MekaarColors.readReceiptColorFor(
+                                  activeSpec.backgroundColor,
+                                ),
                         ),
                       ],
                     ],
@@ -595,24 +607,28 @@ class ChatBubble extends ConsumerWidget {
                           ),
                         )
                       else
-                        GestureDetector(
-                          onTap: onSenderTap != null
-                              ? () {
-                                  HapticService.trigger(
-                                    MekaarHapticIntent.selection,
-                                  );
-                                  onSenderTap!();
-                                }
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 2),
-                            child: Text(
-                              senderName!,
-                              style: resolveBubbleTextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: MekaarColors.accentOf(context),
-                                fontFamily: fontFamily,
+                        Semantics(
+                          button: onSenderTap != null,
+                          label: 'Lihat profil ${senderName!}',
+                          child: GestureDetector(
+                            onTap: onSenderTap != null
+                                ? () {
+                                    HapticService.trigger(
+                                      MekaarHapticIntent.selection,
+                                    );
+                                    onSenderTap!();
+                                  }
+                                : null,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 2),
+                              child: Text(
+                                senderName!,
+                                style: resolveBubbleTextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: MekaarColors.accentOf(context),
+                                  fontFamily: fontFamily,
+                                ),
                               ),
                             ),
                           ),

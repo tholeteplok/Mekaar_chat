@@ -138,7 +138,7 @@ class MekaarTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          minimumSize: const Size(64, 44),
+          minimumSize: const Size(64, 48),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
         ),
@@ -309,7 +309,7 @@ class MekaarTheme {
       ),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          minimumSize: const Size(64, 44),
+          minimumSize: const Size(64, 48),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           textStyle: const TextStyle(fontWeight: FontWeight.w600),
         ),

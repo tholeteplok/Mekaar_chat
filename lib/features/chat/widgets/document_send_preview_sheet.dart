@@ -240,6 +240,7 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
         backgroundColor: surfaceColor,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Kembali',
           icon: Icon(MekaarIcons.back, color: textPrimary),
           onPressed: () => Navigator.of(context).pop(null),
         ),
@@ -460,6 +461,7 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
                             ),
                           ),
                           IconButton(
+                            tooltip: 'Batal balas pesan',
                             icon: Icon(
                               SolarIconsOutline.closeCircle,
                               size: 18,

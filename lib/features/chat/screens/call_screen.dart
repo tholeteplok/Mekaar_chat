@@ -270,14 +270,15 @@ class _CallScreenState extends ConsumerState<CallScreen>
       _callStatus == 'Terhubung' ||
       _callStatus == 'Tersambung';
 
-  String get _displayCallStatus {
-    if (_connectedAt != null) {
-      final seconds = DateTime.now().difference(_connectedAt!).inSeconds;
-      final m = (seconds ~/ 60).toString().padLeft(2, '0');
-      final s = (seconds % 60).toString().padLeft(2, '0');
-      return 'Terhubung ($m:$s)';
-    }
-    return _callStatus;
+  String get _displayCallStatus =>
+      _connectedAt != null ? 'Terhubung' : _callStatus;
+
+  String get _formattedCallDuration {
+    if (_connectedAt == null) return '';
+    final seconds = DateTime.now().difference(_connectedAt!).inSeconds;
+    final m = (seconds ~/ 60).toString().padLeft(2, '0');
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return ' ($m:$s)';
   }
 
   bool get _isVideoCall => widget.callType == 'video';
@@ -1583,72 +1584,75 @@ class _CallScreenState extends ConsumerState<CallScreen>
               top: 8,
               left: 16,
               right: 16,
-              child: IgnorePointer(
-                ignoring: !_effectiveControlsVisible,
-                child: AnimatedOpacity(
-                  opacity: _effectiveControlsVisible ? 1.0 : 0.0,
-                  duration: context.motion(MekaarMotion.fast),
-                  child: SafeArea(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (widget.onMinimize != null && !_isEnding) ...[
-                              Semantics(
-                                label: 'Minimalkan panggilan',
-                                button: true,
-                                child: Tooltip(
-                                  message: 'Minimalkan panggilan',
-                                  child: Material(
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    shape: const CircleBorder(),
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      onTap: () {
-                                        HapticService.trigger(
-                                          MekaarHapticIntent.selection,
-                                        );
-                                        widget.onMinimize!();
-                                      },
-                                      child: const SizedBox(
-                                        width: 38,
-                                        height: 38,
-                                        child: Icon(
-                                          Icons.keyboard_arrow_down_rounded,
-                                          color: Colors.white,
-                                          size: 24,
+              child: ExcludeSemantics(
+                excluding: !_effectiveControlsVisible,
+                child: IgnorePointer(
+                  ignoring: !_effectiveControlsVisible,
+                  child: AnimatedOpacity(
+                    opacity: _effectiveControlsVisible ? 1.0 : 0.0,
+                    duration: context.motion(MekaarMotion.fast),
+                    child: SafeArea(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.onMinimize != null && !_isEnding) ...[
+                                Semantics(
+                                  label: 'Minimalkan panggilan',
+                                  button: true,
+                                  child: Tooltip(
+                                    message: 'Minimalkan panggilan',
+                                    child: Material(
+                                      color: Colors.black.withValues(alpha: 0.45),
+                                      shape: const CircleBorder(),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () {
+                                          HapticService.trigger(
+                                            MekaarHapticIntent.selection,
+                                          );
+                                          widget.onMinimize!();
+                                        },
+                                        child: const SizedBox(
+                                          width: 48,
+                                          height: 48,
+                                          child: Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                              ],
+                              CallE2eeBadge(
+                                callId: _currentCallId ?? widget.roomId,
+                                myUserId: _myUserId ?? '',
+                                remoteUserId: widget.isCaller
+                                    ? widget.receiverId
+                                    : widget.callerId,
+                                chatName: widget.chatName,
+                                sdpFingerprint: _dtlsCombinedFingerprint,
                               ),
-                              const SizedBox(width: 8),
                             ],
-                            CallE2eeBadge(
-                              callId: _currentCallId ?? widget.roomId,
-                              myUserId: _myUserId ?? '',
-                              remoteUserId: widget.isCaller
-                                  ? widget.receiverId
-                                  : widget.callerId,
-                              chatName: widget.chatName,
-                              sdpFingerprint: _dtlsCombinedFingerprint,
-                            ),
-                          ],
-                        ),
-                        if (protection?.effective ?? true)
-                          Flexible(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: ScreenProtectionStatusBadge(
-                                label:
-                                    protection?.statusLabel ?? 'Proteksi aktif',
+                          ),
+                          if (protection?.effective ?? true)
+                            Flexible(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: ScreenProtectionStatusBadge(
+                                  label:
+                                      protection?.statusLabel ?? 'Proteksi aktif',
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1765,21 +1769,38 @@ class _CallScreenState extends ConsumerState<CallScreen>
                           const SizedBox(width: 6),
                         ],
                         Flexible(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              _displayCallStatus,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: _statusIsError
-                                    ? MekaarColors.sosRed
-                                    : (_isReconnecting
-                                        ? MekaarColors.stealthWarning
-                                        : Colors.white70),
-                                letterSpacing: 0.3,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Semantics(
+                                  liveRegion: true,
+                                  child: Text(
+                                    _displayCallStatus,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 15,
+                                      color: _statusIsError
+                                          ? MekaarColors.sosRed
+                                          : (_isReconnecting
+                                                ? MekaarColors.stealthWarning
+                                                : Colors.white70),
+                                      letterSpacing: 0.3,
+                                    ),
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (_formattedCallDuration.isNotEmpty)
+                                Text(
+                                  _formattedCallDuration,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    color: Colors.white70,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ],
@@ -1861,31 +1882,34 @@ class _CallScreenState extends ConsumerState<CallScreen>
               Positioned(
                 top: 75,
                 left: 20,
-                child: IgnorePointer(
-                  ignoring: !_effectiveControlsVisible,
-                  child: AnimatedOpacity(
-                    opacity: _effectiveControlsVisible ? 1.0 : 0.0,
-                    duration: context.motion(MekaarMotion.fast),
-                    child: SafeArea(
-                      child: Semantics(
-                        label: 'Ganti kamera',
-                        button: true,
-                        child: Tooltip(
-                          message: 'Ganti kamera',
-                          child: Material(
-                            color: Colors.black.withValues(alpha: 0.38),
-                            shape: const CircleBorder(),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: _switchCamera,
-                              child: const SizedBox(
-                                width: 44,
-                                height: 44,
-                                child: Center(
-                                  child: Icon(
-                                    MekaarIcons.cameraRotate,
-                                    color: Colors.white,
-                                    size: 22,
+                child: ExcludeSemantics(
+                  excluding: !_effectiveControlsVisible,
+                  child: IgnorePointer(
+                    ignoring: !_effectiveControlsVisible,
+                    child: AnimatedOpacity(
+                      opacity: _effectiveControlsVisible ? 1.0 : 0.0,
+                      duration: context.motion(MekaarMotion.fast),
+                      child: SafeArea(
+                        child: Semantics(
+                          label: 'Ganti kamera',
+                          button: true,
+                          child: Tooltip(
+                            message: 'Ganti kamera',
+                            child: Material(
+                              color: Colors.black.withValues(alpha: 0.38),
+                              shape: const CircleBorder(),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: _switchCamera,
+                                child: const SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Center(
+                                    child: Icon(
+                                      MekaarIcons.cameraRotate,
+                                      color: Colors.white,
+                                      size: 22,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1902,8 +1926,10 @@ class _CallScreenState extends ConsumerState<CallScreen>
               bottom: 40,
               left: 20,
               right: 20,
-              child: IgnorePointer(
-                ignoring: !_effectiveControlsVisible,
+              child: ExcludeSemantics(
+                excluding: !_effectiveControlsVisible,
+                child: IgnorePointer(
+                  ignoring: !_effectiveControlsVisible,
                 child: AnimatedOpacity(
                   opacity: _effectiveControlsVisible ? 1.0 : 0.0,
                   duration: context.motion(MekaarMotion.fast),
@@ -1994,6 +2020,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                   ),
                 ),
               ),
+            ),
             ),
           ],
         ),

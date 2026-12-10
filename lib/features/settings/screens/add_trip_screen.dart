@@ -500,7 +500,12 @@ class _AddTripScreenState extends ConsumerState<AddTripScreen> {
                               )
                             else if (_searchController.text.isNotEmpty)
                               IconButton(
+                                tooltip: 'Hapus pencarian',
                                 visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
                                 icon: Icon(
                                   SolarIconsOutline.closeCircle,
                                   size: 18,

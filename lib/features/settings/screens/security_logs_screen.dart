@@ -134,6 +134,7 @@ class _SecurityLogsScreenState extends ConsumerState<SecurityLogsScreen> {
               title: 'Riwayat SOS',
               subtitle: 'Catatan insiden darurat selama 90 hari',
               trailing: IconButton(
+                tooltip: 'Unduh log keamanan',
                 icon: Icon(
                   SolarIconsOutline.download,
                   color: MekaarColors.textPrimaryOf(context),

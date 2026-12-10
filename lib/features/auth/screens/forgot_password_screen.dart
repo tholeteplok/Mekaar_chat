@@ -399,6 +399,9 @@ class _ForgotPasswordScreenState
                         color: textSecondary,
                       ),
                       suffixIcon: IconButton(
+                        tooltip: _obscureNewPassword
+                            ? 'Tampilkan kata sandi'
+                            : 'Sembunyikan kata sandi',
                         icon: Icon(
                           _obscureNewPassword
                               ? SolarIconsOutline.eyeClosed
@@ -450,6 +453,9 @@ class _ForgotPasswordScreenState
                         color: textSecondary,
                       ),
                       suffixIcon: IconButton(
+                        tooltip: _obscureConfirmPassword
+                            ? 'Tampilkan konfirmasi kata sandi'
+                            : 'Sembunyikan konfirmasi kata sandi',
                         icon: Icon(
                           _obscureConfirmPassword
                               ? SolarIconsOutline.eyeClosed

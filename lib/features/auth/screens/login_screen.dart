@@ -312,6 +312,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             color: textSecondary,
                           ),
                           suffixIcon: IconButton(
+                            tooltip: _obscurePassword
+                                ? 'Tampilkan kata sandi'
+                                : 'Sembunyikan kata sandi',
                             icon: Icon(
                               _obscurePassword
                                   ? SolarIconsOutline.eyeClosed

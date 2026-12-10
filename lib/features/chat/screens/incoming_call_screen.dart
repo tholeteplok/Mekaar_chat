@@ -651,6 +651,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                               label: 'Terima',
                               icon: SolarIconsBold.phone,
                               color: MekaarColors.safeTeal,
+                              iconColor: MekaarColors.textOnTeal,
                               onTrigger: _acceptCall,
                               disabled: _isResponding,
                             ),
@@ -674,6 +675,7 @@ class _SlideUpCallButton extends StatefulWidget {
   final String label;
   final IconData icon;
   final Color color;
+  final Color? iconColor;
   final VoidCallback onTrigger;
   final bool disabled;
 
@@ -681,6 +683,7 @@ class _SlideUpCallButton extends StatefulWidget {
     required this.label,
     required this.icon,
     required this.color,
+    this.iconColor,
     required this.onTrigger,
     required this.disabled,
   });
@@ -814,7 +817,7 @@ class _SlideUpCallButtonState extends State<_SlideUpCallButton>
                 ),
                 child: Icon(
                   widget.icon,
-                  color: Colors.white,
+                  color: widget.iconColor ?? Colors.white,
                   size: 34,
                 ),
               ),

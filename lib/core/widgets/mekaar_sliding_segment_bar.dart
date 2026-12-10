@@ -50,7 +50,7 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
         : Colors.black.withValues(alpha: 0.05);
 
     Widget bar = Container(
-      height: height,
+      constraints: BoxConstraints(minHeight: height < 44 ? 44 : height),
       margin: margin ?? const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -117,17 +117,27 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                             onTabSelected(index);
                           }
                         },
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: (height < 44 ? 44 : height) - 6,
+                          ),
+                          child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 4,
+                                      horizontal: 4,
+                                    ),
+                                    child: Text(
+                                      label,
+                                      maxLines: 2,
+                                      softWrap: true,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
                                   style: MekaarTypography.labelLG.copyWith(
                                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                                     color: isSelected
@@ -135,9 +145,10 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                                         : textInactiveColor,
                                     fontSize: height < 34 ? 11.5 : 13.0,
                                   ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              if (badgeCount > 0) ...[
+                                if (badgeCount > 0) ...[
                                 const SizedBox(width: 6),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -162,7 +173,8 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                                   ),
                                 ),
                               ],
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

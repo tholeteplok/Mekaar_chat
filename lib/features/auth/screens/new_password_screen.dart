@@ -151,6 +151,9 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                         color: textSecondary,
                       ),
                       suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? 'Tampilkan kata sandi'
+                            : 'Sembunyikan kata sandi',
                         icon: Icon(
                           _obscurePassword
                               ? SolarIconsOutline.eyeClosed
@@ -202,6 +205,9 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                         color: textSecondary,
                       ),
                       suffixIcon: IconButton(
+                        tooltip: _obscureConfirm
+                            ? 'Tampilkan konfirmasi kata sandi'
+                            : 'Sembunyikan konfirmasi kata sandi',
                         icon: Icon(
                           _obscureConfirm
                               ? SolarIconsOutline.eyeClosed

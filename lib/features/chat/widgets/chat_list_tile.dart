@@ -84,12 +84,25 @@ class ChatListTile extends StatelessWidget {
     final isMuted = (room['isMuted'] ?? room['is_muted']) as bool? ?? false;
     final nameColor = MekaarColors.textPrimaryOf(context);
 
-    final tile = Material(
-      color: MekaarSelectionColors.rowHighlight(
-        context,
-        isSelected: isSelectionMode && isSelected,
-      ),
-      child: InkWell(
+    final semanticParts = <String>[
+      name,
+      if (isGuardian) 'Guardian',
+      if (isGroup) 'Grup',
+      if (isMuted) 'Dibisukan',
+      if (isPinned) 'Disematkan',
+      if (unreadCount > 0) '$unreadCount belum dibaca',
+    ];
+    final combinedSemanticLabel = semanticParts.join(', ');
+
+    final tile = Semantics(
+      selected: isSelectionMode && isSelected,
+      label: combinedSemanticLabel,
+      child: Material(
+        color: MekaarSelectionColors.rowHighlight(
+          context,
+          isSelected: isSelectionMode && isSelected,
+        ),
+        child: InkWell(
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(
@@ -134,7 +147,7 @@ class ChatListTile extends StatelessWidget {
                             _formatTimestamp(timestamp),
                             style: MekaarTypography.bodySM.copyWith(
                               color: unreadCount > 0
-                                  ? MekaarColors.accentOf(context)
+                                  ? MekaarColors.accentTextOf(context)
                                   : MekaarColors.textMutedOf(context),
                               fontWeight: unreadCount > 0
                                   ? FontWeight.w700
@@ -148,24 +161,29 @@ class ChatListTile extends StatelessWidget {
                     Row(
                       children: [
                         if (isGuardian) ...[
-                          const Icon(
+                          Icon(
                             MekaarIcons.shieldOutline,
                             size: 13,
-                            color: MekaarColors.guardianTeal,
+                            color: MekaarColors.safeTextOf(context),
+                            semanticLabel: 'Guardian',
                           ),
                           const SizedBox(width: MekaarSpacing.xs),
-                        ] else if (isGroup) ...[
-                          const Icon(
+                        ],
+                        if (isGroup) ...[
+                          Icon(
                             MekaarIcons.groupsOutline,
                             size: 14,
-                            color: MekaarColors.softCoral,
+                            color: MekaarColors.errorTextOf(context),
+                            semanticLabel: 'Grup',
                           ),
                           const SizedBox(width: MekaarSpacing.xs),
-                        ] else if (isMuted) ...[
-                          const Icon(
+                        ],
+                        if (isMuted) ...[
+                          Icon(
                             MekaarIcons.notificationsOff,
                             size: 13,
-                            color: MekaarColors.warnAmber,
+                            color: MekaarColors.textSecondaryOf(context),
+                            semanticLabel: 'Dibisukan',
                           ),
                           const SizedBox(width: MekaarSpacing.xs),
                         ],
@@ -193,10 +211,12 @@ class ChatListTile extends StatelessWidget {
                                 return Text.rich(
                                   TextSpan(
                                     children: [
-                                      const TextSpan(
+                                      TextSpan(
                                         text: 'Draf: ',
                                         style: TextStyle(
-                                          color: MekaarColors.softCoral,
+                                          color: MekaarColors.errorTextOf(
+                                            context,
+                                          ),
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
@@ -328,13 +348,20 @@ class ChatListTile extends StatelessWidget {
                             key: ValueKey('chat_tile_pin_$roomId'),
                             size: 14,
                             color: MekaarColors.textMutedOf(context),
+                            semanticLabel: 'Disematkan',
                           ),
                         ],
                         if (unreadCount > 0) ...[
                           SizedBox(
                             width: isPinned ? MekaarSpacing.xs : MekaarSpacing.sm,
                           ),
-                          _UnreadBadge(count: unreadCount, isMuted: isMuted),
+                          Semantics(
+                            label: '$unreadCount pesan belum dibaca',
+                            child: _UnreadBadge(
+                              count: unreadCount,
+                              isMuted: isMuted,
+                            ),
+                          ),
                         ],
                       ],
                     ),
@@ -345,6 +372,7 @@ class ChatListTile extends StatelessWidget {
           ),
         ),
       ),
+    ),
     );
 
     return tile;

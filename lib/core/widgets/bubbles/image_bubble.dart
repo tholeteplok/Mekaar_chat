@@ -112,7 +112,11 @@ class ImageBubble extends ConsumerWidget {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              GestureDetector(
+              Semantics(
+                button: true,
+                image: true,
+                label: 'Foto sekali lihat, ketuk untuk membuka',
+                child: GestureDetector(
                 onTap: () async {
                   onViewOnceOpened();
                   try {
@@ -172,6 +176,7 @@ class ImageBubble extends ConsumerWidget {
                     ),
                   ),
                 ),
+              ),
               ),
               if (payload.caption.isNotEmpty) ...[
                 const SizedBox(height: 6),
@@ -440,11 +445,16 @@ class ImageBubble extends ConsumerWidget {
         );
       }
 
-      return GestureDetector(
-        onTap: () => _openViewer(context, file, heroTag: heroTag),
-        child: ClipRRect(
-          borderRadius: borderRadius,
-          child: contentStack,
+      return Semantics(
+        button: true,
+        image: true,
+        label: 'Foto obrolan',
+        child: GestureDetector(
+          onTap: () => _openViewer(context, file, heroTag: heroTag),
+          child: ClipRRect(
+            borderRadius: borderRadius,
+            child: contentStack,
+          ),
         ),
       );
     }
@@ -498,9 +508,13 @@ class ImageBubble extends ConsumerWidget {
       );
     }
 
-    return GestureDetector(
-      onTap: () => _openViewer(context, file, heroTag: heroTag),
-      child: Column(
+    return Semantics(
+      button: true,
+      image: true,
+      label: hasCaption ? 'Foto: $caption' : 'Foto obrolan',
+      child: GestureDetector(
+        onTap: () => _openViewer(context, file, heroTag: heroTag),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -530,6 +544,7 @@ class ImageBubble extends ConsumerWidget {
               ),
             ),
         ],
+      ),
       ),
     );
   }

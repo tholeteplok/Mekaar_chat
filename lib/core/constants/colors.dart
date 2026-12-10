@@ -264,6 +264,15 @@ class MekaarColors {
     return lightWorst >= darkWorst ? lightInk : darkInk;
   }
 
+  /// Memilih warna centang dibaca yang kontras (>= 3.0:1) terhadap latar bubble (AK-07).
+  static Color readReceiptColorFor(Color bubbleBg) {
+    const lightMint = Color(0xFFA7F3D0);
+    return contrastRatio(lightMint, bubbleBg) >=
+            contrastRatio(successInk, bubbleBg)
+        ? lightMint
+        : successInk;
+  }
+
   /// Warna teks pada gelembung keluar (outgoing).
   /// Memilih tinta putih atau gelap berdasarkan rasio kontras WCAG AA
   /// tertinggi terhadap [bubbleColor] (AK-06).

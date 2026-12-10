@@ -142,6 +142,7 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
         backgroundColor: Colors.black.withValues(alpha: 0.6),
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Kembali',
           icon: const Icon(MekaarIcons.back, color: Colors.white),
           onPressed: () => Navigator.of(context).pop(null),
         ),
@@ -324,6 +325,7 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
                       ),
                     ),
                     IconButton(
+                      tooltip: 'Batal balas pesan',
                       icon: const Icon(
                         SolarIconsOutline.closeCircle,
                         color: Colors.white54,

@@ -247,72 +247,85 @@ class SettingsSwitchTile extends StatelessWidget {
         ? MekaarColors.sosRed.withValues(alpha: 0.12)
         : (iconBgColor ?? effectiveIconColor.withValues(alpha: 0.12));
 
-    return InkWell(
-      onTap: onChanged == null
-          ? null
-          : () {
-              HapticService.trigger(MekaarHapticIntent.selection);
-              onChanged!(!value);
-            },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-        child: Row(
-          children: [
-            // Icon Badge dengan background tint lembut & padding proporsional tipis
-            MekaarIconBadge(
-              circle: true,
-              size: 38,
-              iconSize: 22,
-              icon: icon,
-              color: effectiveIconColor,
-              backgroundColor: effectiveIconBgColor,
-            ),
-            const SizedBox(width: 14),
-            // Title & Subtitle
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: MekaarTypography.bodyMD.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: isDestructive
-                          ? MekaarColors.sosRed
-                          : MekaarColors.textPrimaryOf(context),
-                    ),
-                  ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: MekaarTypography.subtitle.copyWith(
-                        color: MekaarColors.textSecondaryOf(context),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ],
+    final semanticLabel = subtitle != null && subtitle!.isNotEmpty
+        ? '$title, $subtitle'
+        : title;
+
+    return Semantics(
+      toggled: value,
+      enabled: onChanged != null,
+      label: semanticLabel,
+      child: InkWell(
+        onTap: onChanged == null
+            ? null
+            : () {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                onChanged!(!value);
+              },
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+          child: Row(
+            children: [
+              // Icon Badge dengan background tint lembut & padding proporsional tipis
+              MekaarIconBadge(
+                circle: true,
+                size: 38,
+                iconSize: 22,
+                icon: icon,
+                color: effectiveIconColor,
+                backgroundColor: effectiveIconBgColor,
               ),
-            ),
-            const SizedBox(width: 12),
-            Switch.adaptive(
-              value: value,
-              onChanged: onChanged == null
-                  ? null
-                  : (val) {
-                      HapticService.trigger(MekaarHapticIntent.selection);
-                      onChanged!(val);
-                    },
-              activeThumbColor: themePrimary,
-              activeTrackColor: themePrimary.withValues(alpha: 0.35),
-              inactiveThumbColor: MekaarColors.textMutedOf(context),
-              inactiveTrackColor: MekaarColors.surface2Of(context),
-            ),
-          ],
+              const SizedBox(width: 14),
+              // Title & Subtitle
+              Expanded(
+                child: ExcludeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: MekaarTypography.bodyMD.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: isDestructive
+                              ? MekaarColors.errorTextOf(context)
+                              : MekaarColors.textPrimaryOf(context),
+                        ),
+                      ),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: MekaarTypography.subtitle.copyWith(
+                            color: MekaarColors.textSecondaryOf(context),
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              ExcludeSemantics(
+                child: Switch.adaptive(
+                  value: value,
+                  onChanged: onChanged == null
+                      ? null
+                      : (val) {
+                          HapticService.trigger(MekaarHapticIntent.selection);
+                          onChanged!(val);
+                        },
+                  activeThumbColor: themePrimary,
+                  activeTrackColor: themePrimary.withValues(alpha: 0.35),
+                  inactiveThumbColor: MekaarColors.textMutedOf(context),
+                  inactiveTrackColor: MekaarColors.surface2Of(context),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

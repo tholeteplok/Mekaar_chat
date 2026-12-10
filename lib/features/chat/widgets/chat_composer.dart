@@ -2447,8 +2447,18 @@ class _BlinkingDotState extends State<_BlinkingDot>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: MekaarMotion.loop)
-      ..repeat(reverse: true);
+    _controller = AnimationController(vsync: this, duration: MekaarMotion.loop);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 1.0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override
