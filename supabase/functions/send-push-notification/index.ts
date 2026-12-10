@@ -423,12 +423,13 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Lookup penerima: semua peserta room kecuali pengirim
+      // Lookup penerima: semua peserta aktif room kecuali pengirim (EF-03)
       const { data: participants, error: partErr } = await supabaseClient
         .from("room_participants")
         .select("profile_id, is_muted, muted_until")
         .eq("room_id", msg.room_id)
-        .neq("profile_id", msg.sender_id);
+        .neq("profile_id", msg.sender_id)
+        .is("deleted_at", null);
 
       if (partErr || !participants || participants.length === 0) {
         return new Response(
