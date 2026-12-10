@@ -52,62 +52,29 @@ export default function DashboardOverviewPage() {
       setLoading(true);
       const supabase = createClient();
 
-      // 1. Ambil jumlah laporan menunggu
-      const { count: pendingCount } = await supabase
-        .from("user_reports")
-        .select("*", { count: "exact", head: true })
-        .eq("status", "pending");
+      const { data, error } = await supabase.rpc("admin_get_dashboard_metrics");
+      if (error) {
+        throw error;
+      }
 
-      // 2. Ambil sesi SOS aktif
-      const { data: sosData, count: sosCount } = await supabase
-        .from("sos_sessions")
-        .select(`
-          id,
-          user_id,
-          status,
-          trigger_type,
-          created_at,
-          user:profiles!sos_sessions_user_id_fkey(full_name, username, email)
-        `)
-        .eq("status", "active")
-        .order("created_at", { ascending: false });
-
-      // 3. Ambil jumlah pengguna dibekukan
-      const { count: suspendedCount } = await supabase
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("is_suspended", true);
-
-      // 4. Ambil jumlah kasus penahanan hukum aktif
-      const { count: legalHoldCount } = await supabase
-        .from("profiles")
-        .select("*", { count: "exact", head: true })
-        .eq("legal_hold_active", true);
-
-      // 5. Ambil 5 laporan terbaru
-      const { data: reportsData } = await supabase
-        .from("user_reports")
-        .select(`
-          id,
-          category,
-          reason,
-          status,
-          created_at,
-          reporter:profiles!user_reports_reporter_id_fkey(full_name, username),
-          reported:profiles!user_reports_reported_user_id_fkey(full_name, username)
-        `)
-        .order("created_at", { ascending: false })
-        .limit(5);
+      const payload = (data || {}) as {
+        pending_reports?: number;
+        active_sos_sessions?: number;
+        suspended_users?: number;
+        active_legal_holds?: number;
+        active_sos_list?: ActiveSosItem[];
+        recent_reports?: any[];
+      };
 
       setMetrics({
-        pendingReports: pendingCount || 0,
-        activeSosSessions: sosCount || 0,
-        suspendedUsers: suspendedCount || 0,
-        activeLegalHolds: legalHoldCount || 0,
+        pendingReports: payload.pending_reports || 0,
+        activeSosSessions: payload.active_sos_sessions || 0,
+        suspendedUsers: payload.suspended_users || 0,
+        activeLegalHolds: payload.active_legal_holds || 0,
       });
 
-      setActiveSosList((sosData as any) || []);
-      setRecentReports(reportsData || []);
+      setActiveSosList(payload.active_sos_list || []);
+      setRecentReports(payload.recent_reports || []);
     } catch (err) {
       console.error("[DashboardOverview error]", err);
     } finally {

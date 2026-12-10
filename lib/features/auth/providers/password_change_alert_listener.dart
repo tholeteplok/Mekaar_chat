@@ -9,6 +9,7 @@ import '../../../core/navigation/app_navigator.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../data/services/notification_service.dart';
+import '../../sos/providers/sos_provider.dart';
 import 'auth_provider.dart';
 
 /// Listener Realtime untuk mendeteksi perubahan Kata Sandi (Password) dari perangkat/sesi lain.
@@ -21,6 +22,7 @@ class PasswordChangeAlertListener {
   final Logger _log = Logger();
   bool _disposed = false;
   DateTime? _lastObservedPasswordUpdate;
+  bool _suspensionLockInProgress = false;
 
   PasswordChangeAlertListener(this._ref);
 
@@ -49,6 +51,32 @@ class PasswordChangeAlertListener {
     if (_disposed) return;
 
     final newRow = payload.newRecord;
+
+    // AP-04: Penegakan suspensi real-time saat sesi berjalan (tetap hormati imunitas SOS aktif)
+    final isSuspended = newRow['is_suspended'] as bool? ?? false;
+    if (isSuspended && !_suspensionLockInProgress) {
+      _suspensionLockInProgress = true;
+      try {
+        final activeSos = await _ref.read(sosRepositoryProvider).getActiveSOS();
+        final isDuress = await _ref.read(authRepositoryProvider).getDuressUnlockStatus();
+        if (!_disposed && activeSos == null && !isDuress) {
+          AppNavigator.navigatorKey.currentState?.pushNamedAndRemoveUntil(
+            AppRoutes.accountSuspended,
+            (route) => false,
+            arguments: {
+              'reason': newRow['suspension_reason'] as String?,
+              'suspendedAt': newRow['suspended_at'] as String?,
+            },
+          );
+          return;
+        }
+      } catch (e) {
+        _log.w('Suspension enforcement check warning: $e');
+      } finally {
+        _suspensionLockInProgress = false;
+      }
+    }
+
     final updatedReason = newRow['last_security_event'] as String?;
     final updatedAtStr = newRow['updated_at'] as String?;
 

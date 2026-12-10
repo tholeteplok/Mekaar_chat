@@ -156,13 +156,31 @@ class AuthRepository {
     }
   }
 
-  // Sign in with email and password
+  // Sign in with email and password (termasuk blokir akun tersuspensi setara login username, AP-04/PM-03)
   Future<User?> signInWithEmail(String email, String password) async {
     final response = await _supabaseService.client.auth.signInWithPassword(
       email: email,
       password: password,
     );
-    return response.user;
+    final user = response.user;
+    if (user != null) {
+      final statusRow = await _supabaseService.client
+          .from('profiles')
+          .select('is_suspended, suspension_reason')
+          .eq('id', user.id)
+          .maybeSingle();
+      if (statusRow != null && statusRow['is_suspended'] == true) {
+        final reason =
+            (statusRow['suspension_reason'] as String?)?.trim() ?? '';
+        await _supabaseService.client.auth.signOut();
+        throw Exception(
+          reason.isNotEmpty
+              ? 'Akun ditangguhkan: $reason'
+              : 'Akun ditangguhkan oleh administrator.',
+        );
+      }
+    }
+    return user;
   }
 
   /// Meminta pengiriman tautan/OTP pemulihan password melalui Edge Function tanpa oracle email (PM-01).
@@ -205,6 +223,7 @@ class AuthRepository {
     await _supabaseService.client.auth.updateUser(
       UserAttributes(password: newPassword),
     );
+    await save2faVerified(false);
     await _supabaseService.client.auth.signOut();
   }
 
@@ -551,6 +570,8 @@ class AuthRepository {
     }
 
     try {
+      final userId = _supabaseService.currentUserId;
+      await save2faVerified(false, userId: userId);
       await _secureStorage
           .delete(key: 'pin_hash')
           .timeout(const Duration(seconds: 1));
@@ -644,7 +665,11 @@ class AuthRepository {
       'pin_locked_until',
       'mekaar_vault_failed_attempts',
       'mekaar_vault_locked_until',
+      '2fa_verified_session',
     ];
+    if (userId != null && userId.isNotEmpty) {
+      await save2faVerified(false, userId: userId);
+    }
     for (final key in secureKeysToDelete) {
       try {
         await _secureStorage
@@ -758,8 +783,20 @@ class AuthRepository {
     return null;
   }
 
+  /// AP-08: Kolom profil aman milik sendiri (menghilangkan `legal_hold_case_ref`
+  /// agar referensi kasus investigasi internal tidak bocor ke klien biasa).
+  static const String _safeOwnProfileColumns =
+      'id, username, email, pin_hash, pin_locked_until, duress_pin_hash, '
+      'has_pin, full_name, display_name, avatar_url, bio, created_at, '
+      'updated_at, last_seen_privacy, avatar_privacy, bio_privacy, '
+      'read_receipts_enabled, auto_delete_default_hours, two_fa_enabled, '
+      'two_fa_secret, last_login_device, last_login_at, last_seen_at, '
+      'e2ee_public_key, ed25519_identity_key, e2ee_key_backup, fcm_token, '
+      'is_suspended, suspended_at, suspension_reason, is_admin, '
+      'legal_hold_active, chat_invitation_mode, username_last_changed_at';
+
   /// Menyimpan profil pengguna ke disk lokal untuk startup cepat dan akses offline.
-  /// Bidang kredensial sensitif dilucuti agar tidak tertulis sebagai plaintext di SharedPreferences (K-04).
+  /// Bidang kredensial sensitif & referensi kasus internal dilucuti (K-04, AP-08).
   Future<void> cacheProfile(Profile profile) async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -767,7 +804,8 @@ class AuthRepository {
         ..['pin_hash'] = ''
         ..remove('duress_pin_hash')
         ..remove('two_fa_secret')
-        ..remove('e2ee_key_backup');
+        ..remove('e2ee_key_backup')
+        ..remove('legal_hold_case_ref');
       await prefs.setString(
         '$_kProfileCachePrefix${profile.id}',
         jsonEncode(safeProfileMap),
@@ -786,7 +824,7 @@ class AuthRepository {
     try {
       final response = await _supabaseService.client
           .from('profiles')
-          .select()
+          .select(_safeOwnProfileColumns)
           .eq('id', userId)
           .single();
       final profile = Profile.fromJson(response);
@@ -858,6 +896,8 @@ class AuthRepository {
     if (userId == null) throw Exception('User not logged in');
 
     try {
+      final userId = _supabaseService.currentUserId;
+      await save2faVerified(false, userId: userId);
       await _secureStorage
           .delete(key: 'pin_hash')
           .timeout(const Duration(seconds: 1));
@@ -1239,19 +1279,29 @@ class AuthRepository {
     } catch (_) {}
   }
 
-  Future<void> save2faVerified(bool verified) async {
+  String _twoFaVerifiedKey([String? userId]) {
+    final uid = userId ?? _supabaseService.currentUserId;
+    if (uid != null && uid.isNotEmpty) {
+      return '2fa_verified_session_$uid';
+    }
+    return '2fa_verified_session';
+  }
+
+  Future<void> save2faVerified(bool verified, {String? userId}) async {
     try {
+      final key = _twoFaVerifiedKey(userId);
       if (verified) {
-        await _secureStorage.write(key: '2fa_verified_session', value: 'true');
+        await _secureStorage.write(key: key, value: 'true');
       } else {
+        await _secureStorage.delete(key: key);
         await _secureStorage.delete(key: '2fa_verified_session');
       }
     } catch (_) {}
   }
 
-  Future<bool> is2faVerified() async {
+  Future<bool> is2faVerified({String? userId}) async {
     try {
-      final val = await _secureStorage.read(key: '2fa_verified_session');
+      final val = await _secureStorage.read(key: _twoFaVerifiedKey(userId));
       return val == 'true';
     } catch (_) {
       return false;

@@ -57,53 +57,21 @@ export default function UsersManagementPage() {
       setLoading(true);
       const supabase = createClient();
 
-      let query = supabase
-        .from("profiles")
-        .select(`
-          id,
-          username,
-          full_name,
-          display_name,
-          email,
-          is_admin,
-          is_suspended,
-          suspension_reason,
-          legal_hold_active,
-          legal_hold_case_ref,
-          created_at
-        `)
-        .order("created_at", { ascending: false })
-        .limit(50);
-
       const text = typeof queryText === "string" ? queryText : searchQuery;
       const clean = text.trim().replace(/^@/, "");
 
-      if (clean) {
-        query = query.or(
-          `username.ilike.%${clean}%,full_name.ilike.%${clean}%,display_name.ilike.%${clean}%,email.ilike.%${clean}%`
-        );
-      }
+      const { data, error } = await supabase.rpc("admin_list_users", {
+        p_search: clean,
+        p_limit: 50,
+        p_offset: 0,
+      });
 
-      const { data: profilesData, error } = await query;
       if (error) {
-        console.error("[Profiles fetch error]", error);
+        console.error("[Users RPC fetch error]", error);
         throw error;
       }
 
-      // Ambil daftar user yang memiliki sesi SOS aktif
-      const { data: activeSosData } = await supabase
-        .from("sos_sessions")
-        .select("user_id")
-        .eq("status", "active");
-
-      const activeSosUserIds = new Set((activeSosData || []).map((s) => s.user_id));
-
-      const enrichedUsers = (profilesData || []).map((u) => ({
-        ...u,
-        has_active_sos: activeSosUserIds.has(u.id),
-      }));
-
-      setUsers(enrichedUsers);
+      setUsers((data as UserProfileItem[]) || []);
     } catch (err) {
       console.error("[Users fetch error]", err);
     } finally {
@@ -163,6 +131,30 @@ export default function UsersManagementPage() {
         : "Status Penahanan Bukti Hukum dinonaktifkan."
     );
     fetchUsers(searchQuery);
+  };
+
+  const handleUnsuspend = async (targetUserId: string, label: string) => {
+    const reason = window.prompt(
+      `Masukkan alasan pencabutan pembekuan untuk ${label}:`,
+      "Pembekuan akun dicabut oleh administrator"
+    );
+    if (reason === null) return;
+
+    try {
+      const res = await fetch("/api/admin/unsuspend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId, reason }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal mencabut pembekuan akun.");
+      }
+      alert("Pembekuan akun berhasil dicabut dan dicatat ke Catatan Audit.");
+      fetchUsers(searchQuery);
+    } catch (err: any) {
+      alert(err?.message || "Gagal mencabut pembekuan akun.");
+    }
   };
 
   return (
@@ -324,7 +316,7 @@ export default function UsersManagementPage() {
                         <span>Legal Hold</span>
                       </Button>
 
-                      {/* Tombol Bekukan */}
+                      {/* Tombol Bekukan / Cabut Beku */}
                       {!user.is_suspended ? (
                         <Button
                           variant="destructive"
@@ -341,9 +333,20 @@ export default function UsersManagementPage() {
                           <span>Bekukan</span>
                         </Button>
                       ) : (
-                        <Badge variant="secondary" className="text-xs">
-                          Terkunci
-                        </Badge>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() =>
+                            handleUnsuspend(
+                              user.id,
+                              user.display_name || user.full_name || user.username || user.id
+                            )
+                          }
+                          className="text-xs"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5 mr-1" />
+                          <span>Cabut Beku</span>
+                        </Button>
                       )}
                     </div>
                   </TableCell>

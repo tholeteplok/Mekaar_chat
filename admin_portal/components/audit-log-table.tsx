@@ -14,7 +14,13 @@ import { formatDate } from "@/lib/utils";
 export interface AuditLogItem {
   id: string;
   admin_id: string;
-  action_type: "SUSPEND" | "UNSUSPEND" | "ENABLE_LEGAL_HOLD" | "DISABLE_LEGAL_HOLD" | "PURGE";
+  action_type:
+    | "SUSPEND"
+    | "UNSUSPEND"
+    | "ENABLE_LEGAL_HOLD"
+    | "DISABLE_LEGAL_HOLD"
+    | "PURGE"
+    | "UPDATE_REPORT_STATUS";
   target_user_id: string;
   reason: string;
   ip_address: string | null;
@@ -40,6 +46,7 @@ export function AuditLogTable({ logs, loading }: AuditLogTableProps) {
     ENABLE_LEGAL_HOLD: "default",
     DISABLE_LEGAL_HOLD: "secondary",
     PURGE: "warning",
+    UPDATE_REPORT_STATUS: "default",
   };
 
   const getActionLabel = (action: string) => {
@@ -54,6 +61,8 @@ export function AuditLogTable({ logs, loading }: AuditLogTableProps) {
         return "NONAKTIFKAN LEGAL HOLD";
       case "PURGE":
         return "PEMBERSIHAN DATA";
+      case "UPDATE_REPORT_STATUS":
+        return "UBAH STATUS LAPORAN";
       default:
         return action;
     }

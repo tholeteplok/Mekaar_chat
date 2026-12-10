@@ -87,25 +87,38 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
         return;
       }
 
+      // PM-03: Pastikan pemeriksaan suspensi & 2FA memakai profil segar dari
+      // server jika online (karena cache lokal sengaja melucuti two_fa_secret).
+      final freshProfile = await authRepo.getProfile().timeout(
+        const Duration(milliseconds: 2500),
+        onTimeout: () => null,
+      );
+      if (!mounted) return;
+      if (freshProfile != null) {
+        authNotifier.setProfileSilently(freshProfile);
+      }
+      final effectiveProfile = freshProfile ?? authState.profile;
+
       // 1. Suspension Lockout Check (dengan SOS immunity guard)
-      if (authState.profile?.isSuspended == true && activeSos == null) {
+      if (effectiveProfile?.isSuspended == true && activeSos == null) {
         Navigator.pushReplacementNamed(
           context,
           AppRoutes.accountSuspended,
           arguments: {
-            'reason': authState.profile?.suspensionReason,
-            'suspendedAt': authState.profile?.suspendedAt?.toIso8601String(),
+            'reason': effectiveProfile?.suspensionReason,
+            'suspendedAt': effectiveProfile?.suspendedAt?.toIso8601String(),
           },
         );
         return;
       }
 
       // 2. 2FA Gatekeeping Check
-      final twoFaEnabled = authState.profile?.twoFaEnabled ?? false;
-      final twoFaSecret = authState.profile?.twoFaSecret;
+      final twoFaEnabled = effectiveProfile?.twoFaEnabled ?? false;
+      final twoFaSecret = effectiveProfile?.twoFaSecret;
       if (twoFaEnabled && twoFaSecret != null && twoFaSecret.isNotEmpty) {
-        final authRepo = ref.read(authRepositoryProvider);
-        final is2faVerified = await authRepo.is2faVerified();
+        final is2faVerified = await authRepo.is2faVerified(
+          userId: authState.user?.id,
+        );
         if (!is2faVerified) {
           if (!mounted) return;
           final verified = await Navigator.pushNamed(

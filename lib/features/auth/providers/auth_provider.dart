@@ -1002,8 +1002,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (msg.contains('too many requests') || msg.contains('rate limit')) {
         return 'Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba lagi.';
       }
+      if (msg.contains('user is banned') || msg.contains('banned')) {
+        return 'Akun Anda telah ditangguhkan oleh administrator.';
+      }
       // Fallback for other AuthException — tampilkan pesan asli
       return e.message.isNotEmpty ? e.message : 'Autentikasi gagal. Coba lagi.';
+    }
+
+    if (lowerError.contains('akun ditangguhkan') ||
+        lowerError.contains('user is banned')) {
+      return errorStr.replaceFirst(RegExp(r'^Exception:\s*'), '');
     }
 
     // String-based matching for non-AuthException errors

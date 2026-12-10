@@ -11,6 +11,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
+import '../providers/auth_provider.dart';
 
 class NewPasswordScreen extends ConsumerStatefulWidget {
   const NewPasswordScreen({super.key});
@@ -49,6 +50,7 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
       await Supabase.instance.client.auth.updateUser(
         UserAttributes(password: _passwordController.text.trim()),
       );
+      await ref.read(authRepositoryProvider).save2faVerified(false);
       await Supabase.instance.client.auth.signOut();
 
       if (!mounted) return;

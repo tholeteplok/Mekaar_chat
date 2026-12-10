@@ -13,15 +13,18 @@ export async function POST(req: Request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // 2. Verifikasi status admin (Defense in depth)
+  // 2. Verifikasi status admin aktif & tidak tersuspensi (Defense in depth)
   const { data: profile } = await supabase
     .from("profiles")
-    .select("is_admin")
+    .select("is_admin, is_suspended")
     .eq("id", user.id)
     .single();
 
-  if (!profile?.is_admin) {
-    return Response.json({ error: "Forbidden: Hanya Administrator yang berhak." }, { status: 403 });
+  if (!profile?.is_admin || profile?.is_suspended === true) {
+    return Response.json(
+      { error: "Forbidden: Hanya Administrator aktif yang berhak." },
+      { status: 403 }
+    );
   }
 
   const { targetUserId, reason } = await req.json();
@@ -33,11 +36,17 @@ export async function POST(req: Request) {
     );
   }
 
-  // 3. Panggil RPC dengan p_admin_id eksplisit (menjamin audit trail)
+  const clientIp =
+    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+    req.headers.get("cf-connecting-ip")?.trim() ||
+    null;
+
+  // 3. Panggil RPC dengan p_admin_id & p_ip_address (juga mencabut sesi target di DB)
   const { error } = await supabase.rpc("admin_suspend_user", {
     p_target_user_id: targetUserId,
     p_reason: reason,
     p_admin_id: user.id,
+    p_ip_address: clientIp,
   });
 
   if (error) {

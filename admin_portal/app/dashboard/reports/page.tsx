@@ -40,35 +40,15 @@ export default function ReportsManagementPage() {
       setLoading(true);
       const supabase = createClient();
 
-      let query = supabase
-        .from("user_reports")
-        .select(`
-          id,
-          reporter_id,
-          reported_user_id,
-          room_id,
-          message_id,
-          category,
-          reason,
-          evidence_snapshot,
-          status,
-          created_at,
-          reporter:profiles!user_reports_reporter_id_fkey(full_name, username, email),
-          reported:profiles!user_reports_reported_user_id_fkey(full_name, username, email, is_suspended, legal_hold_active)
-        `)
-        .order("created_at", { ascending: false });
-
-      if (statusFilter !== "all") {
-        query = query.eq("status", statusFilter);
-      }
-      if (categoryFilter !== "all") {
-        query = query.eq("category", categoryFilter);
-      }
-
-      const { data, error } = await query;
+      const { data, error } = await supabase.rpc("admin_list_reports", {
+        p_status: statusFilter,
+        p_category: categoryFilter,
+        p_limit: 50,
+        p_offset: 0,
+      });
       if (error) throw error;
 
-      setReports((data as any) || []);
+      setReports((data as UserReport[]) || []);
     } catch (err) {
       console.error("[Reports fetch error]", err);
     } finally {
@@ -85,13 +65,16 @@ export default function ReportsManagementPage() {
     newStatus: UserReport["status"]
   ) => {
     try {
-      const supabase = createClient();
-      const { error } = await supabase
-        .from("user_reports")
-        .update({ status: newStatus })
-        .eq("id", reportId);
+      const res = await fetch("/api/admin/report-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reportId, status: newStatus }),
+      });
 
-      if (error) throw error;
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal memperbarui status laporan.");
+      }
 
       // Update state lokal
       setReports((prev) =>
