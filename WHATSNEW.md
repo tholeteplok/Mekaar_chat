@@ -1,1 +1,1 @@
-- Perbaikan: Stabilitas layanan ekspor log keamanan — Memperbaiki kendala kompilasi layanan penandatanganan log keamanan di server agar ekspor log bertanda tangan digital berjalan lancar.
+- Perbaikan: Perlindungan keanggotaan dan peran grup diperketat — Menutup celah teknis pada penjaga perubahan peran dan status anggota grup di server agar pencabutan keanggotaan serta batas hak admin benar-benar terjaga.
