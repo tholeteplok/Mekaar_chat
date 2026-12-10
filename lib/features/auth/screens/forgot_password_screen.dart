@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 
@@ -34,9 +37,29 @@ class _ForgotPasswordScreenState
   String _resolvedEmail = '';
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
+  int _resendCooldownSeconds = 0;
+  Timer? _cooldownTimer;
+
+  void _startResendCooldown() {
+    _cooldownTimer?.cancel();
+    setState(() => _resendCooldownSeconds = 60);
+    _cooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+      if (_resendCooldownSeconds <= 1) {
+        timer.cancel();
+        setState(() => _resendCooldownSeconds = 0);
+      } else {
+        setState(() => _resendCooldownSeconds--);
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _cooldownTimer?.cancel();
     _emailController.dispose();
     _otpEmailController.dispose();
     _otpController.dispose();
@@ -46,19 +69,28 @@ class _ForgotPasswordScreenState
   }
 
   Future<void> _submitRequest() async {
-    if (_isLoading || !_formKey.currentState!.validate()) return;
+    if (_isLoading || _resendCooldownSeconds > 0 || !_formKey.currentState!.validate()) {
+      return;
+    }
     FocusScope.of(context).unfocus();
     setState(() => _isLoading = true);
 
     final input = _emailController.text.trim();
     try {
-      final email =
-          await ref.read(authProvider.notifier).sendPasswordReset(input) ?? '';
+      final email = await ref.read(authProvider.notifier).sendPasswordReset(input);
 
       if (!mounted) return;
 
+      // PM-06: Jangan tampilkan pesan sukses palsu bila server/jaringan gagal
+      final authError = ref.read(authProvider).error;
+      if (authError != null && authError.isNotEmpty) {
+        MekaarSnackbar.error(context, authError);
+        return;
+      }
+
       HapticService.trigger(MekaarHapticIntent.success);
-      if (email.contains('@')) {
+      _startResendCooldown();
+      if (email != null && email.contains('@')) {
         _resolvedEmail = email;
         _otpEmailController.text = email;
       } else if (input.contains('@')) {
@@ -216,7 +248,9 @@ class _ForgotPasswordScreenState
                     width: double.infinity,
                     height: 54,
                     child: ElevatedButton(
-                      onPressed: _isLoading ? null : _submitRequest,
+                      onPressed: (_isLoading || _resendCooldownSeconds > 0)
+                          ? null
+                          : _submitRequest,
                       style: ElevatedButton.styleFrom(
                       ),
                       child: _isLoading
@@ -228,7 +262,11 @@ class _ForgotPasswordScreenState
                                 strokeWidth: 2.5,
                               ),
                             )
-                          : const Text('Kirim Link Reset'),
+                          : Text(
+                              _resendCooldownSeconds > 0
+                                  ? 'Kirim ulang (${_resendCooldownSeconds}d)'
+                                  : 'Kirim Link Reset',
+                            ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -297,7 +335,12 @@ class _ForgotPasswordScreenState
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _otpController,
-                    keyboardType: TextInputType.text,
+                    keyboardType: TextInputType.number,
+                    autofillHints: const [AutofillHints.oneTimeCode],
+                    inputFormatters: [
+                      FilteringTextInputFormatter.digitsOnly,
+                      LengthLimitingTextInputFormatter(6),
+                    ],
                     textAlign: TextAlign.center,
                     style: MekaarTypography.headingMD.copyWith(
                       color: textPrimary,
@@ -334,8 +377,8 @@ class _ForgotPasswordScreenState
                     ),
                     validator: (v) {
                       final otp = v?.trim() ?? '';
-                      if (otp.isEmpty) {
-                        return 'Kode OTP tidak boleh kosong';
+                      if (otp.length != 6) {
+                        return 'Masukkan 6 digit kode OTP';
                       }
                       return null;
                     },

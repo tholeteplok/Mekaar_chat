@@ -885,31 +885,22 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               onPressed: isLoading
                   ? null
                   : () async {
-                      // Reset E2EE secara sadar
-                      final confirmReset = await MekaarDialog.showConfirmation<bool>(
+                      // PM-05: Reset E2EE destruktif memerlukan konfirmasi ketik eksplisit
+                      final confirmReset =
+                          await MekaarDialog.showTypedConfirmation(
                         context: ctx,
                         title: 'Reset Kunci E2EE?',
                         message:
                             'Riwayat obrolan lama yang terenkripsi TIDAK akan '
-                            'bisa dibaca lagi selamanya. Hanya pesan baru yang '
-                            'akan terenkripsi dengan kunci baru.\n\n'
+                            'bisa dibaca lagi selamanya. Backup kunci lama juga '
+                            'akan dihapus dan hanya pesan baru yang terenkripsi '
+                            'dengan kunci baru.\n\n'
                             'Tindakan ini tidak dapat dibatalkan.',
+                        requiredPhrase: 'RESET ENKRIPSI',
+                        confirmLabel: 'Reset E2EE',
                         isDestructive: true,
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Batal'),
-                          ),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: MekaarColors.sosRed,
-                            ),
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Reset E2EE'),
-                          ),
-                        ],
                       );
-                      if (confirmReset == true && ctx.mounted) {
+                      if (confirmReset && ctx.mounted) {
                         Navigator.pop(ctx, 'reset');
                       }
                     },

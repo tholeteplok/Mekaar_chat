@@ -156,8 +156,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
         case AuthChangeEvent.signedIn:
         case AuthChangeEvent.tokenRefreshed:
         case AuthChangeEvent.userUpdated:
-          if (data.session?.user != null) {
-            state = state.copyWith(user: data.session!.user);
+          final incomingUser = data.session?.user;
+          if (incomingUser != null) {
+            final prevUid = state.user?.id;
+            if (prevUid != null && prevUid != incomingUser.id) {
+              unawaited(
+                _authRepository.clearStaleLocalStateIfUserChanged(
+                  incomingUser.id,
+                ),
+              );
+            }
+            state = state.copyWith(user: incomingUser);
           }
         case AuthChangeEvent.signedOut:
           unawaited(PushNotificationService.syncSessionUnlockMode('master'));

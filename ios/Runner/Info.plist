@@ -74,5 +74,18 @@
 	<string>Mekaar memerlukan akses ke galeri untuk memilih dan memotong foto profil.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Mekaar memerlukan akses lokasi untuk fitur Teman Sekitar dan berbagi lokasi darurat.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleURLName</key>
+			<string>com.mekaar.chat</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>mekaarchat</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

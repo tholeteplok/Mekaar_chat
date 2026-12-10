@@ -112,16 +112,22 @@ Future<void> _initializeSecondaryServices() async {
     // 1. Inisialisasi Deep Link Service secara independen
     () async {
       try {
-        await DeepLinkService.initialize();
-
+        // PM-04: Pasang listener passwordRecovery SEBELUM DeepLinkService.initialize()
+        // agar event cold-start dari getInitialLink() tidak terlewat.
         Supabase.instance.client.auth.onAuthStateChange.listen((data) {
           if (data.event == AuthChangeEvent.passwordRecovery) {
             final context = AppNavigator.currentContext;
             if (context != null && context.mounted) {
-              Navigator.pushNamed(context, AppRoutes.newPassword);
+              if (AppNavigator.currentRouteName != AppRoutes.newPassword) {
+                Navigator.pushNamed(context, AppRoutes.newPassword);
+              }
+            } else {
+              DeepLinkService.markPendingPasswordRecovery();
             }
           }
         });
+
+        await DeepLinkService.initialize();
       } catch (e) {
         logger.w('DeepLinkService initialization non-fatal error: $e');
       }

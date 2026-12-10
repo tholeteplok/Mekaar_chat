@@ -38,7 +38,8 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
 
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-    if (_passwordController.text != _confirmController.text) {
+    final trimmedPassword = _passwordController.text.trim();
+    if (trimmedPassword != _confirmController.text.trim()) {
       MekaarSnackbar.error(context, 'Password tidak sama');
       return;
     }
@@ -47,11 +48,28 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      await Supabase.instance.client.auth.updateUser(
-        UserAttributes(password: _passwordController.text.trim()),
+      final client = Supabase.instance.client;
+      final uid = client.auth.currentUser?.id;
+      await client.auth.updateUser(
+        UserAttributes(password: trimmedPassword),
       );
+
+      // PM-08: Kirim sinyal peristiwa keamanan ke perangkat lain lalu cabut seluruh sesi
+      if (uid != null && uid.isNotEmpty) {
+        try {
+          await client
+              .from('profiles')
+              .update({'last_security_event': 'PASSWORD_CHANGED'})
+              .eq('id', uid);
+        } catch (_) {}
+      }
+
       await ref.read(authRepositoryProvider).save2faVerified(false);
-      await Supabase.instance.client.auth.signOut();
+      try {
+        await client.auth.signOut(scope: SignOutScope.global);
+      } catch (_) {
+        await client.auth.signOut();
+      }
 
       if (!mounted) return;
 

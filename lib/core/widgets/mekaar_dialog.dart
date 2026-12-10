@@ -74,6 +74,32 @@ class MekaarDialog extends StatelessWidget {
     );
   }
 
+  /// Menampilkan dialog konfirmasi destruktif yang mewajibkan pengguna mengetik
+  /// frasa verifikasi tertentu sebelum melanjutkan (mis. `RESET ENKRIPSI`, PM-05).
+  static Future<bool> showTypedConfirmation({
+    required BuildContext context,
+    required String title,
+    required String message,
+    required String requiredPhrase,
+    String confirmLabel = 'Konfirmasi',
+    String cancelLabel = 'Batal',
+    bool isDestructive = true,
+  }) async {
+    final res = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _MekaarTypedConfirmDialog(
+        title: title,
+        message: message,
+        requiredPhrase: requiredPhrase,
+        confirmLabel: confirmLabel,
+        cancelLabel: cancelLabel,
+        isDestructive: isDestructive,
+      ),
+    );
+    return res ?? false;
+  }
+
   /// Dialog konfirmasi sederhana: judul + body + tombol konfirmasi.
   ///
   /// [confirmLabel] default "OK", [confirmColor] untuk warna tombol konfirmasi.
@@ -426,6 +452,122 @@ class _MekaarPasswordPromptDialogState
                 )
               : null,
           onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
+    );
+  }
+}
+
+class _MekaarTypedConfirmDialog extends StatefulWidget {
+  final String title;
+  final String message;
+  final String requiredPhrase;
+  final String confirmLabel;
+  final String cancelLabel;
+  final bool isDestructive;
+
+  const _MekaarTypedConfirmDialog({
+    required this.title,
+    required this.message,
+    required this.requiredPhrase,
+    required this.confirmLabel,
+    required this.cancelLabel,
+    required this.isDestructive,
+  });
+
+  @override
+  State<_MekaarTypedConfirmDialog> createState() =>
+      _MekaarTypedConfirmDialogState();
+}
+
+class _MekaarTypedConfirmDialogState
+    extends State<_MekaarTypedConfirmDialog> {
+  late final TextEditingController _controller;
+  bool _matches = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController();
+    _controller.addListener(_onChanged);
+  }
+
+  void _onChanged() {
+    final nextMatches = _controller.text.trim() == widget.requiredPhrase;
+    if (nextMatches != _matches) {
+      setState(() => _matches = nextMatches);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return MekaarDialog(
+      icon: Icon(
+        MekaarIcons.warningAmberRounded,
+        color: widget.isDestructive ? colorScheme.error : colorScheme.primary,
+      ),
+      title: widget.title,
+      isDestructive: widget.isDestructive,
+      customContent: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.message,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.45,
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: MekaarSpacing.md),
+          Text(
+            'Ketik "${widget.requiredPhrase}" untuk melanjutkan:',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: colorScheme.onSurface,
+            ),
+          ),
+          const SizedBox(height: MekaarSpacing.sm),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            textCapitalization: TextCapitalization.characters,
+            decoration: InputDecoration(
+              hintText: widget.requiredPhrase,
+              border: const OutlineInputBorder(),
+            ),
+            onSubmitted: (_) {
+              if (_matches) {
+                Navigator.pop(context, true);
+              }
+            },
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          style: widget.isDestructive
+              ? FilledButton.styleFrom(
+                  backgroundColor: MekaarColors.sosDeep,
+                  foregroundColor: Colors.white,
+                )
+              : null,
+          onPressed: _matches ? () => Navigator.pop(context, true) : null,
           child: Text(widget.confirmLabel),
         ),
       ],

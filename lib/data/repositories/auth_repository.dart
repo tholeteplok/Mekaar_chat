@@ -179,6 +179,7 @@ class AuthRepository {
               : 'Akun ditangguhkan oleh administrator.',
         );
       }
+      await clearStaleLocalStateIfUserChanged(user.id);
     }
     return user;
   }
@@ -220,11 +221,24 @@ class AuthRepository {
       token: token.trim(),
       type: OtpType.recovery,
     );
-    await _supabaseService.client.auth.updateUser(
+    final updatedRes = await _supabaseService.client.auth.updateUser(
       UserAttributes(password: newPassword),
     );
-    await save2faVerified(false);
-    await _supabaseService.client.auth.signOut();
+    final uid = updatedRes.user?.id ?? _supabaseService.currentUserId;
+    if (uid != null && uid.isNotEmpty) {
+      try {
+        await _supabaseService.client
+            .from('profiles')
+            .update({'last_security_event': 'PASSWORD_CHANGED'})
+            .eq('id', uid);
+      } catch (_) {}
+    }
+    await save2faVerified(false, userId: uid);
+    try {
+      await _supabaseService.client.auth.signOut(scope: SignOutScope.global);
+    } catch (_) {
+      await _supabaseService.client.auth.signOut();
+    }
   }
 
   // Sign up with email, password, and username
@@ -306,7 +320,11 @@ class AuthRepository {
             final authResponse = await _supabaseService.client.auth.setSession(
               refreshToken,
             );
-            return authResponse.user;
+            final signedInUser = authResponse.user;
+            if (signedInUser != null) {
+              await clearStaleLocalStateIfUserChanged(signedInUser.id);
+            }
+            return signedInUser;
           }
         }
       }
@@ -572,15 +590,22 @@ class AuthRepository {
     try {
       final userId = _supabaseService.currentUserId;
       await save2faVerified(false, userId: userId);
-      await _secureStorage
-          .delete(key: 'pin_hash')
-          .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'duress_pin_hash')
-          .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'decoy_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      for (final base in const [
+        'pin_hash',
+        'duress_pin_hash',
+        'decoy_pin_hash',
+        'last_unlock_mode',
+        'last_unlock_was_duress',
+      ]) {
+        if (userId != null && userId.isNotEmpty) {
+          await _secureStorage
+              .delete(key: _scopedKey(base, userId))
+              .timeout(const Duration(seconds: 1));
+        }
+        await _secureStorage
+            .delete(key: base)
+            .timeout(const Duration(seconds: 1));
+      }
     } catch (_) {}
     try {
       final userId = _supabaseService.currentUserId;
@@ -663,12 +688,29 @@ class AuthRepository {
       'decoy_pin_hash',
       'pin_attempts',
       'pin_locked_until',
+      'last_unlock_mode',
+      'last_unlock_was_duress',
       'mekaar_vault_failed_attempts',
       'mekaar_vault_locked_until',
       '2fa_verified_session',
     ];
     if (userId != null && userId.isNotEmpty) {
       await save2faVerified(false, userId: userId);
+      for (final scopedBase in const [
+        'pin_hash',
+        'duress_pin_hash',
+        'decoy_pin_hash',
+        'pin_attempts',
+        'pin_locked_until',
+        'last_unlock_mode',
+        'last_unlock_was_duress',
+      ]) {
+        try {
+          await _secureStorage
+              .delete(key: _scopedKey(scopedBase, userId))
+              .timeout(const Duration(seconds: 1));
+        } catch (_) {}
+      }
     }
     for (final key in secureKeysToDelete) {
       try {
@@ -758,6 +800,90 @@ class AuthRepository {
   static const _kProfileCachePrefix = 'cached_profile_';
   static const _kHasPinSetPrefix = 'has_pin_set_';
   static const _kHasPinSetKey = 'has_pin_set';
+  static const _kLastLocalAuthUserKey = 'last_local_auth_user_id';
+
+  String _scopedKey(String baseKey, [String? userId]) {
+    final uid = userId ?? _supabaseService.currentUserId;
+    if (uid != null && uid.isNotEmpty) {
+      return '${baseKey}_$uid';
+    }
+    return baseKey;
+  }
+
+  /// Membaca kunci secure storage terikat akun; hanya fallback ke key legacy
+  /// jika perangkat belum berpindah ke akun berbeda (PM-09).
+  Future<String?> _readScopedSecureKey(
+    String baseKey, {
+    String? userId,
+    Duration timeout = const Duration(seconds: 1),
+  }) async {
+    final uid = userId ?? _supabaseService.currentUserId;
+    if (uid != null && uid.isNotEmpty) {
+      final scopedVal = await _secureStorage
+          .read(key: _scopedKey(baseKey, uid))
+          .timeout(timeout);
+      if (scopedVal != null && scopedVal.isNotEmpty) {
+        return scopedVal;
+      }
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final lastOwner = prefs.getString(_kLastLocalAuthUserKey);
+        if (lastOwner != null && lastOwner.isNotEmpty && lastOwner != uid) {
+          return null;
+        }
+      } catch (_) {}
+    }
+    return _secureStorage.read(key: baseKey).timeout(timeout);
+  }
+
+  /// Menghapus residu PIN, mode buka kunci, & cache sesi lama bila akun yang
+  /// masuk berbeda dengan pemilik sesi lokal sebelumnya (PM-09).
+  Future<void> clearStaleLocalStateIfUserChanged(String newUserId) async {
+    if (newUserId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final prevUserId = prefs.getString(_kLastLocalAuthUserKey);
+      if (prevUserId != null &&
+          prevUserId.isNotEmpty &&
+          prevUserId != newUserId) {
+        for (final key in const [
+          'pin_hash',
+          'duress_pin_hash',
+          'decoy_pin_hash',
+          'last_unlock_mode',
+          'last_unlock_was_duress',
+          'pin_attempts',
+          'pin_locked_until',
+          '2fa_verified_session',
+        ]) {
+          try {
+            await _secureStorage
+                .delete(key: key)
+                .timeout(const Duration(seconds: 1));
+          } catch (_) {}
+        }
+        for (final prevScoped in [
+          _scopedKey('last_unlock_mode', prevUserId),
+          _scopedKey('last_unlock_was_duress', prevUserId),
+          _scopedKey('2fa_verified_session', prevUserId),
+        ]) {
+          try {
+            await _secureStorage
+                .delete(key: prevScoped)
+                .timeout(const Duration(seconds: 1));
+          } catch (_) {}
+        }
+        await prefs.remove(_kHasPinSetKey);
+        E2eeService.instance.clearSession();
+        GroupE2eeService.instance.clearSession();
+        GroupKeyDistributionService.instance.clearSession();
+        try {
+          await LocalMessageDatabase.instance.clearAll();
+        } catch (_) {}
+      }
+      await prefs.setString(_kLastLocalAuthUserKey, newUserId);
+    } catch (_) {}
+  }
 
   /// Simpan atau hapus flag fast-cache status PIN di SharedPreferences (<1ms)
   Future<void> _setFastPinCache(String? userId, bool isSet) async {
@@ -898,15 +1024,22 @@ class AuthRepository {
     try {
       final userId = _supabaseService.currentUserId;
       await save2faVerified(false, userId: userId);
-      await _secureStorage
-          .delete(key: 'pin_hash')
-          .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'duress_pin_hash')
-          .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'decoy_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      for (final base in const [
+        'pin_hash',
+        'duress_pin_hash',
+        'decoy_pin_hash',
+        'last_unlock_mode',
+        'last_unlock_was_duress',
+      ]) {
+        if (userId != null && userId.isNotEmpty) {
+          await _secureStorage
+              .delete(key: _scopedKey(base, userId))
+              .timeout(const Duration(seconds: 1));
+        }
+        await _secureStorage
+            .delete(key: base)
+            .timeout(const Duration(seconds: 1));
+      }
     } catch (_) {}
 
     // Bersihkan fast cache SharedPreferences
@@ -943,8 +1076,10 @@ class AuthRepository {
 
     try {
       await _secureStorage
-          .write(key: 'pin_hash', value: pinHash)
+          .write(key: _scopedKey('pin_hash', userId), value: pinHash)
           .timeout(const Duration(seconds: 1));
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kLastLocalAuthUserKey, userId);
     } catch (_) {}
 
     // Simpan status PIN di Fast Local Cache (SharedPreferences)
@@ -962,7 +1097,7 @@ class AuthRepository {
   /// Memeriksa apakah hash PIN lokal yang tersimpan masih menggunakan format legacy SHA-256 tanpa salt.
   Future<bool> hasLegacyUnsaltedPinHash() async {
     try {
-      final storedHash = await _secureStorage.read(key: 'pin_hash');
+      final storedHash = await _readScopedSecureKey('pin_hash');
       return storedHash != null &&
           storedHash.isNotEmpty &&
           !storedHash.contains(':');
@@ -975,9 +1110,7 @@ class AuthRepository {
   Future<bool> validatePIN(String pin) async {
     String? storedHash;
     try {
-      storedHash = await _secureStorage
-          .read(key: 'pin_hash')
-          .timeout(const Duration(seconds: 1));
+      storedHash = await _readScopedSecureKey('pin_hash');
     } catch (_) {}
 
     if (storedHash != null && storedHash.isNotEmpty) {
@@ -1005,7 +1138,12 @@ class AuthRepository {
         final hasPin = prefs.getBool('$_kHasPinSetPrefix$userId');
         if (hasPin != null) return hasPin;
       }
-      if (prefs.containsKey(_kHasPinSetKey)) {
+      final lastOwner = prefs.getString(_kLastLocalAuthUserKey);
+      if ((userId == null ||
+              lastOwner == null ||
+              lastOwner.isEmpty ||
+              lastOwner == userId) &&
+          prefs.containsKey(_kHasPinSetKey)) {
         final hasPin = prefs.getBool(_kHasPinSetKey);
         if (hasPin != null) return hasPin;
       }
@@ -1013,9 +1151,11 @@ class AuthRepository {
 
     // 2. Hardware Keystore check (FlutterSecureStorage) dengan batas waktu 1.5 detik
     try {
-      final localHash = await _secureStorage
-          .read(key: 'pin_hash')
-          .timeout(const Duration(milliseconds: 1500));
+      final localHash = await _readScopedSecureKey(
+        'pin_hash',
+        userId: userId,
+        timeout: const Duration(milliseconds: 1500),
+      );
       if (localHash != null && localHash.isNotEmpty) {
         await _setFastPinCache(userId, true);
         return true;
@@ -1037,7 +1177,7 @@ class AuthRepository {
 
     try {
       await _secureStorage
-          .write(key: 'duress_pin_hash', value: pinHash)
+          .write(key: _scopedKey('duress_pin_hash', userId), value: pinHash)
           .timeout(const Duration(seconds: 1));
     } catch (_) {}
 
@@ -1052,9 +1192,7 @@ class AuthRepository {
 
   Future<bool> isDuressEnabled() async {
     try {
-      final local = await _secureStorage
-          .read(key: 'duress_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      final local = await _readScopedSecureKey('duress_pin_hash');
       if (local == 'none' || local == 'disabled') return false;
       if (local != null && local.isNotEmpty && local.contains(':')) {
         return true;
@@ -1066,15 +1204,13 @@ class AuthRepository {
   /// Menjaga status lokal duress_pin_hash tanpa pernah menimpa hash Argon2id lokal yang valid (K-04 Fase 2).
   Future<void> cacheDuressPinStatus(String? _) async {
     try {
-      final existing = await _secureStorage
-          .read(key: 'duress_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      final existing = await _readScopedSecureKey('duress_pin_hash');
       if (existing != null && existing.contains(':')) {
         return;
       }
       if (existing == null || existing.isEmpty) {
         await _secureStorage
-            .write(key: 'duress_pin_hash', value: 'none')
+            .write(key: _scopedKey('duress_pin_hash'), value: 'none')
             .timeout(const Duration(seconds: 1));
       }
     } catch (_) {}
@@ -1084,9 +1220,7 @@ class AuthRepository {
   Future<bool> validateDuressPIN(String pin) async {
     String? storedHash;
     try {
-      storedHash = await _secureStorage
-          .read(key: 'duress_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      storedHash = await _readScopedSecureKey('duress_pin_hash');
     } catch (_) {}
 
     if (storedHash == 'none' || storedHash == 'disabled') {
@@ -1108,12 +1242,11 @@ class AuthRepository {
 
   Future<void> saveDuressUnlockStatus(bool wasDuress) async {
     try {
+      final scoped = _scopedKey('last_unlock_was_duress');
       if (wasDuress) {
-        await _secureStorage.write(
-          key: 'last_unlock_was_duress',
-          value: 'true',
-        );
+        await _secureStorage.write(key: scoped, value: 'true');
       } else {
+        await _secureStorage.delete(key: scoped);
         await _secureStorage.delete(key: 'last_unlock_was_duress');
       }
     } catch (_) {}
@@ -1121,7 +1254,7 @@ class AuthRepository {
 
   Future<bool> getDuressUnlockStatus() async {
     try {
-      final val = await _secureStorage.read(key: 'last_unlock_was_duress');
+      final val = await _readScopedSecureKey('last_unlock_was_duress');
       return val == 'true';
     } catch (_) {
       return false;
@@ -1133,7 +1266,10 @@ class AuthRepository {
     if (userId == null) return;
     try {
       await _secureStorage
-          .write(key: 'duress_pin_hash', value: 'none')
+          .write(key: _scopedKey('duress_pin_hash', userId), value: 'none')
+          .timeout(const Duration(seconds: 1));
+      await _secureStorage
+          .delete(key: 'duress_pin_hash')
           .timeout(const Duration(seconds: 1));
     } catch (_) {}
     try {
@@ -1152,16 +1288,14 @@ class AuthRepository {
     final pinHash = await _hashPIN(pin);
     try {
       await _secureStorage
-          .write(key: 'decoy_pin_hash', value: pinHash)
+          .write(key: _scopedKey('decoy_pin_hash'), value: pinHash)
           .timeout(const Duration(seconds: 1));
     } catch (_) {}
   }
 
   Future<bool> isDecoyEnabled() async {
     try {
-      final local = await _secureStorage
-          .read(key: 'decoy_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      final local = await _readScopedSecureKey('decoy_pin_hash');
       return local != null && local.isNotEmpty;
     } catch (_) {
       return false;
@@ -1171,9 +1305,7 @@ class AuthRepository {
   Future<bool> validateDecoyPIN(String pin) async {
     String? storedHash;
     try {
-      storedHash = await _secureStorage
-          .read(key: 'decoy_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      storedHash = await _readScopedSecureKey('decoy_pin_hash');
     } catch (_) {}
 
     if (storedHash != null && storedHash.isNotEmpty) {
@@ -1190,6 +1322,9 @@ class AuthRepository {
   Future<void> disableDecoyPIN() async {
     try {
       await _secureStorage
+          .delete(key: _scopedKey('decoy_pin_hash'))
+          .timeout(const Duration(seconds: 1));
+      await _secureStorage
           .delete(key: 'decoy_pin_hash')
           .timeout(const Duration(seconds: 1));
     } catch (_) {}
@@ -1198,13 +1333,17 @@ class AuthRepository {
   // ── Unlock Mode Persistence ──────────────────────────────
   Future<void> saveUnlockMode(String mode) async {
     try {
-      await _secureStorage.write(key: 'last_unlock_mode', value: mode);
+      await _secureStorage.write(
+        key: _scopedKey('last_unlock_mode'),
+        value: mode,
+      );
       if (mode == 'duress') {
         await _secureStorage.write(
-          key: 'last_unlock_was_duress',
+          key: _scopedKey('last_unlock_was_duress'),
           value: 'true',
         );
       } else {
+        await _secureStorage.delete(key: _scopedKey('last_unlock_was_duress'));
         await _secureStorage.delete(key: 'last_unlock_was_duress');
       }
     } catch (_) {}
@@ -1212,9 +1351,9 @@ class AuthRepository {
 
   Future<String> getUnlockMode() async {
     try {
-      final mode = await _secureStorage.read(key: 'last_unlock_mode');
+      final mode = await _readScopedSecureKey('last_unlock_mode');
       if (mode != null && mode.isNotEmpty) return mode;
-      final duress = await _secureStorage.read(key: 'last_unlock_was_duress');
+      final duress = await _readScopedSecureKey('last_unlock_was_duress');
       if (duress == 'true') return 'duress';
       return 'master';
     } catch (_) {

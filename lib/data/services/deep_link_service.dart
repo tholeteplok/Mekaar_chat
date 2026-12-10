@@ -15,6 +15,33 @@ class DeepLinkService {
   static final AppLinks _appLinks = AppLinks();
   static StreamSubscription<Uri>? _subscription;
 
+  static String? _lastHandledUri;
+  static DateTime? _lastHandledAt;
+  static bool _pendingPasswordRecovery = false;
+
+  /// Tandai adanya event pemulihan kata sandi sebelum Navigator siap (cold-start, PM-04).
+  static void markPendingPasswordRecovery() {
+    _pendingPasswordRecovery = true;
+  }
+
+  /// Konsumsi flag pemulihan kata sandi tertunda sekali saja.
+  static bool consumePendingPasswordRecovery() {
+    if (!_pendingPasswordRecovery) return false;
+    _pendingPasswordRecovery = false;
+    return true;
+  }
+
+  static bool isDuplicateUriForTest(String uriStr, DateTime now) {
+    if (_lastHandledUri == uriStr &&
+        _lastHandledAt != null &&
+        now.difference(_lastHandledAt!) < const Duration(seconds: 3)) {
+      return true;
+    }
+    _lastHandledUri = uriStr;
+    _lastHandledAt = now;
+    return false;
+  }
+
   static Future<void> initialize() async {
     try {
       // Tangani cold-start: app dibuka PERTAMA KALI lewat link ini.
@@ -34,15 +61,22 @@ class DeepLinkService {
   }
 
   static Future<void> _handleUri(Uri uri) async {
-    _logger.i('DeepLinkService: menerima URI: $uri');
+    // PM-10: Jangan pernah log query/fragment URI pemulihan karena mengandung token/kode OTP.
+    _logger.i('DeepLinkService: menerima URI scheme=${uri.scheme} host=${uri.host}');
     if (uri.scheme != 'mekaarchat' || uri.host != 'reset-password') {
       return; // bukan link yang kita tangani, abaikan
     }
+
+    final rawKey = '${uri.scheme}://${uri.host}';
+    if (isDuplicateUriForTest(rawKey, DateTime.now().toUtc())) {
+      return;
+    }
+
     try {
       // Menukar kode/token di URL jadi sesi Supabase aktif.
       await SupabaseService().client.auth.getSessionFromUrl(uri);
     } catch (e) {
-      _logger.w('DeepLinkService: gagal tukar sesi dari URL: $e');
+      _logger.w('DeepLinkService: gagal tukar sesi dari URL pemulihan');
     }
   }
 

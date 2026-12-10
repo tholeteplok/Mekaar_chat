@@ -6,6 +6,7 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_wordmark.dart';
+import '../../../data/services/deep_link_service.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/models/sos_session_model.dart';
 import '../../sos/providers/sos_provider.dart';
@@ -60,6 +61,12 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     ]);
 
     if (!mounted) return;
+
+    // PM-04: Konsumsi event passwordRecovery yang tiba saat cold-start
+    if (DeepLinkService.consumePendingPasswordRecovery()) {
+      Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
+      return;
+    }
 
     final authState = ref.read(authProvider);
     if (authState.user != null) {

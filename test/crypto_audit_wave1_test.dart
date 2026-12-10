@@ -219,13 +219,13 @@ void main() {
         await authRepo.setDuressPIN(duressPin);
 
         final storedPin =
-            await const FlutterSecureStorage().read(key: 'pin_hash');
+            await const FlutterSecureStorage().read(key: 'pin_hash_$userId');
         expect(storedPin, isNotNull);
         expect(storedPin, contains(':'));
         expect(await authRepo.validatePIN(pin), isTrue);
 
-        final storedDuress =
-            await const FlutterSecureStorage().read(key: 'duress_pin_hash');
+        final storedDuress = await const FlutterSecureStorage()
+            .read(key: 'duress_pin_hash_$userId');
         expect(storedDuress, isNotNull);
         expect(storedDuress, contains(':'));
         expect(await authRepo.validateDuressPIN(duressPin), isTrue);
