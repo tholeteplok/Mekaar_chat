@@ -159,5 +159,53 @@ void main() {
         expect(fanoutBlock, contains('.is("deleted_at", null)'));
       },
     );
+
+    test(
+      'definisi terbaru guard_room_participants_role_escalation tidak memakai bypass current_user = postgres',
+      () {
+        final migrationsDir = Directory('supabase/migrations');
+        final sqlFiles = migrationsDir
+            .listSync()
+            .whereType<File>()
+            .where((f) => f.path.toLowerCase().endsWith('.sql'))
+            .toList()
+          ..sort((a, b) {
+            int prefixOf(File f) {
+              final name = f.uri.pathSegments.last;
+              final match = RegExp(r'^(\d+)_').firstMatch(name);
+              return match != null ? int.parse(match.group(1)!) : -1;
+            }
+
+            return prefixOf(a).compareTo(prefixOf(b));
+          });
+
+        File? latestFile;
+        String? latestFnBody;
+        for (final file in sqlFiles) {
+          final content = file.readAsStringSync();
+          final fnMatch = RegExp(
+            r'CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.guard_room_participants_role_escalation\b[\s\S]*?\$\$;',
+            caseSensitive: false,
+          ).firstMatch(content);
+          if (fnMatch != null) {
+            latestFile = file;
+            latestFnBody = fnMatch.group(0);
+          }
+        }
+
+        expect(latestFile, isNotNull);
+        expect(latestFile!.uri.pathSegments.last, startsWith('142_'));
+        expect(
+          latestFnBody,
+          contains("COALESCE(v_role, '') = 'service_role' OR auth.uid() IS NULL"),
+        );
+        expect(latestFnBody, isNot(contains("current_user = 'postgres'")));
+        expect(
+          latestFnBody,
+          contains('OLD.deleted_at IS NOT NULL AND NEW.deleted_at IS NULL'),
+        );
+        expect(latestFnBody, contains("room_type = 'group'"));
+      },
+    );
   });
 }
