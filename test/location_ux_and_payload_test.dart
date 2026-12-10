@@ -171,7 +171,8 @@ void main() {
 
       expect(find.text('Lokasi Terbagikan'), findsOneWidget);
       expect(find.text('Ketuk untuk lihat rute & alamat'), findsOneWidget);
-      expect(find.text('© OSM'), findsOneWidget);
+      expect(find.text('© OSM'), findsNothing);
+      expect(find.byType(Image), findsNothing);
 
       await tester.tap(find.byType(LocationBubbleCard));
       await tester.pump();

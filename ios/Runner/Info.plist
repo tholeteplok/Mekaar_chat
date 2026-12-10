@@ -74,7 +74,5 @@
 	<string>Mekaar memerlukan akses ke galeri untuk memilih dan memotong foto profil.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Mekaar memerlukan akses lokasi untuk fitur Teman Sekitar dan berbagi lokasi darurat.</string>
-	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>Mekaar memerlukan akses lokasi untuk fitur Teman Sekitar dan berbagi lokasi darurat.</string>
 </dict>
 </plist>

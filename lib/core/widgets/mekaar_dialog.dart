@@ -4,6 +4,9 @@ import '../constants/colors.dart';
 import '../constants/dimensions.dart';
 import '../constants/icons.dart';
 
+/// Pilihan aksi saat pengguna menghentikan berbagi Lokasi Live (LK-06).
+enum StopLiveLocationAction { stopOnly, stopAndDelete }
+
 class MekaarDialog extends StatelessWidget {
   final Widget? icon;
   final String title;
@@ -147,12 +150,50 @@ class MekaarDialog extends StatelessWidget {
     return shouldContinue ?? true;
   }
 
+  /// Dialog konfirmasi terpusat saat pengguna menghentikan berbagi Lokasi Live (LK-06).
+  static Future<StopLiveLocationAction?> showStopLiveLocationDialog({
+    required BuildContext context,
+  }) {
+    return showConfirmation<StopLiveLocationAction>(
+      context: context,
+      barrierDismissible: true,
+      icon: const Icon(
+        SolarIconsOutline.stopCircle,
+        color: MekaarColors.sosCoral,
+      ),
+      title: 'Hentikan Berbagi Lokasi Live?',
+      message:
+          'Berbagi lokasi akan dihentikan. Titik lokasi terakhir Anda tetap '
+          'tersimpan di riwayat chat kecuali Anda memilih menghapus pesan '
+          'lokasi ini untuk semua orang.',
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, null),
+          child: const Text('Batal'),
+        ),
+        TextButton(
+          onPressed: () =>
+              Navigator.pop(context, StopLiveLocationAction.stopAndDelete),
+          child: Text(
+            'Hentikan & Hapus',
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
+          ),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.pop(context, StopLiveLocationAction.stopOnly),
+          child: const Text('Berhenti Saja'),
+        ),
+      ],
+    );
+  }
+
   /// Dialog mitigasi sentralisasi untuk mengarahkan pengguna ke Pengaturan HP saat izin lokasi ditolak permanen
   static Future<bool> showLocationPermissionRequiredDialog({
     required BuildContext context,
     String title = 'Izin Lokasi Diperlukan',
     String message =
-        'Fitur Teman Sekitar membutuhkan akses lokasi untuk mendeteksi jarak kasar secara aman dan anonim. '
+        'Fitur Teman Sekitar membutuhkan akses lokasi untuk mendeteksi jarak kasar secara aman (nama & foto profil Anda tampil; posisi persis Anda tidak dibagikan). '
         'Karena izin sebelumnya dinonaktifkan di perangkat ini, silakan aktifkan izin lokasi di Pengaturan Aplikasi.',
     String confirmLabel = 'Buka Pengaturan',
     String cancelLabel = 'Nanti Saja',

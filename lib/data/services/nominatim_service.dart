@@ -31,6 +31,8 @@ class NominatimService {
   static const String _baseUrl = 'https://nominatim.openstreetmap.org/search';
   static const String _reverseUrl = 'https://nominatim.openstreetmap.org/reverse';
   static const String _userAgent = 'com.mekaar.app';
+  /// Presisi 3 desimal (~110 m) untuk membatasi kebocoran koordinat eksak ke Nominatim (`LK-01`).
+  static const int reversePrecisionDecimals = 3;
   static final Map<String, String> _reverseCache = <String, String>{};
 
   final http.Client _client;
@@ -82,19 +84,20 @@ class NominatimService {
     }
   }
 
-  /// Cari nama jalan / area singkat dari koordinat GPS via Nominatim reverse geocoding.
-  /// Menggunakan cache in-memory agar hemat permintaan sesuai usage policy OSM.
+  /// Cari nama area singkat dari koordinat perkiraan (3 desimal, ~110 m)
+  /// via Nominatim atas permintaan eksplisit pengguna (`LK-01`).
   Future<String?> reverseGeocode(double latitude, double longitude) async {
-    final cacheKey =
-        '${latitude.toStringAsFixed(4)},${longitude.toStringAsFixed(4)}';
+    final coarseLat = latitude.toStringAsFixed(reversePrecisionDecimals);
+    final coarseLon = longitude.toStringAsFixed(reversePrecisionDecimals);
+    final cacheKey = '$coarseLat,$coarseLon';
     final cached = _reverseCache[cacheKey];
     if (cached != null) return cached;
 
     final uri = Uri.parse(_reverseUrl).replace(queryParameters: {
-      'lat': latitude.toStringAsFixed(6),
-      'lon': longitude.toStringAsFixed(6),
+      'lat': coarseLat,
+      'lon': coarseLon,
       'format': 'jsonv2',
-      'zoom': '17',
+      'zoom': '15',
       'addressdetails': '1',
       'accept-language': 'id',
     });

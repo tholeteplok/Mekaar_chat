@@ -10,6 +10,7 @@ import '../../../core/constants/dimensions.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
 import '../../../core/widgets/mekaar_banner.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
+import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../core/widgets/scroll_to_bottom_button.dart';
@@ -1078,15 +1079,27 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
           (isMe &&
               msg.type == MessageType.location &&
               msg.content.startsWith('LIVE:'))
-          ? () {
+          ? () async {
+              final choice =
+                  await MekaarDialog.showStopLiveLocationDialog(
+                context: context,
+              );
+              if (choice == null || !mounted) return;
+              if (choice == StopLiveLocationAction.stopAndDelete) {
+                await actions.deleteMessageForEveryone(
+                  msg.id,
+                  roomId: msg.roomId,
+                );
+                return;
+              }
               final parsed = LocationPayload.tryParse(
                 msg.content,
                 messageCreatedAt: msg.createdAt,
               );
               if (parsed == null) {
-                actions.stopLiveLocationShare();
+                await actions.stopLiveLocationShare();
               } else {
-                actions.endLiveLocationMessage(
+                await actions.endLiveLocationMessage(
                   messageId: msg.id,
                   latitude: parsed.latitude,
                   longitude: parsed.longitude,

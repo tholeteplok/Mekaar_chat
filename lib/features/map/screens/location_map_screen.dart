@@ -18,6 +18,7 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_badge.dart';
+import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/models/location_payload.dart';
@@ -60,6 +61,7 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
   final NominatimService _nominatim = NominatimService();
 
   String? _resolvedAddress;
+  bool _isResolvingAddress = false;
   double? _lastGeocodedLat;
   double? _lastGeocodedLon;
   double? _lastCenteredLat;
@@ -71,7 +73,6 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
     super.initState();
     _lastCenteredLat = widget.latitude;
     _lastCenteredLon = widget.longitude;
-    _resolveAddress(widget.latitude, widget.longitude);
     if (widget.isLive || widget.lastUpdatedAtUtc != null) {
       _tickTimer = Timer.periodic(const Duration(seconds: 15), (_) {
         if (mounted) setState(() {});
@@ -88,6 +89,7 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
   }
 
   Future<void> _resolveAddress(double lat, double lon) async {
+    if (_isResolvingAddress) return;
     if (_lastGeocodedLat != null && _lastGeocodedLon != null) {
       const distanceCalc = Distance();
       final meters = distanceCalc.as(
@@ -95,14 +97,17 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
         LatLng(_lastGeocodedLat!, _lastGeocodedLon!),
         LatLng(lat, lon),
       );
-      if (meters < 25) return;
+      if (meters < 25 && _resolvedAddress != null) return;
     }
+    if (mounted) setState(() => _isResolvingAddress = true);
     _lastGeocodedLat = lat;
     _lastGeocodedLon = lon;
     final address = await _nominatim.reverseGeocode(lat, lon);
-    if (mounted && address != null) {
-      setState(() => _resolvedAddress = address);
-    }
+    if (!mounted) return;
+    setState(() {
+      _isResolvingAddress = false;
+      if (address != null) _resolvedAddress = address;
+    });
   }
 
   void _followLiveCoordinate(double lat, double lon) {
@@ -114,7 +119,6 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
       try {
         _mapController.move(LatLng(lat, lon), _mapController.camera.zoom);
       } catch (_) {}
-      _resolveAddress(lat, lon);
     });
   }
 
@@ -387,6 +391,34 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                       color: MekaarColors.textSecondaryOf(context),
                     ),
                   ),
+                  const SizedBox(height: MekaarSpacing.xs),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(
+                        padding: EdgeInsets.zero,
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        foregroundColor: MekaarColors.accentOf(context),
+                      ),
+                      onPressed: _isResolvingAddress
+                          ? null
+                          : () => _resolveAddress(currentLat, currentLon),
+                      icon: Icon(
+                        MekaarIcons.location,
+                        size: 16,
+                        color: MekaarColors.accentOf(context),
+                      ),
+                      label: Text(
+                        _isResolvingAddress
+                            ? 'Mencari nama area...'
+                            : 'Lihat Alamat',
+                        style: MekaarTypography.labelSM.copyWith(
+                          color: MekaarColors.accentOf(context),
+                        ),
+                      ),
+                    ),
+                  ),
                   if (showFreshness) ...[
                     const SizedBox(height: MekaarSpacing.sm),
                     MekaarBadge(
@@ -464,17 +496,35 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                       child: TextButton.icon(
                         onPressed: () async {
                           HapticService.trigger(MekaarHapticIntent.warning);
-                          await ref
-                              .read(chatActionsProvider)
-                              .endLiveLocationMessage(
-                                messageId: widget.messageId!,
-                                latitude: currentLat,
-                                longitude: currentLon,
+                          final choice =
+                              await MekaarDialog.showStopLiveLocationDialog(
+                            context: context,
+                          );
+                          if (choice == null || !context.mounted) return;
+                          final actions = ref.read(chatActionsProvider);
+                          if (choice == StopLiveLocationAction.stopAndDelete) {
+                            await actions.deleteMessageForEveryone(
+                              widget.messageId!,
+                              roomId: widget.roomId,
+                            );
+                            if (context.mounted) {
+                              MekaarSnackbar.info(
+                                context,
+                                'Berbagi lokasi dihentikan dan pesan lokasi dihapus.',
                               );
+                              Navigator.pop(context);
+                            }
+                            return;
+                          }
+                          await actions.endLiveLocationMessage(
+                            messageId: widget.messageId!,
+                            latitude: currentLat,
+                            longitude: currentLon,
+                          );
                           if (context.mounted) {
                             MekaarSnackbar.info(
                               context,
-                              'Berbagi lokasi live dihentikan.',
+                              'Berbagi lokasi live dihentikan. Titik terakhir tetap tersimpan di riwayat chat.',
                             );
                           }
                         },

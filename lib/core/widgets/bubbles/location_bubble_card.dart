@@ -72,12 +72,18 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.payload.isLive != widget.payload.isLive ||
         oldWidget.payload.expiresAtUtc != widget.payload.expiresAtUtc ||
+        oldWidget.payload.lastUpdatedAtUtc != widget.payload.lastUpdatedAtUtc ||
         oldWidget.payload.legacyRemainingSeconds !=
             widget.payload.legacyRemainingSeconds) {
       _syncTickTimer();
       _syncPulseAnimation();
     }
   }
+
+  bool _isStaleLive(DateTime nowUtc) =>
+      widget.payload.isLive &&
+      !widget.payload.isExpiredAt(nowUtc) &&
+      widget.payload.isStaleAt(nowUtc);
 
   void _syncTickTimer() {
     _tickTimer?.cancel();
@@ -94,6 +100,8 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
           _tickTimer?.cancel();
           _tickTimer = null;
           _pulseController.stop();
+        } else if (_isStaleLive(currentNow)) {
+          _pulseController.stop();
         }
         setState(() {});
       });
@@ -104,9 +112,10 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
     final nowUtc = DateTime.now().toUtc();
     final isActiveLive =
         widget.payload.isLive && !widget.payload.isExpiredAt(nowUtc);
+    final isStale = _isStaleLive(nowUtc);
     final reduceMotion = MediaQuery.maybeOf(context)?.disableAnimations ?? false;
 
-    if (isActiveLive && !reduceMotion) {
+    if (isActiveLive && !isStale && !reduceMotion) {
       if (!_pulseController.isAnimating) {
         _pulseController.repeat();
       }
@@ -128,6 +137,7 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
     final isLive = widget.payload.isLive;
     final isExpired = isLive && widget.payload.isExpiredAt(nowUtc);
     final isActiveLive = isLive && !isExpired;
+    final isStale = isActiveLive && widget.payload.isStaleAt(nowUtc);
     final remaining = widget.payload.remainingAt(nowUtc);
 
     final mutedInk = widget.isMe
@@ -156,6 +166,7 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
                 context,
                 isLive: isLive,
                 isActiveLive: isActiveLive,
+                isStale: isStale,
                 isExpired: isExpired,
               ),
 
@@ -169,6 +180,7 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
                   context,
                   nowUtc: nowUtc,
                   isActiveLive: isActiveLive,
+                  isStale: isStale,
                   remaining: remaining,
                   liveColor: liveColor,
                   mutedInk: mutedInk,
@@ -184,17 +196,11 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
     BuildContext context, {
     required bool isLive,
     required bool isActiveLive,
+    required bool isStale,
     required bool isExpired,
   }) {
     const double previewWidth = 244;
     const double previewHeight = 132;
-    final tiles = LocationPayload.computeTilePlacements(
-      latitude: widget.payload.latitude,
-      longitude: widget.payload.longitude,
-      viewportWidth: previewWidth,
-      viewportHeight: previewHeight,
-      zoom: 16,
-    );
 
     final isDark = MekaarColors.isDarkContext(context);
     final gridColor = isDark
@@ -209,29 +215,13 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Latar grid kartografi sebagai fallback bersih saat offline/loading
+            // Latar grid kartografi statis lokal tanpa permintaan jaringan ke CDN OSM (LK-01)
             Container(
               color: MekaarColors.surface2Of(context),
               child: CustomPaint(
                 painter: _CartographicGridPainter(lineColor: gridColor),
               ),
             ),
-
-            // Lapisan tile OSM presisi Web Mercator
-            for (final tile in tiles)
-              Positioned(
-                left: tile.left,
-                top: tile.top,
-                width: tile.size,
-                height: tile.size,
-                child: Image.network(
-                  tile.url,
-                  fit: BoxFit.fill,
-                  gaplessPlayback: true,
-                  headers: const {'User-Agent': 'com.mekaar.app'},
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
 
             // Overlay lembut bila sesi Live sudah berakhir
             if (isExpired)
@@ -245,71 +235,64 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
                   ? _buildLiveCenterMarker(
                       context,
                       isActiveLive: isActiveLive,
+                      isStale: isStale,
                     )
                   : _buildStaticPinMarker(),
             ),
 
-            // Badge atribusi OSM mikro di kiri bawah
-            Positioned(
-              left: 6,
-              bottom: 6,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(MekaarRadius.xs),
-                ),
-                child: const Text(
-                  '© OSM',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
-            ),
-
-            // Badge Live / Selesai di kiri atas
+            // Badge Live / Terhenti / Berakhir di kiri atas
             if (isLive)
               Positioned(
                 left: 6,
                 top: 6,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isActiveLive
-                        ? MekaarColors.guardianTeal
-                        : MekaarColors.surface3Of(context),
-                    borderRadius: BorderRadius.circular(MekaarRadius.pill),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        isActiveLive
-                            ? SolarIconsBold.gps
-                            : SolarIconsOutline.mapPoint,
-                        size: 11,
-                        color: isActiveLive
-                            ? MekaarColors.textOnTeal
-                            : MekaarColors.textSecondaryOf(context),
+                child: Builder(
+                  builder: (context) {
+                    final badgeColor = isActiveLive
+                        ? (isStale
+                              ? MekaarColors.warnAmber
+                              : MekaarColors.guardianTeal)
+                        : MekaarColors.surface3Of(context);
+                    final badgeFg = isActiveLive
+                        ? (isStale ? Colors.black87 : MekaarColors.textOnTeal)
+                        : MekaarColors.textSecondaryOf(context);
+                    final badgeIcon = isActiveLive
+                        ? (isStale
+                              ? SolarIconsOutline.clockCircle
+                              : SolarIconsBold.gps)
+                        : SolarIconsOutline.mapPoint;
+                    final badgeText = isActiveLive
+                        ? (isStale ? 'TERHENTI' : 'LIVE')
+                        : 'BERAKHIR';
+
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 3,
                       ),
-                      const SizedBox(width: 4),
-                      Text(
-                        isActiveLive ? 'LIVE' : 'BERAKHIR',
-                        style: MekaarTypography.labelSM.copyWith(
-                          fontSize: 9.5,
-                          color: isActiveLive
-                              ? MekaarColors.textOnTeal
-                              : MekaarColors.textSecondaryOf(context),
-                        ),
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        borderRadius: BorderRadius.circular(MekaarRadius.pill),
                       ),
-                    ],
-                  ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            badgeIcon,
+                            size: 11,
+                            color: badgeFg,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            badgeText,
+                            style: MekaarTypography.labelSM.copyWith(
+                              fontSize: 9.5,
+                              color: badgeFg,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ),
           ],
@@ -359,9 +342,10 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
   Widget _buildLiveCenterMarker(
     BuildContext context, {
     required bool isActiveLive,
+    required bool isStale,
   }) {
     final ringColor = isActiveLive
-        ? MekaarColors.guardianTeal
+        ? (isStale ? MekaarColors.warnAmber : MekaarColors.guardianTeal)
         : MekaarColors.textMutedOf(context);
     final displayInitial =
         (widget.senderName != null && widget.senderName!.trim().isNotEmpty)
@@ -374,7 +358,7 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
       child: Stack(
         alignment: Alignment.center,
         children: [
-          if (isActiveLive)
+          if (isActiveLive && !isStale)
             AnimatedBuilder(
               animation: _pulseController,
               builder: (context, _) {
@@ -462,6 +446,7 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
     BuildContext context, {
     required DateTime nowUtc,
     required bool isActiveLive,
+    required bool isStale,
     required Duration remaining,
     required Color liveColor,
     required Color mutedInk,
@@ -493,7 +478,9 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    isActiveLive ? 'Lokasi Live' : 'Lokasi Live Berakhir',
+                    isActiveLive
+                        ? (isStale ? 'Lokasi Live Terhenti' : 'Lokasi Live')
+                        : 'Lokasi Live Berakhir',
                     style: MekaarTypography.labelLG.copyWith(
                       fontSize: 13.5,
                       color: widget.textColor,
@@ -503,7 +490,9 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
                   const SizedBox(height: 2),
                   Text(
                     isActiveLive
-                        ? '$updatedText$untilText'
+                        ? (isStale
+                              ? 'Pembaruan terhenti • $updatedText'
+                              : '$updatedText$untilText')
                         : 'Berbagi lokasi telah selesai',
                     style: MekaarTypography.subtitle.copyWith(
                       fontSize: 11.5,
@@ -516,7 +505,7 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
                 ],
               ),
             ),
-            if (isActiveLive) ...[
+            if (isActiveLive && !isStale) ...[
               const SizedBox(width: MekaarSpacing.sm),
               _CountdownRingBadge(
                 label: badgeText,
