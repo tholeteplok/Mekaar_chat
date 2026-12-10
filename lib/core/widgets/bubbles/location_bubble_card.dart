@@ -188,13 +188,6 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
   }) {
     const double previewWidth = 244;
     const double previewHeight = 132;
-    final tiles = LocationPayload.computeTilePlacements(
-      latitude: widget.payload.latitude,
-      longitude: widget.payload.longitude,
-      viewportWidth: previewWidth,
-      viewportHeight: previewHeight,
-      zoom: 16,
-    );
 
     final isDark = MekaarColors.isDarkContext(context);
     final gridColor = isDark
@@ -209,29 +202,13 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
         child: Stack(
           fit: StackFit.expand,
           children: [
-            // Latar grid kartografi sebagai fallback bersih saat offline/loading
+            // Latar grid kartografi statis lokal tanpa permintaan jaringan ke CDN OSM (LK-01)
             Container(
               color: MekaarColors.surface2Of(context),
               child: CustomPaint(
                 painter: _CartographicGridPainter(lineColor: gridColor),
               ),
             ),
-
-            // Lapisan tile OSM presisi Web Mercator
-            for (final tile in tiles)
-              Positioned(
-                left: tile.left,
-                top: tile.top,
-                width: tile.size,
-                height: tile.size,
-                child: Image.network(
-                  tile.url,
-                  fit: BoxFit.fill,
-                  gaplessPlayback: true,
-                  headers: const {'User-Agent': 'com.mekaar.app'},
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
 
             // Overlay lembut bila sesi Live sudah berakhir
             if (isExpired)
@@ -247,27 +224,6 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
                       isActiveLive: isActiveLive,
                     )
                   : _buildStaticPinMarker(),
-            ),
-
-            // Badge atribusi OSM mikro di kiri bawah
-            Positioned(
-              left: 6,
-              bottom: 6,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(MekaarRadius.xs),
-                ),
-                child: const Text(
-                  '© OSM',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 9,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
             ),
 
             // Badge Live / Selesai di kiri atas

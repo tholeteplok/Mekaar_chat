@@ -79,7 +79,6 @@ class _ChatLocationPickerSheetState
   bool _isResolvingAddress = false;
   bool _isSubmitting = false;
   int _selectedDurationMinutes = 15;
-  Timer? _geocodeDebounce;
 
   @override
   void initState() {
@@ -89,7 +88,6 @@ class _ChatLocationPickerSheetState
 
   @override
   void dispose() {
-    _geocodeDebounce?.cancel();
     _nominatim.dispose();
     _mapController.dispose();
     super.dispose();
@@ -104,47 +102,47 @@ class _ChatLocationPickerSheetState
         final gpsPoint = LatLng(loc.latitude, loc.longitude);
         setState(() {
           _selectedPoint = gpsPoint;
+          _resolvedAddress = null;
           _isLoadingGps = false;
         });
         try {
           _mapController.move(gpsPoint, 16.5);
         } catch (_) {}
-        _scheduleReverseGeocode(gpsPoint);
         return;
       }
     } catch (_) {}
 
     if (mounted) {
-      setState(() => _isLoadingGps = false);
-      _scheduleReverseGeocode(_selectedPoint);
+      setState(() {
+        _resolvedAddress = null;
+        _isLoadingGps = false;
+      });
     }
   }
 
   void _onPinMoved(LatLng target, {bool recenterMap = false}) {
     setState(() {
       _selectedPoint = target;
+      _resolvedAddress = null;
     });
     if (recenterMap) {
       try {
         _mapController.move(target, 16.5);
       } catch (_) {}
     }
-    _scheduleReverseGeocode(target);
   }
 
-  void _scheduleReverseGeocode(LatLng point) {
-    _geocodeDebounce?.cancel();
-    if (mounted) setState(() => _isResolvingAddress = true);
-    _geocodeDebounce = Timer(const Duration(milliseconds: 450), () async {
-      final address = await _nominatim.reverseGeocode(
-        point.latitude,
-        point.longitude,
-      );
-      if (!mounted) return;
-      setState(() {
-        _resolvedAddress = address;
-        _isResolvingAddress = false;
-      });
+  Future<void> _resolveAddressManually() async {
+    if (_isResolvingAddress) return;
+    setState(() => _isResolvingAddress = true);
+    final address = await _nominatim.reverseGeocode(
+      _selectedPoint.latitude,
+      _selectedPoint.longitude,
+    );
+    if (!mounted) return;
+    setState(() {
+      _resolvedAddress = address;
+      _isResolvingAddress = false;
     });
   }
 
@@ -349,6 +347,29 @@ class _ChatLocationPickerSheetState
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              style: TextButton.styleFrom(
+                                padding: EdgeInsets.zero,
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                foregroundColor: MekaarColors.accentOf(context),
+                              ),
+                              onPressed: _isResolvingAddress
+                                  ? null
+                                  : _resolveAddressManually,
+                              child: Text(
+                                _isResolvingAddress
+                                    ? 'Mencari nama area...'
+                                    : 'Lihat Nama Area',
+                                style: MekaarTypography.labelSM.copyWith(
+                                  color: MekaarColors.accentOf(context),
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ),
