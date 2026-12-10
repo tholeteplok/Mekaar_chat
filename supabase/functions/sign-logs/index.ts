@@ -1,46 +1,45 @@
-# Log Cryptographic Signing — MEKAAR 3.0 (Blind Spot #5)
-#
-# Menandatangani ekspor Log Sistem memakai TANDA TANGAN DIGITAL ASIMETRIS
-# (Ed25519), bukan sekadar hash SHA-256 tanpa kunci. Bedanya penting untuk
-# nilai bukti hukum:
-#   - Hash SHA-256 saja HANYA membuktikan integritas selama pemeriksa sudah
-#     percaya angka hash itu berasal dari server yang jujur — siapa pun bisa
-#     menghitung ulang SHA-256 atas dokumen apa pun, termasuk dokumen palsu.
-#   - Tanda tangan Ed25519 dibuat dengan PRIVATE KEY yang hanya dipegang
-#     server (disimpan sebagai secret, tidak pernah dikirim ke client), dan
-#     bisa diverifikasi pihak KETIGA (mis. penyidik/pengadilan) memakai
-#     PUBLIC KEY saja — tanpa perlu mempercayai server itu lagi saat
-#     verifikasi. Ini yang disebut non-repudiation.
-#
-# ── Setup (wajib sebelum deploy) ──────────────────────────────────────────
-# 1. Generate keypair Ed25519 sekali di mesin lokal (jangan di client app):
-#      deno run -A -e '
-#        import * as ed from "https://esm.sh/@noble/ed25519@2.1.0";
-#        const priv = ed.utils.randomPrivateKey();
-#        const pub = await ed.getPublicKeyAsync(priv);
-#        console.log("PRIVATE (secret, simpan di Supabase secrets):",
-#          Array.from(priv).map(b => b.toString(16).padStart(2,"0")).join(""));
-#        console.log("PUBLIC (boleh dipublikasikan, untuk verifikasi):",
-#          Array.from(pub).map(b => b.toString(16).padStart(2,"0")).join(""));
-#      '
-# 2. Simpan private key sebagai secret Edge Function (JANGAN commit ke repo):
-#      supabase secrets set LOG_SIGNING_ED25519_PRIVATE_KEY=<hex_private_key>
-# 3. Publikasikan public key di tempat yang bisa diakses pihak ketiga untuk
-#    verifikasi independen (mis. halaman "Tentang" aplikasi / dokumen resmi),
-#    terpisah dari respons fungsi ini.
-#
-# Deploy:
-#   supabase functions deploy sign-logs
-#
-# Invoke dari Flutter:
-#   await supabaseClient.functions.invoke('sign-logs', body: {'format': 'csv'});
-#
-# Verifikasi independen (di luar aplikasi, oleh siapa pun yang punya public
-# key), contoh dengan @noble/ed25519:
-#   const ok = await ed.verifyAsync(signatureHexToBytes, payloadUtf8Bytes, publicKeyBytes);
-
-# Supabase Edge Function — Deno runtime
-# Markdown di atas diabaikan oleh Deno; ini adalah file entry function.
+// Log Cryptographic Signing — MEKAAR 3.0 (Blind Spot #5)
+//
+// Menandatangani ekspor Log Sistem memakai TANDA TANGAN DIGITAL ASIMETRIS
+// (Ed25519), bukan sekadar hash SHA-256 tanpa kunci. Bedanya penting untuk
+// nilai bukti hukum:
+//   - Hash SHA-256 saja HANYA membuktikan integritas selama pemeriksa sudah
+//     percaya angka hash itu berasal dari server yang jujur — siapa pun bisa
+//     menghitung ulang SHA-256 atas dokumen apa pun, termasuk dokumen palsu.
+//   - Tanda tangan Ed25519 dibuat dengan PRIVATE KEY yang hanya dipegang
+//     server (disimpan sebagai secret, tidak pernah dikirim ke client), dan
+//     bisa diverifikasi pihak KETIGA (mis. penyidik/pengadilan) memakai
+//     PUBLIC KEY saja — tanpa perlu mempercayai server itu lagi saat
+//     verifikasi. Ini yang disebut non-repudiation.
+//
+// ── Setup (wajib sebelum deploy) ──────────────────────────────────────────
+// 1. Generate keypair Ed25519 sekali di mesin lokal (jangan di client app):
+//      deno run -A -e '
+//        import * as ed from "https://esm.sh/@noble/ed25519@2.1.0";
+//        const priv = ed.utils.randomPrivateKey();
+//        const pub = await ed.getPublicKeyAsync(priv);
+//        console.log("PRIVATE (secret, simpan di Supabase secrets):",
+//          Array.from(priv).map(b => b.toString(16).padStart(2,"0")).join(""));
+//        console.log("PUBLIC (boleh dipublikasikan, untuk verifikasi):",
+//          Array.from(pub).map(b => b.toString(16).padStart(2,"0")).join(""));
+//      '
+// 2. Simpan private key sebagai secret Edge Function (JANGAN commit ke repo):
+//      supabase secrets set LOG_SIGNING_ED25519_PRIVATE_KEY=<hex_private_key>
+// 3. Publikasikan public key di tempat yang bisa diakses pihak ketiga untuk
+//    verifikasi independen (mis. halaman "Tentang" aplikasi / dokumen resmi),
+//    terpisah dari respons fungsi ini.
+//
+// Deploy:
+//   supabase functions deploy sign-logs
+//
+// Invoke dari Flutter:
+//   await supabaseClient.functions.invoke('sign-logs', body: {'format': 'csv'});
+//
+// Verifikasi independen (di luar aplikasi, oleh siapa pun yang punya public
+// key), contoh dengan @noble/ed25519:
+//   const ok = await ed.verifyAsync(signatureHexToBytes, payloadUtf8Bytes, publicKeyBytes);
+//
+// Supabase Edge Function — Deno runtime
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import * as ed from "https://esm.sh/@noble/ed25519@2.1.0";
