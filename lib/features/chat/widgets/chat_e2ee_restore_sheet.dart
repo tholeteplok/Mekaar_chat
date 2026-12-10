@@ -137,7 +137,8 @@ class _ChatE2eeRestoreSheetBodyState extends State<_ChatE2eeRestoreSheetBody> {
                             ),
                           ),
                           Text(
-                            'Masukkan 6-digit PIN akun Anda untuk membuka sesi privat.',
+                            'Masukkan 6-digit PIN untuk memulihkan identitas & pesan baru. '
+                            'Riwayat pesan grup lama di server tidak dapat didekripsi ulang.',
                             style: MekaarTypography.caption.copyWith(
                               color: MekaarColors.textSecondaryOf(ctx),
                             ),

@@ -156,9 +156,9 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
         break;
 
       case E2eeRoomStatus.groupServerEncrypted:
-        iconData = SolarIconsOutline.shieldCheck;
-        accentColor = MekaarColors.textSecondaryOf(context);
-        message = 'Enkripsi Server Aktif';
+        iconData = SolarIconsOutline.shieldWarning;
+        accentColor = MekaarColors.warnAmber;
+        message = 'Belum E2EE (Standar)';
         showSpinner = false;
         break;
     }

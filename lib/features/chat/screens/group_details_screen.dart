@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,7 +25,10 @@ import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mekaar_top_bar.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/models/message_model.dart';
+import '../../../data/services/e2ee_key_trust_service.dart';
+import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/file_export_service.dart';
+import '../../../data/services/local_message_database.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
 import '../widgets/add_group_members_sheet.dart';
@@ -55,6 +59,7 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
   int _mediaFilterIndex = 0;
   String _memberSearchQuery = '';
   final TextEditingController _searchController = TextEditingController();
+  Map<String, PeerKeyEvaluation> _memberKeyTrust = {};
 
   @override
   void initState() {
@@ -88,6 +93,7 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
             _isMuted = prefs.isMuted;
           }
         });
+        unawaited(_checkAllMembersKeyTrust());
       }
     } catch (_) {
       if (mounted) {
@@ -97,6 +103,47 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
       if (mounted) {
         setState(() => _isLoading = false);
       }
+    }
+  }
+
+  /// Mengevaluasi status kunci identitas anggota grup E2EE v1 (KG-05).
+  Future<void> _checkAllMembersKeyTrust() async {
+    final encVer = _groupData?['encryption_version'] as int? ?? 0;
+    final ownerId = _currentUserId;
+    if (!mounted ||
+        encVer < 1 ||
+        ownerId == null ||
+        ownerId.isEmpty ||
+        LocalMessageDatabase.instance.isDecoy) {
+      return;
+    }
+
+    final trustMap = <String, PeerKeyEvaluation>{};
+    for (final p in _participants) {
+      final memberId = p['profile_id'] as String?;
+      if (memberId == null || memberId.isEmpty || memberId == ownerId) continue;
+      if (!mounted) return;
+      try {
+        final peerKeys = await E2eeService.instance.getPeerPublicKeys(memberId);
+        final peerPub = peerKeys.x25519PublicKey;
+        final peerEdPub = peerKeys.ed25519IdentityKey;
+        if (peerPub == null || peerPub.isEmpty) continue;
+        final fp = E2eeService.getPublicKeyFingerprint(peerPub);
+        if (fp.isEmpty) continue;
+        final edFp = (peerEdPub != null && peerEdPub.isNotEmpty)
+            ? E2eeService.getPublicKeyFingerprint(peerEdPub)
+            : null;
+        final eval = await E2eeKeyTrustService.instance.evaluatePeerFingerprint(
+          ownerUserId: ownerId,
+          peerUserId: memberId,
+          currentFingerprint: fp,
+          currentEd25519Fingerprint: edFp,
+        );
+        trustMap[memberId] = eval;
+      } catch (_) {}
+    }
+    if (mounted) {
+      setState(() => _memberKeyTrust = trustMap);
     }
   }
 
@@ -418,7 +465,43 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
                 },
               ),
 
-              // 2. Owner-only actions
+              // 2. Verifikasi Kunci Keamanan (KG-05)
+              ListTile(
+                leading: Icon(
+                  SolarIconsOutline.shieldCheck,
+                  color: _memberKeyTrust[targetUserId]?.shouldShowBanner == true
+                      ? MekaarColors.warnAmber
+                      : MekaarColors.guardianTeal,
+                  size: 22,
+                ),
+                title: const Text('Verifikasi Kunci Keamanan'),
+                subtitle: _memberKeyTrust[targetUserId]?.shouldShowBanner == true
+                    ? Text(
+                        'Kunci identitas anggota ini berubah — periksa sidik jari.',
+                        style: MekaarTypography.caption.copyWith(
+                          color: MekaarColors.warnAmber,
+                        ),
+                      )
+                    : null,
+                onTap: () {
+                  Navigator.pop(ctx);
+                  Navigator.pushNamed(
+                    context,
+                    AppRoutes.contactSettings,
+                    arguments: {
+                      'roomId': '',
+                      'chatName': targetName,
+                      'chatAvatar': targetName.isNotEmpty ? targetName[0] : 'K',
+                      'otherUserId': targetUserId,
+                      'isGuardian': false,
+                    },
+                  ).then((_) {
+                    if (mounted) unawaited(_checkAllMembersKeyTrust());
+                  });
+                },
+              ),
+
+              // 3. Owner-only actions
               if (_isOwner) ...[
                 if (targetRole == 'member')
                   ListTile(
@@ -1199,6 +1282,8 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
                 'Anggota';
     final username = profile['username'] as String? ?? '';
     final memberAvatar = profile['avatar_url'] as String?;
+    final memberTrust = _memberKeyTrust[memberId];
+    final hasChangedKey = memberTrust?.shouldShowBanner == true;
 
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(vertical: 2),
@@ -1242,12 +1327,38 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
           ],
         ],
       ),
-      subtitle: username.isNotEmpty
-          ? Text(
-              '@$username',
-              style: MekaarTypography.bodySM.copyWith(
-                color: MekaarColors.textMutedOf(context),
-              ),
+      subtitle: (username.isNotEmpty || hasChangedKey)
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (username.isNotEmpty)
+                  Text(
+                    '@$username',
+                    style: MekaarTypography.bodySM.copyWith(
+                      color: MekaarColors.textMutedOf(context),
+                    ),
+                  ),
+                if (hasChangedKey)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        SolarIconsOutline.shieldWarning,
+                        size: 13,
+                        color: MekaarColors.warnAmber,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Kunci berubah • Ketuk untuk verifikasi',
+                        style: MekaarTypography.caption.copyWith(
+                          color: MekaarColors.warnAmber,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
             )
           : null,
       trailing: role == 'owner' || role == 'admin'
@@ -1852,14 +1963,12 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               leading: Icon(
-                SolarIconsOutline.shieldKeyhole,
-                color: _isAdmin
-                    ? MekaarColors.accentOf(context)
-                    : MekaarColors.textMutedOf(context),
+                SolarIconsOutline.shieldWarning,
+                color: MekaarColors.warnAmber,
                 size: 24,
               ),
               title: const Text(
-                'Enkripsi Transport (Standar)',
+                'Belum E2EE (Enkripsi Transport)',
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.bold,
@@ -1867,8 +1976,8 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
               ),
               subtitle: Text(
                 _isAdmin
-                    ? 'Grup ini belum menggunakan enkripsi dari ujung ke ujung. Ketuk untuk meningkatkan ke Signal Sender Keys.'
-                    : 'Grup ini menggunakan enkripsi transport server.',
+                    ? 'Grup ini belum menggunakan enkripsi ujung-ke-ujung (E2EE); pesan dan media dapat terbaca oleh server. Ketuk untuk meningkatkan ke Signal Sender Keys.'
+                    : 'Grup ini belum menggunakan enkripsi ujung-ke-ujung (E2EE); pesan dan media dapat terbaca oleh server.',
                 style: TextStyle(
                   fontSize: 12,
                   color: MekaarColors.textMutedOf(context),

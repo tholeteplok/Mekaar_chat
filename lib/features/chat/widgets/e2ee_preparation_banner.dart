@@ -112,9 +112,9 @@ class _E2eePreparationBannerState extends State<E2eePreparationBanner>
         showSpinner = false;
         break;
       case E2eeRoomStatus.groupServerEncrypted:
-        iconData = SolarIconsOutline.shieldCheck;
-        accentColor = MekaarColors.textSecondaryOf(context);
-        message = 'Obrolan Grup: Enkripsi Server Aktif';
+        iconData = SolarIconsOutline.shieldWarning;
+        accentColor = MekaarColors.warnAmber;
+        message = 'Grup Belum E2EE — Pesan & media dapat terbaca server';
         showSpinner = false;
         break;
       case E2eeRoomStatus.peerMissingKey:

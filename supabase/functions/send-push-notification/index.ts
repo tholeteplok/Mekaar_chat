@@ -423,12 +423,13 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      // Lookup penerima: semua peserta room kecuali pengirim
+      // Lookup penerima: semua peserta aktif room kecuali pengirim (EF-03)
       const { data: participants, error: partErr } = await supabaseClient
         .from("room_participants")
         .select("profile_id, is_muted, muted_until")
         .eq("room_id", msg.room_id)
-        .neq("profile_id", msg.sender_id);
+        .neq("profile_id", msg.sender_id)
+        .is("deleted_at", null);
 
       if (partErr || !participants || participants.length === 0) {
         return new Response(
@@ -706,8 +707,6 @@ Deno.serve(async (req: Request) => {
       const userId = record.user_id as string;
       const status = record.status as string;
       const prevStatus = payload.old_record?.status as string | undefined;
-      const destinationLabel =
-        (record.destination_label as string | null) ?? "Tujuan";
 
       if (prevStatus === status || !tripId || !userId) {
         return new Response(JSON.stringify({ ok: true, skipped: true }), {
@@ -731,7 +730,6 @@ Deno.serve(async (req: Request) => {
               data: {
                 type: "trip_confirm",
                 tripId: tripId,
-                destinationLabel: destinationLabel,
               },
               android: { priority: "high" },
               apns: { payload: { aps: { "content-available": 1, sound: "default" } } },
@@ -801,7 +799,6 @@ Deno.serve(async (req: Request) => {
                   type: "trip_delayed",
                   tripId: tripId,
                   userId: userId,
-                  destinationLabel: destinationLabel,
                 },
                 android: { priority: "high" },
                 apns: { payload: { aps: { "content-available": 1, sound: "default" } } },
@@ -899,7 +896,7 @@ Deno.serve(async (req: Request) => {
     });
   } catch (err) {
     console.error("send-push-notification error:", err);
-    return new Response(JSON.stringify({ error: String(err) }), {
+    return new Response(JSON.stringify({ error: "Internal server error" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

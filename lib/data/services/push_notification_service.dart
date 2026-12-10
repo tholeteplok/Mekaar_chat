@@ -635,17 +635,13 @@ class PushNotificationService {
     }
   }
 
-  /// Menangani push FCM check-in rute dari server (`trip_confirm` / `trip_delayed`) (`SG-01`).
+  /// Menangani push FCM check-in rute dari server (`trip_confirm` / `trip_delayed`) (`SG-01` & `EF-04`).
   static Future<void> _handleTripPush({
     required String type,
     required Map<String, dynamic> data,
     required String sessionMode,
   }) async {
     final tripId = data['tripId'] as String? ?? data['trip_id'] as String?;
-    final destinationLabel =
-        data['destinationLabel'] as String? ??
-        data['destination_label'] as String? ??
-        'Tujuan';
 
     if (type == 'trip_confirm') {
       if (shouldSuppressNotificationForSessionMode(
@@ -658,7 +654,7 @@ class PushNotificationService {
       if (tripId == null || tripId.isEmpty) return;
       await NotificationService.showTripConfirmationNotification(
         tripId: tripId,
-        destinationLabel: destinationLabel,
+        destinationLabel: 'tujuan Anda',
         graceMinutes: 0,
       );
       return;
@@ -685,7 +681,7 @@ class PushNotificationService {
       final ownerName = resolvedLocal != 'Mekaar' ? resolvedLocal : 'Seseorang';
       await NotificationService.showNormalNotification(
         title: '⚠️ Terlambat Check-In — $ownerName',
-        body: '$ownerName belum mengonfirmasi tiba di $destinationLabel.',
+        body: '$ownerName belum mengonfirmasi kedatangan perjalanan sesuai jadwal.',
       );
     }
   }
