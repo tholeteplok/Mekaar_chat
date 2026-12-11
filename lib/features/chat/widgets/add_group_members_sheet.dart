@@ -8,6 +8,7 @@ import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/mekaar_top_bar.dart';
+import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_search_field.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
@@ -32,12 +33,13 @@ class AddGroupMembersSheet extends ConsumerStatefulWidget {
     required String roomId,
     required Set<String> existingMemberUserIds,
   }) {
-    return showModalBottomSheet<bool>(
+    return MekaarBottomSheet.show<bool>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => FractionallySizedBox(
-        heightFactor: 0.90,
+      showDragHandle: false,
+      showCloseButton: false,
+      padding: EdgeInsets.zero,
+      builder: (ctx) => SizedBox(
+        height: MediaQuery.sizeOf(ctx).height * 0.85,
         child: AddGroupMembersSheet(
           roomId: roomId,
           existingMemberUserIds: existingMemberUserIds,

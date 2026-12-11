@@ -100,6 +100,23 @@ class MekaarDialog extends StatelessWidget {
     return res ?? false;
   }
 
+  /// Menormalkan override [confirmColor] agar selalu memenuhi kontras WCAG AA
+  /// (>= 4.5:1) di atas permukaan dialog tema aktif (AK-13).
+  static Color resolveSafeConfirmColor(
+    BuildContext context, {
+    Color? confirmColor,
+    required bool isDestructive,
+  }) {
+    final surface = Theme.of(context).colorScheme.surface;
+    if (confirmColor != null &&
+        MekaarColors.contrastRatio(confirmColor, surface) >= 4.5) {
+      return confirmColor;
+    }
+    return isDestructive
+        ? MekaarColors.errorTextOf(context)
+        : MekaarColors.accentTextOf(context);
+  }
+
   /// Dialog konfirmasi sederhana: judul + body + tombol konfirmasi.
   ///
   /// [confirmLabel] default "OK", [confirmColor] untuk warna tombol konfirmasi.
@@ -114,6 +131,11 @@ class MekaarDialog extends StatelessWidget {
     bool barrierDismissible = true,
     bool isDestructive = false,
   }) async {
+    final safeConfirmColor = resolveSafeConfirmColor(
+      context,
+      confirmColor: confirmColor,
+      isDestructive: isDestructive,
+    );
     final result = await showDialog<bool>(
       context: context,
       barrierDismissible: barrierDismissible,
@@ -134,10 +156,7 @@ class MekaarDialog extends StatelessWidget {
             child: Text(
               confirmLabel,
               style: TextStyle(
-                color: confirmColor ??
-                    (isDestructive
-                        ? MekaarColors.errorTextOf(context)
-                        : MekaarColors.accentTextOf(context)),
+                color: safeConfirmColor,
                 fontWeight: FontWeight.bold,
               ),
             ),
@@ -257,12 +276,12 @@ class MekaarDialog extends StatelessWidget {
       icon: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: MekaarColors.guardianTeal.withValues(alpha: 0.15),
+          color: MekaarColors.safeTextOf(context).withValues(alpha: 0.12),
           shape: BoxShape.circle,
         ),
-        child: const Icon(
+        child: Icon(
           SolarIconsOutline.mapPointWave,
-          color: MekaarColors.guardianTeal,
+          color: MekaarColors.safeTextOf(context),
           size: 28,
         ),
       ),
@@ -294,7 +313,9 @@ class MekaarDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final accentColor = isDestructive ? colorScheme.error : colorScheme.primary;
+    final accentColor = isDestructive
+        ? MekaarColors.errorTextOf(context)
+        : MekaarColors.accentTextOf(context);
 
     return AlertDialog(
       backgroundColor: colorScheme.surface,

@@ -18,14 +18,14 @@ class E2eeSecurityChip extends StatefulWidget {
   final E2eeRoomStatus status;
   final VoidCallback? onRetry;
   final VoidCallback? onRestore;
-  final Duration autoDismissDelay;
+  final Duration? autoDismissDelay;
 
   const E2eeSecurityChip({
     super.key,
     required this.status,
     this.onRetry,
     this.onRestore,
-    this.autoDismissDelay = const Duration(milliseconds: 1500),
+    this.autoDismissDelay,
   });
 
   @override
@@ -46,10 +46,12 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
   @override
   void didUpdateWidget(E2eeSecurityChip oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.status != oldWidget.status) {
-      if (widget.status != E2eeRoomStatus.ready &&
-          widget.status != E2eeRoomStatus.groupE2eeReady &&
-          widget.status != E2eeRoomStatus.groupServerEncrypted) {
+    if (widget.status != oldWidget.status ||
+        widget.autoDismissDelay != oldWidget.autoDismissDelay) {
+      if (widget.autoDismissDelay == null ||
+          (widget.status != E2eeRoomStatus.ready &&
+              widget.status != E2eeRoomStatus.groupE2eeReady &&
+              widget.status != E2eeRoomStatus.groupServerEncrypted)) {
         _dismissTimer?.cancel();
         _dismissed = false;
       }
@@ -58,11 +60,17 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
   }
 
   void _evaluateDismissState() {
+    final delay = widget.autoDismissDelay;
+    if (delay == null) {
+      _dismissTimer?.cancel();
+      _dismissed = false;
+      return;
+    }
     if (widget.status == E2eeRoomStatus.ready ||
         widget.status == E2eeRoomStatus.groupE2eeReady ||
         widget.status == E2eeRoomStatus.groupServerEncrypted) {
       _dismissTimer?.cancel();
-      _dismissTimer = Timer(widget.autoDismissDelay, () {
+      _dismissTimer = Timer(delay, () {
         if (mounted) {
           setState(() => _dismissed = true);
         }
@@ -106,7 +114,7 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
 
       case E2eeRoomStatus.peerMissingKey:
         iconData = SolarIconsOutline.dangerTriangle;
-        accentColor = MekaarColors.warnAmber;
+        accentColor = MekaarColors.warnTextOf(context);
         message = 'Kunci penerima belum aktif (Pesan ditahan)';
         showSpinner = false;
         if (widget.onRetry != null) {
@@ -124,7 +132,7 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
 
       case E2eeRoomStatus.needsRestore:
         iconData = SolarIconsOutline.keyMinimalisticSquare;
-        accentColor = MekaarColors.sosCoral;
+        accentColor = MekaarColors.errorTextOf(context);
         message = 'Kunci obrolan perlu dipulihkan via PIN';
         showSpinner = false;
         if (widget.onRestore != null) {
@@ -157,7 +165,7 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
 
       case E2eeRoomStatus.groupServerEncrypted:
         iconData = SolarIconsOutline.shieldWarning;
-        accentColor = MekaarColors.warnAmber;
+        accentColor = MekaarColors.warnTextOf(context);
         message = 'Belum E2EE (Standar)';
         showSpinner = false;
         break;
@@ -166,74 +174,80 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
     final surfaceColor = MekaarColors.surfaceOf(context);
     final borderColor = accentColor.withValues(alpha: 0.35);
 
-    return AnimatedSize(
-      duration: context.motion(MekaarMotion.normal),
-      curve: Curves.easeInOut,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: MekaarSpacing.md,
-            vertical: 4,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: chipTapAction,
-              borderRadius: BorderRadius.circular(MekaarRadius.pill),
-              child: AnimatedContainer(
-                duration: context.motion(MekaarMotion.counter),
-                curve: Curves.easeInOut,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: surfaceColor,
-                  borderRadius: BorderRadius.circular(MekaarRadius.pill),
-                  border: Border.all(color: borderColor, width: 1.2),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accentColor.withValues(alpha: 0.12),
-                      blurRadius: 10,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (showSpinner) ...[
-                      SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          value: context.reduceMotion ? 0.8 : null,
-                          valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+    return Semantics(
+      liveRegion: true,
+      container: true,
+      label: message,
+      child: AnimatedSize(
+        duration: context.motion(MekaarMotion.normal),
+        curve: Curves.easeInOut,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: MekaarSpacing.md,
+              vertical: 4,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: chipTapAction,
+                borderRadius: BorderRadius.circular(MekaarRadius.pill),
+                child: AnimatedContainer(
+                  duration: context.motion(MekaarMotion.counter),
+                  curve: Curves.easeInOut,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: surfaceColor,
+                    borderRadius: BorderRadius.circular(MekaarRadius.pill),
+                    border: Border.all(color: borderColor, width: 1.2),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accentColor.withValues(alpha: 0.12),
+                        blurRadius: 10,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (showSpinner) ...[
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            value: context.reduceMotion ? 0.8 : null,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(accentColor),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ] else ...[
+                        Icon(iconData, size: 15, color: accentColor),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: Text(
+                          message,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: MekaarTypography.caption.copyWith(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: MekaarColors.textPrimaryOf(context),
+                          ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                    ] else ...[
-                      Icon(iconData, size: 15, color: accentColor),
-                      const SizedBox(width: 6),
+                      if (actionWidget != null) ...[
+                        const SizedBox(width: 8),
+                        actionWidget,
+                      ],
                     ],
-                    Flexible(
-                      child: Text(
-                        message,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: MekaarTypography.caption.copyWith(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: MekaarColors.textPrimaryOf(context),
-                        ),
-                      ),
-                    ),
-                    if (actionWidget != null) ...[
-                      const SizedBox(width: 8),
-                      actionWidget,
-                    ],
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -249,29 +263,38 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
     required Color color,
     required VoidCallback onPressed,
   }) {
-    return InkWell(
-      onTap: onPressed,
-      borderRadius: BorderRadius.circular(MekaarRadius.pill),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.15),
-          borderRadius: BorderRadius.circular(MekaarRadius.pill),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 12, color: color),
-            const SizedBox(width: 4),
-            Text(
-              label,
-              style: MekaarTypography.caption.copyWith(
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
-                color: color,
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(MekaarRadius.pill),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+          child: Center(
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(MekaarRadius.pill),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 14, color: color),
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: MekaarTypography.caption.copyWith(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                      color: color,
+                    ),
+                  ),
+                ],
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

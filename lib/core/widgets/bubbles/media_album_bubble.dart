@@ -150,7 +150,12 @@ class MediaAlbumBubble extends ConsumerWidget {
     final allowHero = !isScreenProtected;
     final sharedCaption = _extractSharedCaption();
     final receiptStatus = _resolveReceiptStatus(latest);
-    final metaColor = spec.textColor.withValues(alpha: 0.72);
+    final gradColors = spec.gradient is LinearGradient
+        ? (spec.gradient! as LinearGradient).colors
+        : const <Color>[];
+    final bg1 = spec.backgroundColor;
+    final bg2 = gradColors.length >= 2 ? gradColors.last : null;
+    final metaColor = MekaarColors.metaInkFor(bg1, bg2);
     final albumWidth = (MediaQuery.sizeOf(context).width * 0.72).clamp(
       210.0,
       300.0,
@@ -257,7 +262,9 @@ class MediaAlbumBubble extends ConsumerWidget {
                     ReadReceiptIcon(
                       status: receiptStatus,
                       color: metaColor,
-                      readColor: isComic ? comicPalette.readCheck : null,
+                      readColor: isComic
+                          ? comicPalette.readCheck
+                          : MekaarColors.readReceiptColorFor(bg1, bg2),
                     ),
                   ],
                 ],

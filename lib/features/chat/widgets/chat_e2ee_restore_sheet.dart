@@ -5,6 +5,7 @@ import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/services/e2ee_service.dart';
@@ -22,10 +23,11 @@ class ChatE2eeRestoreSheet {
     required String roomId,
     required bool isGroup,
   }) async {
-    await showModalBottomSheet<void>(
+    await MekaarBottomSheet.show<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showDragHandle: false,
+      showCloseButton: false,
+      padding: EdgeInsets.zero,
       builder: (_) => _ChatE2eeRestoreSheetBody(
         parentRef: ref,
         roomId: roomId,

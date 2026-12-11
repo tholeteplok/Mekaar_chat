@@ -113,26 +113,29 @@ class MekaarBottomSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 16),
                 ],
-                // Header (opsional)
-                if (title != null || leading != null) ...[
+                // Header (atau tombol tutup 48dp meskipun sheet tanpa judul)
+                if (title != null || leading != null || showCloseButton) ...[
                   Row(
                     children: [
                       if (leading != null) ...[
                         leading!,
                         const SizedBox(width: MekaarSpacing.sm),
                       ],
-                      Expanded(
-                        child: Semantics(
-                          header: true,
-                          child: Text(
-                            title ?? '',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
+                      if (title != null || leading != null)
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(
+                              title ?? '',
+                              style: const TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                      ),
+                        )
+                      else
+                        const Spacer(),
                       if (showCloseButton)
                         IconButton(
                           icon: Icon(

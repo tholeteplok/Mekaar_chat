@@ -95,6 +95,7 @@ void main() {
       for (final isDark in [false, true]) {
         await tester.pumpWidget(
           MaterialApp(
+            key: ValueKey('wave4b1_matrix_$isDark'),
             theme: isDark ? MekaarTheme.darkTheme() : MekaarTheme.lightTheme(),
             home: Builder(
               builder: (context) {
@@ -146,7 +147,8 @@ void main() {
 
       // Verifikasi perbaikan kontras warna kustom + header pixel
       final resolverSrc = File('lib/core/theme/chat_preset_resolver.dart').readAsStringSync();
-      expect(resolverSrc, contains('MekaarColors.pickContrastingInk(color1, color2)'));
+      expect(resolverSrc, contains('MekaarColors.ensureContrastGradient'));
+      expect(resolverSrc, contains('MekaarColors.pickContrastingInk('));
       expect(resolverSrc, isNot(contains('computeLuminance() < 0.45')));
     });
   });

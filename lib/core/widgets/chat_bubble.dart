@@ -340,11 +340,14 @@ class ChatBubble extends ConsumerWidget {
             constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
             child: Builder(
               builder: (context) {
+                final gradColors = activeSpec.gradient is LinearGradient
+                    ? (activeSpec.gradient! as LinearGradient).colors
+                    : const <Color>[];
+                final bg1 = activeSpec.backgroundColor;
+                final bg2 = gradColors.length >= 2 ? gradColors.last : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
-                    : (isMe
-                          ? textColor.withValues(alpha: 0.92)
-                          : MekaarColors.textMutedOf(context));
+                    : MekaarColors.metaInkFor(bg1, bg2);
 
                 Widget buildTimestampWidget() {
                   if (isSticker && !isDeleted) {
@@ -428,7 +431,8 @@ class ChatBubble extends ConsumerWidget {
                           status: receiptStatus,
                           color: metaColor,
                           readColor: MekaarColors.readReceiptColorFor(
-                            activeSpec.backgroundColor,
+                            bg1,
+                            bg2,
                           ),
                         ),
                       ],
@@ -522,11 +526,14 @@ class ChatBubble extends ConsumerWidget {
                 : null,
             child: Builder(
               builder: (context) {
+                final gradColors = activeSpec.gradient is LinearGradient
+                    ? (activeSpec.gradient! as LinearGradient).colors
+                    : const <Color>[];
+                final bg1 = activeSpec.backgroundColor;
+                final bg2 = gradColors.length >= 2 ? gradColors.last : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
-                    : (isMe
-                          ? textColor.withValues(alpha: 0.92)
-                          : MekaarColors.textMutedOf(context));
+                    : MekaarColors.metaInkFor(bg1, bg2);
 
                 Widget buildTimestampWidget() {
                   return Row(
@@ -570,7 +577,8 @@ class ChatBubble extends ConsumerWidget {
                           readColor: isComic
                               ? MekaarComicPalette.of(context).readCheck
                               : MekaarColors.readReceiptColorFor(
-                                  activeSpec.backgroundColor,
+                                  bg1,
+                                  bg2,
                                 ),
                         ),
                       ],

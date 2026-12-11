@@ -26,7 +26,7 @@ class MekaarSnackbar {
   static Duration get defaultLongDuration => _durationLong;
   static Duration get defaultUndoDuration => _durationUndo;
 
-  /// Sukses — teal, ikon ceklis.
+  /// Sukses — teal kontras tinggi, ikon ceklis.
   static void success(
     BuildContext context,
     String message, {
@@ -36,13 +36,13 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.safeTeal,
+      MekaarColors.safeTextOf(context),
       SolarIconsOutline.checkCircle,
       duration,
     );
   }
 
-  /// Info netral — cyan, ikon info.
+  /// Info netral — biru/cyan kontras tinggi, ikon info.
   static void info(
     BuildContext context,
     String message, {
@@ -52,13 +52,13 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.info,
+      MekaarColors.accentTextOf(context),
       SolarIconsOutline.infoCircle,
       duration,
     );
   }
 
-  /// Error / destruktif — coral, ikon warning.
+  /// Error / destruktif — coral/merah kontras tinggi, ikon warning.
   static void error(
     BuildContext context,
     String message, {
@@ -70,7 +70,7 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.sosCoral,
+      MekaarColors.errorTextOf(context),
       SolarIconsOutline.dangerCircle,
       duration,
       action: (actionLabel != null && onAction != null)
@@ -86,7 +86,7 @@ class MekaarSnackbar {
     );
   }
 
-  /// Peringatan — amber, ikon segitiga.
+  /// Peringatan — amber kontras tinggi, ikon segitiga.
   static void warning(
     BuildContext context,
     String message, {
@@ -96,7 +96,7 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.warnAmber,
+      MekaarColors.warnTextOf(context),
       SolarIconsOutline.dangerTriangle,
       duration,
     );
@@ -119,7 +119,7 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.info,
+      MekaarColors.accentTextOf(context),
       SolarIconsOutline.infoCircle,
       duration,
       action: SnackBarAction(
@@ -150,29 +150,34 @@ class MekaarSnackbar {
         persist: false,
         dismissDirection: DismissDirection.horizontal,
         action: action,
-        content: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
+        content: Semantics(
+          liveRegion: true,
+          container: true,
+          label: message,
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: accentColor, size: 20),
               ),
-              child: Icon(icon, color: accentColor, size: 20),
-            ),
-            const SizedBox(width: MekaarSpacing.md),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+              const SizedBox(width: MekaarSpacing.md),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         duration: duration,
         behavior: SnackBarBehavior.floating,

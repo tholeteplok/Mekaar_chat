@@ -378,21 +378,31 @@ class ChatPresetResolver {
       final color2 = parseHex(hex2);
 
       if (color1 != null) {
-        final gradient = color2 != null
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final canvasBg = isDark
+            ? MekaarColors.backgroundDark
+            : MekaarColors.background;
+        final resolved = MekaarColors.ensureContrastGradient(
+          color1,
+          color2,
+          canvasBg: canvasBg,
+          minContrast: 4.5,
+        );
+        final resolvedColor1 = resolved.color1;
+        final resolvedColor2 = resolved.color2;
+        final txtColor = resolved.ink;
+
+        final gradient = resolvedColor2 != null
             ? LinearGradient(
-                colors: [color1, color2],
+                colors: [resolvedColor1, resolvedColor2],
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
               )
             : null;
 
-        final txtColor = MekaarColors.pickContrastingInk(color1, color2);
-
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-
         final isComicPanel = baseSpec.shapeType == BubbleShapeType.comicBox;
         return baseSpec.copyWith(
-          backgroundColor: color1,
+          backgroundColor: resolvedColor1,
           gradient: gradient,
           textColor: txtColor,
           textStyle: baseSpec.textStyle.copyWith(color: txtColor),
@@ -400,7 +410,7 @@ class ChatPresetResolver {
               ? baseSpec.boxShadow
               : [
                   BoxShadow(
-                    color: color1.withValues(alpha: isDark ? 0.3 : 0.15),
+                    color: resolvedColor1.withValues(alpha: isDark ? 0.3 : 0.15),
                     blurRadius: 8,
                     offset: const Offset(0, 3),
                   ),
@@ -1056,9 +1066,9 @@ class ChatPresetResolver {
     if (isDark) {
       if (isMe) {
         return ChatBubbleSpec(
-          backgroundColor: const Color(0xFF0284C7),
+          backgroundColor: const Color(0xFF0369A1),
           borderRadius: mekaarBorderRad,
-          border: Border.all(color: const Color(0xFF0369A1), width: 1.0),
+          border: Border.all(color: const Color(0xFF075985), width: 1.0),
           textColor: Colors.white,
           fontFamily: activeFont,
           textStyle: resolveTextStyle(Colors.white),
@@ -1120,8 +1130,49 @@ class ChatPresetResolver {
     }
   }
 
+  /// Menghitung warna latar efektif header frosted setelah komposit alpha di atas kanvas.
+  static Color effectiveFrostedHeaderSurface(
+    ChatRoomThemeSpec spec, {
+    required bool isDark,
+  }) {
+    final canvasBg = isDark
+        ? MekaarColors.backgroundDark
+        : MekaarColors.background;
+    final glassBg =
+        spec.glassBackgroundColor ??
+        (isDark ? MekaarColors.surface2Dark : Colors.white);
+    return MekaarColors.compositeOver(glassBg, canvasBg);
+  }
+
   /// Mendapatkan spesifikasi tema tersentralisasi untuk komponen chat room (AppBar, Composer, Buttons, Badges).
   static ChatRoomThemeSpec getRoomThemeSpec(
+    ChatThemePreference pref,
+    BuildContext context,
+  ) {
+    final raw = _resolveRawRoomThemeSpec(pref, context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final frostedSurface = effectiveFrostedHeaderSurface(raw, isDark: isDark);
+
+    Color safeHeaderInk(Color candidate) {
+      if (MekaarColors.contrastRatio(candidate, frostedSurface) >= 4.5) {
+        return candidate;
+      }
+      return MekaarColors.pickContrastingInk(frostedSurface);
+    }
+
+    return ChatRoomThemeSpec(
+      preset: raw.preset,
+      primaryAccentColor: raw.primaryAccentColor,
+      secondaryAccentColor: raw.secondaryAccentColor,
+      iconColor: safeHeaderInk(raw.iconColor),
+      textColor: safeHeaderInk(raw.textColor),
+      subtitleColor: safeHeaderInk(raw.subtitleColor),
+      glassBorder: raw.glassBorder,
+      glassBackgroundColor: raw.glassBackgroundColor,
+    );
+  }
+
+  static ChatRoomThemeSpec _resolveRawRoomThemeSpec(
     ChatThemePreference pref,
     BuildContext context,
   ) {

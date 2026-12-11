@@ -69,9 +69,7 @@ class GuardianSOSAlertBanner extends ConsumerWidget {
                       ? '💬 "$victimMessage"'
                       : 'Sesi SOS sedang aktif • Ketuk untuk lacak',
                   style: MekaarTypography.bodySM.copyWith(
-                    color: hasTacticalMessage
-                        ? Colors.white
-                        : Colors.white.withValues(alpha: 0.90),
+                    color: Colors.white,
                     fontSize: 11,
                     fontWeight: hasTacticalMessage
                         ? FontWeight.w700

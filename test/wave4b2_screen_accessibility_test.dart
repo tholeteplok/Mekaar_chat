@@ -148,10 +148,9 @@ void main() {
   });
 
   group('Gelombang 4B-2 — AK-07, AK-08, AK-09, AK-11, AK-16', () {
-    test('AK-07: Meta bubble alpha >= 0.92 & readReceiptColorFor >= 3.0:1 di biru & putih', () {
+    test('AK-07: Meta bubble dinamis >= 4.5:1 & readReceiptColorFor >= 3.0:1 di biru & putih', () {
       final bubbleSrc = File('lib/core/widgets/chat_bubble.dart').readAsStringSync();
-      expect(bubbleSrc, contains('textColor.withValues(alpha: 0.92)'));
-      expect(bubbleSrc, contains('Colors.black.withValues(alpha: 0.68)'));
+      expect(bubbleSrc, contains('MekaarColors.metaInkFor(bg1, bg2)'));
       expect(bubbleSrc, contains('readReceiptColorFor'));
 
       final checkOnBlue = MekaarColors.readReceiptColorFor(AppColors.blue);

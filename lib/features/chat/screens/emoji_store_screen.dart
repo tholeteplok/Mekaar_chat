@@ -7,6 +7,7 @@ import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_app_bar.dart';
+import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_section_header.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -301,144 +302,115 @@ Future<void> _openDetailSheet(
 ) async {
   final items = ref.read(emojiCatalogProvider.notifier).itemsOf(pack.slug);
 
-  await showModalBottomSheet<void>(
+  await MekaarBottomSheet.show<void>(
     context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
+    title: pack.name,
     builder: (sheetCtx) => Consumer(
       builder: (sheetCtx2, sheetRef, _) {
         final installed = sheetRef.watch(installedPacksProvider);
         final isInstalled = installed.isInstalled(pack.slug);
         final progress = installed.downloading[pack.slug];
 
-        return SafeArea(
-          child: Container(
-            margin: const EdgeInsets.all(MekaarSpacing.md),
-            padding: const EdgeInsets.all(MekaarSpacing.lg),
-            decoration: BoxDecoration(
-              color: MekaarColors.surfaceOf(sheetCtx),
-              borderRadius: BorderRadius.circular(MekaarRadius.xl),
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '${pack.itemCount} emoji · ${pack.formattedSize}',
+              style: MekaarTypography.caption.copyWith(
+                color: MekaarColors.textMutedOf(sheetCtx),
+              ),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            pack.name,
-                            style: MekaarTypography.headingMD.copyWith(
-                              color: MekaarColors.textPrimaryOf(sheetCtx),
-                            ),
-                          ),
-                          Text(
-                            '${pack.itemCount} emoji · ${pack.formattedSize}',
-                            style: MekaarTypography.caption.copyWith(
-                              color: MekaarColors.textMutedOf(sheetCtx),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+            const SizedBox(height: MekaarSpacing.md),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 320),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const BouncingScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 72,
+                  mainAxisSpacing: MekaarSpacing.sm,
+                  crossAxisSpacing: MekaarSpacing.sm,
                 ),
-                const SizedBox(height: MekaarSpacing.md),
-                Flexible(
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const BouncingScrollPhysics(),
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 72,
-                      mainAxisSpacing: MekaarSpacing.sm,
-                      crossAxisSpacing: MekaarSpacing.sm,
-                    ),
-                    itemCount: items.length,
-                    itemBuilder: (_, i) => Image.network(
-                      items[i].fileUrl,
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => ColoredBox(
-                        color: MekaarColors.surface2Of(sheetCtx),
-                        child: Icon(
-                          SolarIconsBold.stickerSmileCircle,
-                          color: MekaarColors.textMutedOf(sheetCtx),
-                          size: 20,
-                        ),
-                      ),
-                      loadingBuilder: (_, child, loadProgress) =>
-                          loadProgress == null
-                              ? child
-                              : ColoredBox(
-                                  color: MekaarColors.surface2Of(sheetCtx),
-                                ),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: MekaarSpacing.lg),
-                if (progress != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: MekaarSpacing.sm),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 4,
-                    ),
-                  ),
-                SizedBox(
-                  height: 48,
-                  child: ElevatedButton.icon(
-                    onPressed: progress != null
-                        ? null
-                        : () async {
-                            HapticService.trigger(
-                                MekaarHapticIntent.success);
-                            try {
-                              await sheetRef
-                                  .read(installedPacksProvider.notifier)
-                                  .install(pack.slug);
-                              if (sheetCtx.mounted) {
-                                MekaarSnackbar.success(
-                                  sheetCtx,
-                                  '"${pack.name}" dipasang! Buka tab barunya di panel emoji.',
-                                );
-                                Navigator.pop(sheetCtx);
-                              }
-                            } catch (_) {
-                              if (sheetCtx.mounted) {
-                                MekaarSnackbar.error(
-                                  sheetCtx,
-                                  'Gagal mengunduh pack. Coba lagi.',
-                                );
-                              }
-                            }
-                          },
-                    icon: Icon(
-                      isInstalled
-                          ? SolarIconsOutline.checkCircle
-                          : SolarIconsOutline.downloadMinimalistic,
+                itemCount: items.length,
+                itemBuilder: (_, i) => Image.network(
+                  items[i].fileUrl,
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => ColoredBox(
+                    color: MekaarColors.surface2Of(sheetCtx),
+                    child: Icon(
+                      SolarIconsBold.stickerSmileCircle,
+                      color: MekaarColors.textMutedOf(sheetCtx),
                       size: 20,
                     ),
-                    label: Text(
-                      isInstalled ? 'Terpasang' : 'Tambahkan ke Keyboard Emoji',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: isInstalled
-                          ? MekaarColors.safeTextOf(sheetCtx)
-                          : Theme.of(sheetCtx).colorScheme.primary,
-                      foregroundColor: isInstalled
-                          ? MekaarColors.textOnTeal
-                          : MekaarColors.textOnBlue,
-                      shape: const StadiumBorder(),
-                    ),
                   ),
+                  loadingBuilder: (_, child, loadProgress) =>
+                      loadProgress == null
+                          ? child
+                          : ColoredBox(
+                              color: MekaarColors.surface2Of(sheetCtx),
+                            ),
                 ),
-              ],
+              ),
             ),
-          ),
+            const SizedBox(height: MekaarSpacing.lg),
+            if (progress != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: MekaarSpacing.sm),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 4,
+                ),
+              ),
+            SizedBox(
+              height: 48,
+              child: ElevatedButton.icon(
+                onPressed: progress != null
+                    ? null
+                    : () async {
+                        HapticService.trigger(MekaarHapticIntent.success);
+                        try {
+                          await sheetRef
+                              .read(installedPacksProvider.notifier)
+                              .install(pack.slug);
+                          if (sheetCtx.mounted) {
+                            MekaarSnackbar.success(
+                              sheetCtx,
+                              '"${pack.name}" dipasang! Buka tab barunya di panel emoji.',
+                            );
+                            Navigator.pop(sheetCtx);
+                          }
+                        } catch (_) {
+                          if (sheetCtx.mounted) {
+                            MekaarSnackbar.error(
+                              sheetCtx,
+                              'Gagal mengunduh pack. Coba lagi.',
+                            );
+                          }
+                        }
+                      },
+                icon: Icon(
+                  isInstalled
+                      ? SolarIconsOutline.checkCircle
+                      : SolarIconsOutline.downloadMinimalistic,
+                  size: 20,
+                ),
+                label: Text(
+                  isInstalled ? 'Terpasang' : 'Tambahkan ke Keyboard Emoji',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: isInstalled
+                      ? MekaarColors.safeTextOf(sheetCtx)
+                      : Theme.of(sheetCtx).colorScheme.primary,
+                  foregroundColor: isInstalled
+                      ? MekaarColors.textOnTeal
+                      : MekaarColors.textOnBlue,
+                  shape: const StadiumBorder(),
+                ),
+              ),
+            ),
+          ],
         );
       },
     ),

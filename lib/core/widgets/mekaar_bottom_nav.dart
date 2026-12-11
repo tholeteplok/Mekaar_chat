@@ -59,17 +59,14 @@ class MekaarBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final navBgColor =
-        (isDark ? MekaarColors.cardDark : Colors.white).withValues(
-      alpha: isDark ? 0.88 : 0.85,
-    );
+    final navBgColor = (isDark ? MekaarColors.cardDark : Colors.white)
+        .withValues(alpha: 0.96);
     final navBorderColor = isDark
         ? Colors.white.withValues(alpha: 0.12)
         : Colors.black.withValues(alpha: 0.08);
-    final effectiveActive =
-        activeColor ?? MekaarColors.accentTextOf(context);
-    final effectiveInactive = inactiveColor ??
-        (isDark ? MekaarColors.textMutedOf(context) : const Color(0xFF475569));
+    final effectiveActive = activeColor ?? MekaarColors.navActiveInkOf(context);
+    final effectiveInactive =
+        inactiveColor ?? MekaarColors.navInactiveInkOf(context);
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
 
     final totalWidth = items.length * _tabWidth;
