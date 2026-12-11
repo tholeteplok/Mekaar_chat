@@ -27,14 +27,12 @@ class _ForgotPasswordScreenState
     extends ConsumerState<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
-  final _otpEmailController = TextEditingController();
   final _otpController = TextEditingController();
   final _newPasswordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
   bool _isLoading = false;
   bool _showOtpFallback = false;
-  String _resolvedEmail = '';
   bool _obscureNewPassword = true;
   bool _obscureConfirmPassword = true;
   int _resendCooldownSeconds = 0;
@@ -61,7 +59,6 @@ class _ForgotPasswordScreenState
   void dispose() {
     _cooldownTimer?.cancel();
     _emailController.dispose();
-    _otpEmailController.dispose();
     _otpController.dispose();
     _newPasswordController.dispose();
     _confirmPasswordController.dispose();
@@ -77,34 +74,33 @@ class _ForgotPasswordScreenState
 
     final input = _emailController.text.trim();
     try {
-      final email = await ref.read(authProvider.notifier).sendPasswordReset(input);
+      final ok = await ref.read(authProvider.notifier).sendPasswordReset(input);
 
       if (!mounted) return;
 
       // PM-06: Jangan tampilkan pesan sukses palsu bila server/jaringan gagal
       final authError = ref.read(authProvider).error;
-      if (authError != null && authError.isNotEmpty) {
-        MekaarSnackbar.error(context, authError);
+      if (!ok || (authError != null && authError.isNotEmpty)) {
+        MekaarSnackbar.error(
+          context,
+          authError ?? 'Gagal memproses permintaan pemulihan.',
+        );
         return;
       }
 
       HapticService.trigger(MekaarHapticIntent.success);
       _startResendCooldown();
-      if (email != null && email.contains('@')) {
-        _resolvedEmail = email;
-        _otpEmailController.text = email;
-      } else if (input.contains('@')) {
-        _resolvedEmail = input;
-        _otpEmailController.text = input;
-      }
 
       MekaarSnackbar.success(
         context,
-        'Jika akun terdaftar, tautan dan kode pemulihan telah dikirim ke email Anda.',
+        'Jika akun terdaftar, link/kode pemulihan telah dikirim ke email Anda.',
       );
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
-      MekaarSnackbar.error(context, 'Gagal mengirim email reset: $e');
+      MekaarSnackbar.error(
+        context,
+        'Gagal memproses permintaan pemulihan. Periksa koneksi Anda dan coba lagi.',
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -116,14 +112,14 @@ class _ForgotPasswordScreenState
     setState(() => _isLoading = true);
 
     try {
-      final email = _otpEmailController.text.trim();
+      final identifier = _emailController.text.trim();
       final otp = _otpController.text.trim();
       final newPassword = _newPasswordController.text.trim();
 
       final success = await ref
           .read(authProvider.notifier)
           .confirmPasswordReset(
-            email: email,
+            identifier: identifier,
             token: otp,
             newPassword: newPassword,
           );
@@ -190,7 +186,7 @@ class _ForgotPasswordScreenState
                 const SizedBox(height: 8),
                 Text(
                   _showOtpFallback
-                      ? 'Masukkan alamat email akun, kode 6-digit OTP, dan password baru Anda.'
+                      ? 'Masukkan email atau username, kode 6-digit OTP, dan password baru Anda.'
                       : 'Masukkan alamat email atau username terdaftar Anda. Kami akan mengirimkan link pemulihan password.',
                   style: TextStyle(
                     color: textSecondary,
@@ -199,50 +195,50 @@ class _ForgotPasswordScreenState
                   ),
                 ),
                 const SizedBox(height: 32),
-                if (!_showOtpFallback) ...[
-                  TextFormField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [
-                      AutofillHints.email,
-                      AutofillHints.username,
-                    ],
-                    style: TextStyle(color: textPrimary),
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: surface2Color,
-                      hintText: 'Email atau Username',
-                      hintStyle: TextStyle(color: textMuted),
-                      prefixIcon: Icon(
-                        SolarIconsOutline.user,
-                        size: 20,
-                        color: textSecondary,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                        borderSide: BorderSide(color: cardBorder),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                        borderSide: BorderSide(color: cardBorder),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                        borderSide: const BorderSide(
-                          color: AppColors.blue,
-                          width: 1.5,
-                        ),
+                TextFormField(
+                  controller: _emailController,
+                  keyboardType: TextInputType.emailAddress,
+                  autofillHints: const [
+                    AutofillHints.email,
+                    AutofillHints.username,
+                  ],
+                  style: TextStyle(color: textPrimary),
+                  decoration: InputDecoration(
+                    filled: true,
+                    fillColor: surface2Color,
+                    hintText: 'Email atau Username',
+                    hintStyle: TextStyle(color: textMuted),
+                    prefixIcon: Icon(
+                      SolarIconsOutline.user,
+                      size: 20,
+                      color: textSecondary,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                      borderSide: BorderSide(color: cardBorder),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                      borderSide: BorderSide(color: cardBorder),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                      borderSide: const BorderSide(
+                        color: AppColors.blue,
+                        width: 1.5,
                       ),
                     ),
-                    validator: (v) {
-                      final input = v?.trim() ?? '';
-                      if (input.isEmpty) {
-                        return 'Email atau username tidak boleh kosong';
-                      }
-                      return null;
-                    },
-                    onFieldSubmitted: (_) => _submitRequest(),
                   ),
+                  validator: (v) {
+                    final input = v?.trim() ?? '';
+                    if (input.isEmpty) {
+                      return 'Email atau username tidak boleh kosong';
+                    }
+                    return null;
+                  },
+                  onFieldSubmitted: _showOtpFallback ? null : (_) => _submitRequest(),
+                ),
+                if (!_showOtpFallback) ...[
                   const SizedBox(height: 32),
                   SizedBox(
                     width: double.infinity,
@@ -273,14 +269,6 @@ class _ForgotPasswordScreenState
                   Center(
                     child: TextButton(
                       onPressed: () {
-                        if (_otpEmailController.text.trim().isEmpty) {
-                          if (_resolvedEmail.contains('@')) {
-                            _otpEmailController.text = _resolvedEmail;
-                          } else if (_emailController.text.trim().contains('@')) {
-                            _otpEmailController.text =
-                                _emailController.text.trim();
-                          }
-                        }
                         setState(() => _showOtpFallback = true);
                       },
                       child: const Text(
@@ -293,45 +281,6 @@ class _ForgotPasswordScreenState
                     ),
                   ),
                 ] else ...[
-                  TextFormField(
-                    controller: _otpEmailController,
-                    keyboardType: TextInputType.emailAddress,
-                    autofillHints: const [AutofillHints.email],
-                    style: TextStyle(color: textPrimary),
-                    decoration: InputDecoration(
-                      filled: true,
-                      fillColor: surface2Color,
-                      hintText: 'Alamat Email Terdaftar',
-                      hintStyle: TextStyle(color: textMuted),
-                      prefixIcon: Icon(
-                        SolarIconsOutline.letter,
-                        size: 20,
-                        color: textSecondary,
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                        borderSide: BorderSide(color: cardBorder),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                        borderSide: BorderSide(color: cardBorder),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                        borderSide: const BorderSide(
-                          color: AppColors.blue,
-                          width: 1.5,
-                        ),
-                      ),
-                    ),
-                    validator: (v) {
-                      final e = v?.trim() ?? '';
-                      if (e.isEmpty || !e.contains('@')) {
-                        return 'Masukkan alamat email yang valid';
-                      }
-                      return null;
-                    },
-                  ),
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _otpController,

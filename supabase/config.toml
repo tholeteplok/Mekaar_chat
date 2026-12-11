@@ -154,8 +154,10 @@ max_indexes = 5
 
 [auth]
 enabled = true
-# The base URL of your website. Used as an allow-list for redirects and for constructing URLs used
-# in emails.
+# URL basis untuk lokal `supabase start`.
+# CATATAN DEPLOY HOSTED (PM-04/PM-07): Nilai di bawah KHUSUS pengembangan lokal.
+# Di Supabase Dashboard Hosted (Authentication -> URL Configuration), `Site URL`
+# WAJIB diisi URL produksi/aplikasi (bukan 127.0.0.1). Lihat `docs/SUPABASE_AUTH_CONFIG.md`.
 site_url = "http://127.0.0.1:3000"
 # The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
 # external_url = ""
@@ -247,6 +249,10 @@ otp_expiry = 900
 # [auth.email.template.invite]
 # subject = "You have been invited"
 # content_path = "./supabase/templates/invite.html"
+
+[auth.email.template.recovery]
+subject = "Pemulihan Kata Sandi MEKAAR"
+content_path = "./supabase/templates/recovery.html"
 
 # Uncomment to customize notification email template
 # [auth.email.notification.password_changed]

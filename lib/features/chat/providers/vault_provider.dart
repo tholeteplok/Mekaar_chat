@@ -16,7 +16,12 @@ import '../../auth/providers/auth_provider.dart';
 
 final vaultRepositoryProvider = Provider<VaultRepository>((ref) {
   final space = ref.watch(authProvider.select((s) => s.vaultSpace));
-  return VaultRepository(LocalVaultDatabase.instance, space: space);
+  final userId = ref.watch(authProvider.select((s) => s.user?.id));
+  return VaultRepository(
+    LocalVaultDatabase.instance,
+    space: space,
+    userId: userId,
+  );
 });
 
 final vaultFilterProvider = StateProvider<VaultFileType?>((ref) => null);
@@ -74,16 +79,18 @@ class VaultRepository {
   final LocalVaultDatabase _db;
   final Directory? _customVaultDir;
   final VaultSpace? _space;
-  static const String _vaultFolder = 'vault_files';
+  final String? _userId;
 
   VaultRepository(
     this._db, {
     Directory? vaultDir,
     VaultSpace? space,
+    String? userId,
   })  : _customVaultDir = vaultDir,
-        _space = space;
+        _space = space,
+        _userId = userId;
 
-  /// Mendapatkan direktori privat terisolasi untuk brankas berkas sesuai ruang PIN.
+  /// Mendapatkan direktori privat terisolasi untuk brankas berkas sesuai UID & ruang PIN.
   Future<Directory> _getVaultDirectory() async {
     final customDir = _customVaultDir;
     if (customDir != null) {
@@ -95,7 +102,11 @@ class VaultRepository {
     final appDocDir = await getApplicationDocumentsDirectory();
     final effectiveSpace = _space ?? _db.activeSpace;
     final vaultDir = Directory(
-      '${appDocDir.path}/$_vaultFolder/${effectiveSpace.folderName}',
+      LocalVaultDatabase.scopedVaultFilesPath(
+        appDocDir.path,
+        effectiveSpace,
+        _userId ?? _db.activeUserId,
+      ),
     );
     if (!await vaultDir.exists()) {
       await vaultDir.create(recursive: true);

@@ -11,6 +11,7 @@ import '../../core/storage/mekaar_secure_storage.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../models/user_model.dart';
+import '../services/database_key_service.dart';
 import '../services/e2ee_service.dart';
 import '../services/group_e2ee_service.dart';
 import '../services/group_key_distribution_service.dart';
@@ -185,7 +186,7 @@ class AuthRepository {
   }
 
   /// Meminta pengiriman tautan/OTP pemulihan password melalui Edge Function tanpa oracle email (PM-01).
-  Future<String> sendPasswordResetEmail(String input) async {
+  Future<void> sendPasswordResetEmail(String input) async {
     final clean = input.trim();
     if (clean.isEmpty) {
       throw Exception('Email atau username wajib diisi.');
@@ -193,7 +194,7 @@ class AuthRepository {
 
     final response = await _supabaseService.client.functions.invoke(
       'request-password-reset',
-      body: {'identifier': clean},
+      body: {'action': 'request', 'identifier': clean},
     );
     if (response.status >= 400) {
       final errMsg = response.data is Map
@@ -202,43 +203,45 @@ class AuthRepository {
           : 'Gagal memproses permintaan pemulihan.';
       throw Exception(errMsg);
     }
-    return clean.contains('@') ? clean : '';
   }
 
-  /// Verifikasi OTP recovery wajib selalu dijalankan sebelum update password,
-  /// lalu tutup sesi pemulihan agar tidak tertinggal sesi aktif (PM-02).
+  /// Verifikasi OTP recovery dan perbarui kata sandi sepenuhnya di server
+  /// melalui Edge Function tanpa mengekspos email maupun token ke klien (PM-01/PM-02).
   Future<void> resetPasswordWithOtp({
-    required String email,
+    required String identifier,
     required String token,
     required String newPassword,
   }) async {
-    final cleanEmail = email.trim();
-    if (cleanEmail.isEmpty || !cleanEmail.contains('@')) {
-      throw Exception('Masukkan alamat email terdaftar yang valid.');
+    final cleanIdentifier = identifier.trim();
+    final cleanToken = token.trim();
+    final cleanPassword = newPassword.trim();
+    if (cleanIdentifier.isEmpty) {
+      throw Exception('Email atau username wajib diisi.');
     }
-    await _supabaseService.client.auth.verifyOTP(
-      email: cleanEmail,
-      token: token.trim(),
-      type: OtpType.recovery,
+    if (cleanToken.length != 6) {
+      throw Exception('Masukkan 6 digit kode OTP yang valid.');
+    }
+    if (cleanPassword.length < 6) {
+      throw Exception('Password minimal 6 karakter.');
+    }
+
+    final response = await _supabaseService.client.functions.invoke(
+      'request-password-reset',
+      body: {
+        'action': 'verify',
+        'identifier': cleanIdentifier,
+        'token': cleanToken,
+        'newPassword': cleanPassword,
+      },
     );
-    final updatedRes = await _supabaseService.client.auth.updateUser(
-      UserAttributes(password: newPassword),
-    );
-    final uid = updatedRes.user?.id ?? _supabaseService.currentUserId;
-    if (uid != null && uid.isNotEmpty) {
-      try {
-        await _supabaseService.client
-            .from('profiles')
-            .update({'last_security_event': 'PASSWORD_CHANGED'})
-            .eq('id', uid);
-      } catch (_) {}
+    if (response.status >= 400) {
+      final errMsg = response.data is Map
+          ? (response.data['error'] as String? ??
+                'Kode OTP tidak valid atau sudah kedaluwarsa.')
+          : 'Kode OTP tidak valid atau sudah kedaluwarsa.';
+      throw Exception(errMsg);
     }
-    await save2faVerified(false, userId: uid);
-    try {
-      await _supabaseService.client.auth.signOut(scope: SignOutScope.global);
-    } catch (_) {
-      await _supabaseService.client.auth.signOut();
-    }
+    await save2faVerified(false);
   }
 
   // Sign up with email, password, and username
@@ -270,27 +273,6 @@ class AuthRepository {
     }
 
     return user;
-  }
-
-  // Resolve email from username or email string.
-  // Uses resolve_login_email RPC which is accessible by anon role (before login).
-  Future<String?> resolveEmailFromUsername(String query) async {
-    final clean = query.trim();
-    if (clean.isEmpty) return null;
-
-    // Fast path: if it looks like an email, return as-is
-    if (clean.contains('@')) return clean;
-
-    // Use dedicated RPC accessible by anon role (pre-login)
-    try {
-      final response = await _supabaseService.client.rpc(
-        'resolve_login_email',
-        params: {'input_query': clean},
-      );
-      if (response is String && response.isNotEmpty) return response;
-    } catch (_) {}
-
-    return null;
   }
 
   // Sign in with username or email
@@ -810,8 +792,8 @@ class AuthRepository {
     return baseKey;
   }
 
-  /// Membaca kunci secure storage terikat akun; hanya fallback ke key legacy
-  /// jika perangkat belum berpindah ke akun berbeda (PM-09).
+  /// Membaca kunci secure storage terikat akun; key legacy tanpa scope hanya
+  /// boleh dibaca bila terbukti milik akun yang sama (allowlist, PM-09).
   Future<String?> _readScopedSecureKey(
     String baseKey, {
     String? userId,
@@ -828,12 +810,15 @@ class AuthRepository {
       try {
         final prefs = await SharedPreferences.getInstance();
         final lastOwner = prefs.getString(_kLastLocalAuthUserKey);
-        if (lastOwner != null && lastOwner.isNotEmpty && lastOwner != uid) {
+        if (lastOwner == null || lastOwner.isEmpty || lastOwner != uid) {
           return null;
         }
-      } catch (_) {}
+      } catch (_) {
+        return null;
+      }
+      return _secureStorage.read(key: baseKey).timeout(timeout);
     }
-    return _secureStorage.read(key: baseKey).timeout(timeout);
+    return null;
   }
 
   /// Menghapus residu PIN, mode buka kunci, & cache sesi lama bila akun yang
@@ -879,6 +864,13 @@ class AuthRepository {
         GroupKeyDistributionService.instance.clearSession();
         try {
           await LocalMessageDatabase.instance.clearAll();
+        } catch (_) {}
+        try {
+          await LocalVaultDatabase.instance.close();
+        } catch (_) {}
+        try {
+          await DatabaseKeyService.instance.clearPinlessMasterVaultUnlock();
+          await DatabaseKeyService.instance.lockVault();
         } catch (_) {}
       }
       await prefs.setString(_kLastLocalAuthUserKey, newUserId);
@@ -1139,10 +1131,11 @@ class AuthRepository {
         if (hasPin != null) return hasPin;
       }
       final lastOwner = prefs.getString(_kLastLocalAuthUserKey);
-      if ((userId == null ||
-              lastOwner == null ||
-              lastOwner.isEmpty ||
-              lastOwner == userId) &&
+      if (userId != null &&
+          userId.isNotEmpty &&
+          lastOwner != null &&
+          lastOwner.isNotEmpty &&
+          lastOwner == userId &&
           prefs.containsKey(_kHasPinSetKey)) {
         final hasPin = prefs.getBool(_kHasPinSetKey);
         if (hasPin != null) return hasPin;

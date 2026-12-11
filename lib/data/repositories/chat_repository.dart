@@ -2528,22 +2528,9 @@ class ChatRepository {
       }
     }
 
-    try {
-      final response = await _supabaseService.client.rpc(
-        'purge_expired_messages',
-      );
-      final serverDeleted = (response as int?) ?? 0;
-      if (serverDeleted > 0 &&
-          localExpiredCount == 0 &&
-          wipedRoomIds.isEmpty) {
-        unawaited(reconnectActiveRoomStreams());
-      }
-      return serverDeleted > wipedRoomIds.length
-          ? serverDeleted
-          : wipedRoomIds.length;
-    } catch (_) {
-      return wipedRoomIds.length;
-    }
+    return wipedRoomIds.length > localExpiredCount
+        ? wipedRoomIds.length
+        : localExpiredCount;
   }
 
   /// Fetch a public profile by id (for display in block list, etc).

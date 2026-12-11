@@ -8,6 +8,7 @@ import 'aegis_memory_guard_service.dart';
 import 'aegis_shredder_service.dart';
 import 'aegis_stream_cipher_service.dart';
 import 'database_key_service.dart';
+import 'supabase_service.dart';
 
 /// Database SQLite lokal terenkripsi (SQLCipher AES-256) untuk Brankas Berkas 3-Jalur.
 ///
@@ -29,12 +30,53 @@ class LocalVaultDatabase {
   Database? _db;
   Completer<Database>? _dbInitCompleter;
   VaultSpace _activeSpace = VaultSpace.master;
+  String? _activeUserId;
+
+  /// Menstandarkan segmen ID akun untuk penamaan berkas & direktori brankas.
+  static String? sanitizeUserId(String? userId) {
+    final clean = userId?.trim();
+    if (clean == null || clean.isEmpty) return null;
+    return clean.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+  }
+
+  /// Menghasilkan nama berkas SQLCipher brankas yang terscope per-UID (PM-09).
+  static String scopedDbFileName(VaultSpace space, String? userId) {
+    final safeUid = sanitizeUserId(userId);
+    if (safeUid == null) return space.dbFileName;
+    final base = space.dbFileName.replaceFirst('.db', '');
+    return '${base}_$safeUid.db';
+  }
+
+  /// Menghasilkan path direktori berkas `.aegis` yang terscope per-UID & ruang PIN.
+  static String scopedVaultFilesPath(
+    String appDocsPath,
+    VaultSpace space,
+    String? userId,
+  ) {
+    final safeUid = sanitizeUserId(userId);
+    if (safeUid == null) {
+      return '$appDocsPath/vault_files/${space.folderName}';
+    }
+    return '$appDocsPath/vault_files/$safeUid/${space.folderName}';
+  }
+
+  String? _resolveEffectiveUserId(String? explicitUserId) {
+    final clean = explicitUserId?.trim();
+    if (clean != null && clean.isNotEmpty) return clean;
+    if (SupabaseService.isInitialized) {
+      return SupabaseService().currentUserId;
+    }
+    return null;
+  }
 
   /// Memeriksa apakah brankas sedang dalam status terbuka
   bool get isUnlocked => _db != null && _db!.isOpen;
 
   /// Ruang brankas yang sedang aktif saat ini.
   VaultSpace get activeSpace => _activeSpace;
+
+  /// ID akun pemilik brankas yang sedang dibuka.
+  String? get activeUserId => _activeUserId;
 
   /// Memeriksa apakah database yang terbuka saat ini adalah Decoy (Duress)
   bool get isDuress => _activeSpace == VaultSpace.duress;
@@ -45,6 +87,7 @@ class LocalVaultDatabase {
     bool isDuress = false,
     VaultSpace? space,
     String? pin,
+    String? userId,
   }) async {
     if (_db != null && _db!.isOpen) {
       await _db!.close();
@@ -56,16 +99,18 @@ class LocalVaultDatabase {
       space: space,
       isDuress: isDuress,
     );
+    final resolvedUserId = _resolveEffectiveUserId(userId);
     _activeSpace = resolvedSpace;
+    _activeUserId = resolvedUserId;
     _dbInitCompleter = Completer<Database>();
 
     try {
       final dbPath = await getDatabasesPath();
-      final fileName = resolvedSpace.dbFileName;
+      final fileName = scopedDbFileName(resolvedSpace, resolvedUserId);
       final path = '$dbPath/$fileName';
 
-      // Jika master vault, cek dan migrasikan jika file lokal masih berupa SQLite plaintext legacy
-      if (resolvedSpace == VaultSpace.master) {
+      // Migrasi SQLite plaintext legacy hanya saat konteks single-account lama (tanpa UID scope)
+      if (resolvedSpace == VaultSpace.master && resolvedUserId == null) {
         await _checkAndMigrateLegacyPlaintextDb(path, key);
       }
 
@@ -198,6 +243,7 @@ class LocalVaultDatabase {
     return openVault(
       key: activeKey,
       space: DatabaseKeyService.instance.activeVaultSpace,
+      userId: _activeUserId,
     );
   }
 
@@ -404,6 +450,7 @@ class LocalVaultDatabase {
   /// Menutup koneksi database (untuk testing atau saat reset akun).
   Future<void> close() async {
     _activeSpace = VaultSpace.master;
+    _activeUserId = null;
     if (_db != null && _db!.isOpen) {
       await _db!.close();
       _db = null;
@@ -413,7 +460,8 @@ class LocalVaultDatabase {
 
   /// Menghapus seluruh berkas database SQLCipher brankas (Master, Guest, Duress)
   /// beserta folder berkas brankas terenkripsi (`vault_files`) saat hapus akun (HA-08).
-  Future<void> wipeAllSpaces() async {
+  Future<void> wipeAllSpaces({String? userId}) async {
+    final effectiveUserId = _resolveEffectiveUserId(userId ?? _activeUserId);
     try {
       await close();
     } catch (e) {
@@ -422,8 +470,14 @@ class LocalVaultDatabase {
 
     try {
       final dbPath = await getDatabasesPath();
-      for (final space in VaultSpace.values) {
-        final basePath = '$dbPath/${space.dbFileName}';
+      final dbFileNames = <String>{
+        for (final space in VaultSpace.values) space.dbFileName,
+        if (effectiveUserId != null)
+          for (final space in VaultSpace.values)
+            scopedDbFileName(space, effectiveUserId),
+      };
+      for (final fileName in dbFileNames) {
+        final basePath = '$dbPath/$fileName';
         for (final suffix in const ['', '-wal', '-shm', '-journal']) {
           final file = File('$basePath$suffix');
           try {
@@ -440,17 +494,25 @@ class LocalVaultDatabase {
 
     try {
       final appDocDir = await getApplicationDocumentsDirectory();
-      final vaultRoot = Directory('${appDocDir.path}/vault_files');
-      if (await vaultRoot.exists()) {
-        await for (final entity in vaultRoot.list(recursive: true, followLinks: false)) {
-          if (entity is File) {
-            try {
-              await AegisShredderService.instance.shredFile(entity.path);
-            } catch (_) {}
-          }
-        }
+      final safeUid = sanitizeUserId(effectiveUserId);
+      final targetDirs = <Directory>[
+        if (safeUid != null)
+          Directory('${appDocDir.path}/vault_files/$safeUid')
+        else
+          Directory('${appDocDir.path}/vault_files'),
+      ];
+      for (final vaultRoot in targetDirs) {
         if (await vaultRoot.exists()) {
-          await vaultRoot.delete(recursive: true);
+          await for (final entity in vaultRoot.list(recursive: true, followLinks: false)) {
+            if (entity is File) {
+              try {
+                await AegisShredderService.instance.shredFile(entity.path);
+              } catch (_) {}
+            }
+          }
+          if (await vaultRoot.exists()) {
+            await vaultRoot.delete(recursive: true);
+          }
         }
       }
     } catch (_) {}

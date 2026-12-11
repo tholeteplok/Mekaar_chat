@@ -19,6 +19,7 @@ import '../../guardian/providers/guardian_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/database_key_service.dart';
+import '../../../data/services/deep_link_service.dart';
 import '../../../data/services/local_vault_database.dart';
 import '../../../data/services/privacy_consent_service.dart';
 import '../../chat/providers/private_vault_provider.dart';
@@ -222,8 +223,12 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               final pendingRoutes = autoLock.consumePendingRoutes(
                 isMasterAuth: true,
               );
+              final hasPendingRecovery =
+                  DeepLinkService.consumePendingPasswordRecovery();
 
-              if (authState.needsUsername) {
+              if (hasPendingRecovery) {
+                Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
+              } else if (authState.needsUsername) {
                 Navigator.pushReplacementNamed(context, AppRoutes.setUsername);
               } else {
                 Navigator.pushReplacementNamed(context, AppRoutes.home);
@@ -322,11 +327,16 @@ class _PinScreenState extends ConsumerState<PinScreen> {
 
           final autoLock = ref.read(autoLockControllerProvider);
           autoLock.markAppUnlocked();
+          final isMasterAuth = !isDuress && !isDecoy;
           final pendingRoutes = autoLock.consumePendingRoutes(
-            isMasterAuth: !isDuress && !isDecoy,
+            isMasterAuth: isMasterAuth,
           );
+          final hasPendingRecovery =
+              DeepLinkService.consumePendingPasswordRecovery();
 
-          if (authState.needsUsername) {
+          if (hasPendingRecovery && isMasterAuth) {
+            Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
+          } else if (authState.needsUsername) {
             Navigator.pushReplacementNamed(context, AppRoutes.setUsername);
           } else {
             Navigator.pushReplacementNamed(context, AppRoutes.home);

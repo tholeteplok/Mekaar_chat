@@ -43,7 +43,13 @@ void main() {
 
         await expectLater(
           notifierDuress.deleteAccount(password: 'Pass123!'),
-          throwsException,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'Hapus akun hanya dari sesi master',
+            ),
+          ),
         );
         expect(repoDuress.deleteCalled, isFalse);
         notifierDuress.dispose();
@@ -58,7 +64,13 @@ void main() {
 
         await expectLater(
           notifierDecoy.deleteAccount(password: 'Pass123!'),
-          throwsException,
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              'Hapus akun hanya dari sesi master',
+            ),
+          ),
         );
         expect(repoDecoy.deleteCalled, isFalse);
         notifierDecoy.dispose();
@@ -170,7 +182,7 @@ void main() {
           'lib/features/auth/screens/new_password_screen.dart',
         ).readAsStringSync();
 
-        final sendIdx = repo.indexOf('Future<String> sendPasswordResetEmail(');
+        final sendIdx = repo.indexOf('Future<void> sendPasswordResetEmail(');
         final otpIdx = repo.indexOf('Future<void> resetPasswordWithOtp(', sendIdx);
         final signUpIdx = repo.indexOf('Future<User?> signUpWithEmail(', otpIdx);
         final sendBody = repo.substring(sendIdx, otpIdx);
@@ -179,8 +191,9 @@ void main() {
         expect(sendBody, contains("'request-password-reset'"));
         expect(sendBody, isNot(contains('resolveEmailFromUsername')));
         expect(otpBody, isNot(contains('if (session == null)')));
-        expect(otpBody, contains('verifyOTP('));
-        expect(otpBody, contains('signOut()'));
+        expect(otpBody, contains("'request-password-reset'"));
+        expect(otpBody, contains("'action': 'verify'"));
+        expect(otpBody, isNot(contains('verifyOTP(')));
 
         final loginIdx = repo.indexOf('Future<User?> signInWithUsernameOrEmail(');
         final updateUserIdx = repo.indexOf('Future<Profile> updateUsername(', loginIdx);

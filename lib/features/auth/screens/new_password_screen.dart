@@ -14,7 +14,16 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../providers/auth_provider.dart';
 
 class NewPasswordScreen extends ConsumerStatefulWidget {
-  const NewPasswordScreen({super.key});
+  final Future<void> Function(String newPassword)? onUpdatePassword;
+  final Future<void> Function()? onSignOut;
+  final VoidCallback? onNavigateToLogin;
+
+  const NewPasswordScreen({
+    super.key,
+    this.onUpdatePassword,
+    this.onSignOut,
+    this.onNavigateToLogin,
+  });
 
   @override
   ConsumerState<NewPasswordScreen> createState() => _NewPasswordScreenState();
@@ -36,8 +45,36 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
     super.dispose();
   }
 
+  Future<void> _performSignOut() async {
+    if (widget.onSignOut != null) {
+      await widget.onSignOut!();
+      return;
+    }
+    try {
+      await ref.read(authRepositoryProvider).save2faVerified(false);
+    } catch (_) {}
+    final client = Supabase.instance.client;
+    try {
+      await client.auth.signOut(scope: SignOutScope.global);
+    } catch (_) {
+      await client.auth.signOut();
+    }
+  }
+
+  void _navigateToLogin() {
+    if (widget.onNavigateToLogin != null) {
+      widget.onNavigateToLogin!();
+      return;
+    }
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.login,
+      (route) => false,
+    );
+  }
+
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (_isLoading || !_formKey.currentState!.validate()) return;
     final trimmedPassword = _passwordController.text.trim();
     if (trimmedPassword != _confirmController.text.trim()) {
       MekaarSnackbar.error(context, 'Password tidak sama');
@@ -48,42 +85,62 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      final client = Supabase.instance.client;
-      final uid = client.auth.currentUser?.id;
-      await client.auth.updateUser(
-        UserAttributes(password: trimmedPassword),
-      );
+      if (widget.onUpdatePassword != null) {
+        await widget.onUpdatePassword!(trimmedPassword);
+      } else {
+        final client = Supabase.instance.client;
+        final uid = client.auth.currentUser?.id;
+        await client.auth.updateUser(
+          UserAttributes(password: trimmedPassword),
+        );
 
-      // PM-08: Kirim sinyal peristiwa keamanan ke perangkat lain lalu cabut seluruh sesi
-      if (uid != null && uid.isNotEmpty) {
-        try {
-          await client
-              .from('profiles')
-              .update({'last_security_event': 'PASSWORD_CHANGED'})
-              .eq('id', uid);
-        } catch (_) {}
+        // PM-08: Kirim sinyal peristiwa keamanan unik ke perangkat lain sebelum mencabut seluruh sesi
+        if (uid != null && uid.isNotEmpty) {
+          final eventMarker =
+              'PASSWORD_CHANGED:${DateTime.now().toUtc().microsecondsSinceEpoch}';
+          try {
+            await client
+                .from('profiles')
+                .update({'last_security_event': eventMarker})
+                .eq('id', uid);
+          } catch (_) {}
+        }
       }
 
-      await ref.read(authRepositoryProvider).save2faVerified(false);
-      try {
-        await client.auth.signOut(scope: SignOutScope.global);
-      } catch (_) {
-        await client.auth.signOut();
-      }
+      await _performSignOut();
 
       if (!mounted) return;
 
       HapticService.trigger(MekaarHapticIntent.success);
       MekaarSnackbar.success(context, 'Password berhasil diubah.');
 
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        AppRoutes.login,
-        (route) => false,
-      );
-    } catch (e) {
+      _navigateToLogin();
+    } catch (_) {
+      // Sesi pemulihan tetap dipertahankan agar pengguna dapat mencoba lagi
       if (!mounted) return;
-      MekaarSnackbar.error(context, 'Gagal mengubah password: $e');
+      MekaarSnackbar.error(
+        context,
+        'Gagal mengubah password. Silakan coba lagi.',
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _cancelRecovery() async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _isLoading = true);
+    try {
+      await _performSignOut();
+      if (!mounted) return;
+      _navigateToLogin();
+    } catch (_) {
+      if (!mounted) return;
+      MekaarSnackbar.error(
+        context,
+        'Gagal membatalkan sesi pemulihan. Silakan coba lagi.',
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -261,6 +318,13 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                               ),
                             )
                           : const Text('Simpan Password Baru'),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Center(
+                    child: TextButton(
+                      onPressed: _isLoading ? null : _cancelRecovery,
+                      child: const Text('Batalkan'),
                     ),
                   ),
                 ],

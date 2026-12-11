@@ -117,12 +117,50 @@ Future<void> _initializeSecondaryServices() async {
         Supabase.instance.client.auth.onAuthStateChange.listen((data) {
           if (data.event == AuthChangeEvent.passwordRecovery) {
             final context = AppNavigator.currentContext;
-            if (context != null && context.mounted) {
-              if (AppNavigator.currentRouteName != AppRoutes.newPassword) {
-                Navigator.pushNamed(context, AppRoutes.newPassword);
-              }
-            } else {
+            if (context == null || !context.mounted) {
               DeepLinkService.markPendingPasswordRecovery();
+              return;
+            }
+
+            var isDuress = false;
+            var isGuestOrDecoy = false;
+            var isVaultLocked = false;
+            var isCallActive = false;
+
+            try {
+              final container = ProviderScope.containerOf(context, listen: false);
+              final authState = container.read(authProvider);
+              isDuress = authState.isDuressActive;
+              isGuestOrDecoy =
+                  authState.isGuestActive && !authState.isDuressActive;
+              final autoLock = container.read(autoLockControllerProvider);
+              isVaultLocked = autoLock.isAppLockedWithContainer(container);
+              final callOverlay = container.read(activeCallOverlayProvider);
+              final activeCallId = container.read(activeCallIdProvider);
+              isCallActive = callOverlay.hasActiveSession ||
+                  (activeCallId != null && activeCallId.isNotEmpty) ||
+                  AppNavigator.currentRouteName == AppRoutes.call;
+            } catch (_) {
+              isVaultLocked = true;
+            }
+
+            final decision = DeepLinkService.evaluateRecoveryNavigation(
+              isDuress: isDuress,
+              isGuestOrDecoy: isGuestOrDecoy,
+              isVaultLocked: isVaultLocked,
+              isCallActive: isCallActive,
+              isNavigatorReady: true,
+              alreadyOnNewPassword:
+                  AppNavigator.currentRouteName == AppRoutes.newPassword,
+            );
+
+            switch (decision) {
+              case RecoveryGateDecision.navigateNow:
+                Navigator.pushNamed(context, AppRoutes.newPassword);
+              case RecoveryGateDecision.queuePending:
+                DeepLinkService.markPendingPasswordRecovery();
+              case RecoveryGateDecision.rejectSilent:
+                break;
             }
           }
         });

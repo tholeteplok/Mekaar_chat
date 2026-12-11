@@ -9,6 +9,7 @@ import '../../../core/widgets/mekaar_wordmark.dart';
 import '../../../data/services/deep_link_service.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/models/sos_session_model.dart';
+import '../../chat/providers/call_state_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/auto_lock_provider.dart';
@@ -16,6 +17,20 @@ import '../services/master_session_bootstrap.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
+
+  /// PM-03 / T-P2-9: Blokir akses jika profil efektif menyatakan 2FA aktif
+  /// namun secret tidak tersedia (misal fallback cache saat timeout) dan sesi
+  /// belum terverifikasi 2FA.
+  static bool shouldBlockForMissing2faSecret({
+    required bool twoFaEnabled,
+    required String? twoFaSecret,
+    required bool is2faVerified,
+  }) {
+    if (!twoFaEnabled) return false;
+    final hasSecret = twoFaSecret != null && twoFaSecret.trim().isNotEmpty;
+    if (hasSecret) return false;
+    return !is2faVerified;
+  }
 
   @override
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
@@ -62,13 +77,43 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
     if (!mounted) return;
 
-    // PM-04: Konsumsi event passwordRecovery yang tiba saat cold-start
-    if (DeepLinkService.consumePendingPasswordRecovery()) {
-      Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
-      return;
+    final authState = ref.read(authProvider);
+
+    // PM-04 / T-P2-6: Evaluasi gerbang mode sebelum mengonsumsi recovery cold-start
+    if (DeepLinkService.hasPendingPasswordRecovery) {
+      final authRepo = ref.read(authRepositoryProvider);
+      final persistedDuress = await authRepo.getDuressUnlockStatus();
+      if (!mounted) return;
+      final isDuress = authState.isDuressActive || persistedDuress;
+      final isGuestOrDecoy = authState.isGuestActive && !isDuress;
+      final isCallActive = ref.read(activeCallOverlayProvider).hasActiveSession;
+      final isVaultLocked = authState.user != null &&
+          authState.isPinSet &&
+          ref.read(pinLockEnabledProvider) &&
+          ref.read(autoLockTimeoutProvider.notifier).enforcedTimeout !=
+              AutoLockTimeout.off;
+
+      final decision = DeepLinkService.evaluateRecoveryNavigation(
+        isDuress: isDuress,
+        isGuestOrDecoy: isGuestOrDecoy,
+        isVaultLocked: isVaultLocked,
+        isCallActive: isCallActive,
+        isNavigatorReady: true,
+        alreadyOnNewPassword: false,
+      );
+
+      switch (decision) {
+        case RecoveryGateDecision.navigateNow:
+          DeepLinkService.consumePendingPasswordRecovery();
+          Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
+          return;
+        case RecoveryGateDecision.rejectSilent:
+          DeepLinkService.consumePendingPasswordRecovery();
+        case RecoveryGateDecision.queuePending:
+          break;
+      }
     }
 
-    final authState = ref.read(authProvider);
     if (authState.user != null) {
       // 2. Paralelisasi Pengecekan Pra-Navigasi (Duress, Active SOS)
       final sosRepo = ref.read(sosRepositoryProvider);
@@ -119,22 +164,37 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
         return;
       }
 
-      // 2. 2FA Gatekeeping Check
+      // 2. 2FA Gatekeeping Check (fail-closed terhadap fallback cache tanpa secret)
       final twoFaEnabled = effectiveProfile?.twoFaEnabled ?? false;
       final twoFaSecret = effectiveProfile?.twoFaSecret;
-      if (twoFaEnabled && twoFaSecret != null && twoFaSecret.isNotEmpty) {
-        final is2faVerified = await authRepo.is2faVerified(
-          userId: authState.user?.id,
+      final is2faVerified = twoFaEnabled
+          ? await authRepo.is2faVerified(userId: authState.user?.id)
+          : false;
+      if (!mounted) return;
+
+      if (SplashScreen.shouldBlockForMissing2faSecret(
+        twoFaEnabled: twoFaEnabled,
+        twoFaSecret: twoFaSecret,
+        is2faVerified: is2faVerified,
+      )) {
+        try {
+          await authRepo.signOut();
+        } catch (_) {}
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(context, AppRoutes.login);
+        return;
+      }
+
+      if (twoFaEnabled &&
+          twoFaSecret != null &&
+          twoFaSecret.isNotEmpty &&
+          !is2faVerified) {
+        final verified = await Navigator.pushNamed(
+          context,
+          AppRoutes.twoFactor,
+          arguments: twoFaSecret,
         );
-        if (!is2faVerified) {
-          if (!mounted) return;
-          final verified = await Navigator.pushNamed(
-            context,
-            AppRoutes.twoFactor,
-            arguments: twoFaSecret,
-          );
-          if (verified != true) return;
-        }
+        if (verified != true) return;
       }
 
       if (!mounted) return;

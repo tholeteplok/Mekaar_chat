@@ -3,13 +3,17 @@ import 'package:app_links/app_links.dart';
 import 'package:logger/logger.dart';
 import 'supabase_service.dart';
 
+enum RecoveryGateDecision {
+  navigateNow,
+  queuePending,
+  rejectSilent,
+}
+
 /// Menangkap deep link mekaarchat://reset-password yang dikirim Supabase
 /// lewat email reset password, lalu menukarnya jadi sesi pemulihan lewat
 /// Supabase SDK. Navigasi ke layar set-password-baru TIDAK dilakukan di
 /// sini -- itu didengarkan lewat Supabase.instance.client.auth.
-/// onAuthStateChange (event passwordRecovery) di main.dart, karena
-/// itulah sinyal resmi "link ini valid & sesi pemulihan aktif", bukan
-/// sekadar "link ini ke-tap".
+/// onAuthStateChange (event passwordRecovery) di main.dart dengan gerbang mode.
 class DeepLinkService {
   static final Logger _logger = Logger();
   static final AppLinks _appLinks = AppLinks();
@@ -19,7 +23,9 @@ class DeepLinkService {
   static DateTime? _lastHandledAt;
   static bool _pendingPasswordRecovery = false;
 
-  /// Tandai adanya event pemulihan kata sandi sebelum Navigator siap (cold-start, PM-04).
+  static bool get hasPendingPasswordRecovery => _pendingPasswordRecovery;
+
+  /// Tandai adanya event pemulihan kata sandi sebelum Navigator/mode siap (PM-04).
   static void markPendingPasswordRecovery() {
     _pendingPasswordRecovery = true;
   }
@@ -29,6 +35,27 @@ class DeepLinkService {
     if (!_pendingPasswordRecovery) return false;
     _pendingPasswordRecovery = false;
     return true;
+  }
+
+  /// Gerbang mode pemulihan kata sandi (PM-04):
+  /// - Mode duress / guest(decoy): tolak diam (duress tidak pernah membuka layar).
+  /// - Vault terkunci / panggilan aktif / navigator belum siap: antrekan (queuePending).
+  /// - Master idle siap: navigasi langsung (navigateNow).
+  static RecoveryGateDecision evaluateRecoveryNavigation({
+    required bool isDuress,
+    required bool isGuestOrDecoy,
+    required bool isVaultLocked,
+    required bool isCallActive,
+    required bool isNavigatorReady,
+    required bool alreadyOnNewPassword,
+  }) {
+    if (isDuress || isGuestOrDecoy || alreadyOnNewPassword) {
+      return RecoveryGateDecision.rejectSilent;
+    }
+    if (!isNavigatorReady || isVaultLocked || isCallActive) {
+      return RecoveryGateDecision.queuePending;
+    }
+    return RecoveryGateDecision.navigateNow;
   }
 
   static bool isDuplicateUriForTest(String uriStr, DateTime now) {
@@ -67,7 +94,8 @@ class DeepLinkService {
       return; // bukan link yang kita tangani, abaikan
     }
 
-    final rawKey = '${uri.scheme}://${uri.host}';
+    // Deduplikasi menggunakan URI persis agar tautan kedua berbeda dalam <3 detik tetap diproses.
+    final rawKey = uri.toString();
     if (isDuplicateUriForTest(rawKey, DateTime.now().toUtc())) {
       return;
     }

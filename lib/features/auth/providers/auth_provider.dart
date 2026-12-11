@@ -314,29 +314,29 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Kirim email reset password. Mengembalikan alamat email teresolusi.
-  Future<String?> sendPasswordReset(String input) async {
+  /// Kirim email reset password melalui Edge Function tanpa oracle email.
+  Future<bool> sendPasswordReset(String input) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final email = await _authRepository.sendPasswordResetEmail(input);
+      await _authRepository.sendPasswordResetEmail(input);
       state = state.copyWith(isLoading: false);
-      return email;
+      return true;
     } catch (e) {
       state = state.copyWith(isLoading: false, error: _translateError(e));
-      return null;
+      return false;
     }
   }
 
-  /// Verifikasi kode OTP pemulihan dan perbarui password pengguna.
+  /// Verifikasi kode OTP pemulihan dan perbarui password pengguna di server.
   Future<bool> confirmPasswordReset({
-    required String email,
+    required String identifier,
     required String token,
     required String newPassword,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
       await _authRepository.resetPasswordWithOtp(
-        email: email,
+        identifier: identifier,
         token: token,
         newPassword: newPassword,
       );
@@ -549,9 +549,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
   /// Menghapus akun secara permanen di server dan membersihkan seluruh status memori lokal.
   Future<void> deleteAccount({required String password}) async {
     if (state.isDecoyActive || state.unlockMode != AuthUnlockMode.master) {
-      throw Exception(
-        'Penghapusan akun hanya dapat dilakukan pada sesi utama.',
-      );
+      throw StateError('Hapus akun hanya dari sesi master');
     }
     await _authRepository.deleteAccount(password: password);
     unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());

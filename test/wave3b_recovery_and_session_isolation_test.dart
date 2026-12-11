@@ -122,10 +122,12 @@ void main() {
       expect(newPwdSrc, contains('PASSWORD_CHANGED'));
       expect(newPwdSrc, contains('SignOutScope.global'));
 
-      final authRepoSrc = File('lib/data/repositories/auth_repository.dart').readAsStringSync();
-      expect(authRepoSrc, contains("last_security_event"));
-      expect(authRepoSrc, contains('PASSWORD_CHANGED'));
-      expect(authRepoSrc, contains('SignOutScope.global'));
+      final resetEfSrc = File(
+        'supabase/functions/request-password-reset/index.ts',
+      ).readAsStringSync();
+      expect(resetEfSrc, contains('last_security_event'));
+      expect(resetEfSrc, contains('PASSWORD_CHANGED'));
+      expect(resetEfSrc, contains('"global"'));
 
       final pinScreenSrc = File('lib/features/auth/screens/pin_screen.dart').readAsStringSync();
       expect(pinScreenSrc, contains('showTypedConfirmation'));
