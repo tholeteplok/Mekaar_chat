@@ -7,7 +7,9 @@ import '../constants/theme_resolver.dart';
 import '../constants/theme_preference.dart';
 import '../providers/theme_provider.dart';
 import '../providers/time_tick_provider.dart';
+import 'custom_app_bar.dart';
 import 'mekaar_canvas.dart';
+import 'mekaar_top_bar.dart';
 
 class MekaarScaffold extends ConsumerWidget {
   final Widget? body;
@@ -53,10 +55,24 @@ class MekaarScaffold extends ConsumerWidget {
       statusBarBrightness: isDark ? Brightness.dark : Brightness.light,
     );
 
+    PreferredSizeWidget? effectiveAppBar = appBar;
+    final bar = appBar;
+    if (bar is CustomAppBar) {
+      effectiveAppBar = PreferredSize(
+        preferredSize: bar.preferredSizeFor(context),
+        child: bar,
+      );
+    } else if (bar is MekaarTopBar) {
+      effectiveAppBar = PreferredSize(
+        preferredSize: bar.preferredSizeFor(context),
+        child: bar,
+      );
+    }
+
     Widget mainScaffold = Scaffold(
       backgroundColor:
           Colors.transparent, // Background handled by canvas gradient
-      appBar: appBar,
+      appBar: effectiveAppBar,
       body: body,
       floatingActionButton: floatingActionButton,
       floatingActionButtonLocation: floatingActionButtonLocation,

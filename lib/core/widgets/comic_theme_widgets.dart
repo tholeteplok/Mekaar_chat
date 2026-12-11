@@ -5,6 +5,7 @@ import '../constants/comic_theme_tokens.dart';
 import '../constants/dimensions.dart';
 import '../constants/motion.dart';
 import '../constants/typography.dart';
+import 'animations.dart';
 import 'avatar.dart';
 
 /// Factory dekorasi panel komik dengan garis tepi tegas dan hard offset shadow (blur 0).
@@ -101,15 +102,19 @@ class ComicPortraitFrame extends StatelessWidget {
       button: true,
       excludeSemantics: true,
       label: initial != null ? 'Buka profil $initial' : 'Buka profil',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          child: Center(
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: frame,
+      child: MekaarFocusable(
+        borderRadius: BorderRadius.circular(10),
+        onActivate: onTap,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: frame,
+            ),
           ),
         ),
       ),
@@ -284,7 +289,16 @@ class ComicFlashbackQuote extends StatelessWidget {
     );
 
     if (onTap == null) return body;
-    return GestureDetector(onTap: onTap, child: body);
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: 'Lihat pesan yang dibalas dari $senderName',
+      child: MekaarFocusable(
+        borderRadius: BorderRadius.circular(MekaarComicMetrics.narrationRadius),
+        onActivate: onTap,
+        child: GestureDetector(onTap: onTap, child: body),
+      ),
+    );
   }
 }
 
@@ -388,19 +402,24 @@ class _ComicStarburstBadgeState extends State<ComicStarburstBadge>
       button: true,
       excludeSemantics: true,
       label: 'Reaksi ${widget.emoji}, ${widget.count}',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        onLongPress: widget.onLongPress,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minWidth: 48,
-            minHeight: 48,
-          ),
-          child: Center(
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: scaledBadge,
+      child: MekaarFocusable(
+        enabled: widget.onTap != null || widget.onLongPress != null,
+        borderRadius: BorderRadius.circular(14),
+        onActivate: widget.onTap ?? widget.onLongPress,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: 48,
+              minHeight: 48,
+            ),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: scaledBadge,
+            ),
           ),
         ),
       ),
@@ -623,16 +642,20 @@ class ComicNameplate extends StatelessWidget {
       button: true,
       excludeSemantics: true,
       label: 'Lihat profil $senderName',
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            widthFactor: 1.0,
-            heightFactor: 1.0,
-            child: nameplate,
+      child: MekaarFocusable(
+        borderRadius: BorderRadius.circular(8),
+        onActivate: onTap,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: nameplate,
+            ),
           ),
         ),
       ),

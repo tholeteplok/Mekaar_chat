@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../constants/colors.dart';
@@ -98,32 +100,26 @@ class MekaarTopBar extends StatelessWidget implements PreferredSizeWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.15,
-                    child: Text(
-                      title,
-                      maxLines: maxTitleLines,
-                      overflow: TextOverflow.ellipsis,
-                      style: MekaarTypography.headingLG.copyWith(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
-                        color: MekaarColors.textPrimaryOf(context),
-                        letterSpacing: -0.5,
-                      ),
+                  Text(
+                    title,
+                    maxLines: maxTitleLines,
+                    overflow: TextOverflow.ellipsis,
+                    style: MekaarTypography.headingLG.copyWith(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: MekaarColors.textPrimaryOf(context),
+                      letterSpacing: -0.5,
                     ),
                   ),
                   if (subtitle != null && subtitle!.isNotEmpty) ...[
                     const SizedBox(height: 4),
-                    MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.15,
-                      child: Text(
-                        subtitle!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: MekaarTypography.subtitle.copyWith(
-                          color: MekaarColors.textSecondaryOf(context),
-                          fontSize: 13,
-                        ),
+                    Text(
+                      subtitle!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: MekaarTypography.subtitle.copyWith(
+                        color: MekaarColors.textSecondaryOf(context),
+                        fontSize: 13,
                       ),
                     ),
                   ],
@@ -136,9 +132,29 @@ class MekaarTopBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
+  double _heightForScale(double scale) {
+    final effectiveScale = scale.clamp(1.0, 2.5);
+    final hasSubtitle = subtitle != null && subtitle!.isNotEmpty;
+    final extraTitleLines = math.max(0, maxTitleLines - 1);
+    final titleDelta =
+        42.0 * ((effectiveScale - 1.0) + extraTitleLines * effectiveScale);
+    final subtitleDelta = hasSubtitle
+        ? (22.0 * (effectiveScale - 1.0) +
+              (effectiveScale > 1.35 ? 20.0 * effectiveScale : 0.0))
+        : 0.0;
+    final base = hasSubtitle ? 136.0 : 112.0;
+    return (base + titleDelta + subtitleDelta).ceilToDouble();
+  }
+
+  /// Menghitung tinggi preferensi mengikuti [MediaQuery.textScalerOf].
+  Size preferredSizeFor(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1.0);
+    return Size.fromHeight(_heightForScale(scale));
+  }
+
   @override
   Size get preferredSize {
-    final hasSubtitle = subtitle != null && subtitle!.isNotEmpty;
-    return Size.fromHeight(hasSubtitle ? 136.0 : 112.0);
+    final scale = WidgetsBinding.instance.platformDispatcher.textScaleFactor;
+    return Size.fromHeight(_heightForScale(scale));
   }
 }

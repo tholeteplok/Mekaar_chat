@@ -12,43 +12,298 @@ import 'package:mekaar_chat/features/chat/widgets/chat_list_tile.dart';
 import 'package:mekaar_chat/features/settings/widgets/settings_tiles.dart';
 import 'package:solar_icons/solar_icons.dart';
 
-List<String> _findIconButtonsWithoutTooltip() {
+class _DartLexScanner {
+  final String src;
+  int i = 0;
+
+  _DartLexScanner(this.src);
+
+  bool get isEof => i >= src.length;
+
+  static bool isIdentStart(int c) =>
+      (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36;
+
+  static bool isIdentPart(int c) => isIdentStart(c) || (c >= 48 && c <= 57);
+
+  bool skipWhitespaceAndComments() {
+    var skipped = false;
+    while (!isEof) {
+      final c = src.codeUnitAt(i);
+      if (c <= 32) {
+        i++;
+        skipped = true;
+        continue;
+      }
+      if (c == 47 && i + 1 < src.length) {
+        final next = src.codeUnitAt(i + 1);
+        if (next == 47) {
+          i += 2;
+          while (!isEof && src.codeUnitAt(i) != 10) {
+            i++;
+          }
+          skipped = true;
+          continue;
+        }
+        if (next == 42) {
+          i += 2;
+          var depth = 1;
+          while (!isEof && depth > 0) {
+            if (src.codeUnitAt(i) == 47 &&
+                i + 1 < src.length &&
+                src.codeUnitAt(i + 1) == 42) {
+              depth++;
+              i += 2;
+            } else if (src.codeUnitAt(i) == 42 &&
+                i + 1 < src.length &&
+                src.codeUnitAt(i + 1) == 47) {
+              depth--;
+              i += 2;
+            } else {
+              i++;
+            }
+          }
+          skipped = true;
+          continue;
+        }
+      }
+      break;
+    }
+    return skipped;
+  }
+
+  bool trySkipString() {
+    if (isEof) return false;
+    var isRaw = false;
+    var quoteIdx = i;
+    final c = src.codeUnitAt(i);
+    if (c == 114 &&
+        i + 1 < src.length &&
+        (src.codeUnitAt(i + 1) == 39 || src.codeUnitAt(i + 1) == 34)) {
+      isRaw = true;
+      quoteIdx = i + 1;
+    }
+    final q = src.codeUnitAt(quoteIdx);
+    if (q != 39 && q != 34) return false;
+
+    final isTriple = quoteIdx + 2 < src.length &&
+        src.codeUnitAt(quoteIdx + 1) == q &&
+        src.codeUnitAt(quoteIdx + 2) == q;
+    i = quoteIdx + (isTriple ? 3 : 1);
+
+    while (!isEof) {
+      final ch = src.codeUnitAt(i);
+      if (!isRaw && ch == 92) {
+        i += 2;
+        continue;
+      }
+      if (!isRaw && ch == 36 && i + 1 < src.length && src.codeUnitAt(i + 1) == 123) {
+        i += 2;
+        _skipBracedInterpolation();
+        continue;
+      }
+      if (ch == q) {
+        if (isTriple) {
+          if (i + 2 < src.length &&
+              src.codeUnitAt(i + 1) == q &&
+              src.codeUnitAt(i + 2) == q) {
+            i += 3;
+            return true;
+          }
+          i++;
+          continue;
+        } else {
+          i++;
+          return true;
+        }
+      }
+      if (!isTriple && (ch == 10 || ch == 13)) {
+        return true;
+      }
+      i++;
+    }
+    return true;
+  }
+
+  void _skipBracedInterpolation() {
+    var braceDepth = 1;
+    while (!isEof && braceDepth > 0) {
+      if (skipWhitespaceAndComments()) continue;
+      if (trySkipString()) continue;
+      final ch = src.codeUnitAt(i);
+      if (ch == 123) {
+        braceDepth++;
+      } else if (ch == 125) {
+        braceDepth--;
+      }
+      i++;
+    }
+  }
+}
+
+/// Memeriksa apakah sumber Dart [src] memiliki konstruktor `IconButton`
+/// (`IconButton`, `IconButton.filled`, `IconButton.filledTonal`, `IconButton.outlined`)
+/// tanpa argumen bernama `tooltip:` pada kedalaman argumen tingkat pertama.
+/// Mengabaikan literal string, interpolasi `${...}`, komentar `//` dan `/* ... */`.
+List<String> findIconButtonsWithoutTooltipInSource(
+  String src, {
+  String path = '<memory>',
+}) {
+  const widgetConstructors = {'filled', 'filledTonal', 'outlined'};
+  final missing = <String>[];
+  final scanner = _DartLexScanner(src);
+  int? lastNonWsChar;
+
+  while (!scanner.isEof) {
+    if (scanner.skipWhitespaceAndComments()) continue;
+    if (scanner.trySkipString()) {
+      lastNonWsChar = 34;
+      continue;
+    }
+
+    final c = src.codeUnitAt(scanner.i);
+    if (_DartLexScanner.isIdentStart(c)) {
+      final identStart = scanner.i;
+      scanner.i++;
+      while (!scanner.isEof &&
+          _DartLexScanner.isIdentPart(src.codeUnitAt(scanner.i))) {
+        scanner.i++;
+      }
+      final ident = src.substring(identStart, scanner.i);
+      final identEnd = scanner.i;
+      final isMemberAccess = lastNonWsChar == 46;
+      lastNonWsChar = src.codeUnitAt(scanner.i - 1);
+
+      if (ident == 'IconButton' && !isMemberAccess) {
+        scanner.skipWhitespaceAndComments();
+        var isTargetCall = true;
+        if (!scanner.isEof && src.codeUnitAt(scanner.i) == 46) {
+          scanner.i++;
+          scanner.skipWhitespaceAndComments();
+          if (!scanner.isEof &&
+              _DartLexScanner.isIdentStart(src.codeUnitAt(scanner.i))) {
+            final ctorStart = scanner.i;
+            scanner.i++;
+            while (!scanner.isEof &&
+                _DartLexScanner.isIdentPart(src.codeUnitAt(scanner.i))) {
+              scanner.i++;
+            }
+            final ctorName = src.substring(ctorStart, scanner.i);
+            isTargetCall = widgetConstructors.contains(ctorName);
+          } else {
+            isTargetCall = false;
+          }
+          scanner.skipWhitespaceAndComments();
+        }
+
+        if (isTargetCall && !scanner.isEof && src.codeUnitAt(scanner.i) == 40) {
+          final openParenIdx = scanner.i;
+          scanner.i++;
+          var parenDepth = 1;
+          var bracketDepth = 0;
+          var braceDepth = 0;
+          var expectArgName = true;
+          var hasTooltip = false;
+
+          while (!scanner.isEof && parenDepth > 0) {
+            if (scanner.skipWhitespaceAndComments()) continue;
+            if (scanner.trySkipString()) {
+              expectArgName = false;
+              continue;
+            }
+            final ch = src.codeUnitAt(scanner.i);
+            if (ch == 40) {
+              parenDepth++;
+              expectArgName = false;
+              scanner.i++;
+            } else if (ch == 41) {
+              parenDepth--;
+              expectArgName = false;
+              scanner.i++;
+            } else if (ch == 91) {
+              bracketDepth++;
+              expectArgName = false;
+              scanner.i++;
+            } else if (ch == 93) {
+              bracketDepth--;
+              expectArgName = false;
+              scanner.i++;
+            } else if (ch == 123) {
+              braceDepth++;
+              expectArgName = false;
+              scanner.i++;
+            } else if (ch == 125) {
+              braceDepth--;
+              expectArgName = false;
+              scanner.i++;
+            } else if (ch == 44) {
+              if (parenDepth == 1 && bracketDepth == 0 && braceDepth == 0) {
+                expectArgName = true;
+              }
+              scanner.i++;
+            } else if (_DartLexScanner.isIdentStart(ch)) {
+              final argStart = scanner.i;
+              scanner.i++;
+              while (!scanner.isEof &&
+                  _DartLexScanner.isIdentPart(src.codeUnitAt(scanner.i))) {
+                scanner.i++;
+              }
+              final argIdent = src.substring(argStart, scanner.i);
+              if (expectArgName &&
+                  parenDepth == 1 &&
+                  bracketDepth == 0 &&
+                  braceDepth == 0 &&
+                  argIdent == 'tooltip') {
+                scanner.skipWhitespaceAndComments();
+                if (!scanner.isEof &&
+                    src.codeUnitAt(scanner.i) == 58 &&
+                    !(scanner.i + 1 < src.length &&
+                        src.codeUnitAt(scanner.i + 1) == 58)) {
+                  hasTooltip = true;
+                }
+              }
+              expectArgName = false;
+            } else {
+              expectArgName = false;
+              scanner.i++;
+            }
+          }
+
+          if (!hasTooltip) {
+            final line = '\n'.allMatches(src.substring(0, identStart)).length + 1;
+            missing.add('$path:$line');
+          }
+          scanner.i = openParenIdx + 1;
+          lastNonWsChar = 40;
+          continue;
+        }
+      }
+
+      scanner.i = identEnd;
+      continue;
+    }
+
+    lastNonWsChar = c;
+    scanner.i++;
+  }
+
+  return missing;
+}
+
+List<String> findIconButtonsWithoutTooltipInRepo() {
   final libDir = Directory('lib');
   final missing = <String>[];
-  final pattern = RegExp(
-    r'\bIconButton\s*(?:\.filledTonal|\.filled|\.outlined)?\s*\(',
-  );
-  final tooltipPattern = RegExp(r'\btooltip\s*:');
 
   for (final entity in libDir.listSync(recursive: true)) {
     if (entity is! File || !entity.path.endsWith('.dart')) continue;
     final src = entity.readAsStringSync();
-    for (final m in pattern.allMatches(src)) {
-      final openParenIdx = m.end - 1;
-      var depth = 0;
-      var endIdx = src.length - 1;
-      for (var i = openParenIdx; i < src.length; i++) {
-        final codeUnit = src.codeUnitAt(i);
-        if (codeUnit == 40) {
-          depth++;
-        } else if (codeUnit == 41) {
-          depth--;
-          if (depth == 0) {
-            endIdx = i;
-            break;
-          }
-        }
-      }
-      final callBody = src.substring(openParenIdx, endIdx + 1);
-      if (!tooltipPattern.hasMatch(callBody)) {
-        final line = '\n'.allMatches(src.substring(0, m.start)).length + 1;
-        final normalized = entity.path.replaceAll('\\', '/');
-        missing.add('$normalized:$line');
-      }
-    }
+    final normalized = entity.path.replaceAll('\\', '/');
+    missing.addAll(findIconButtonsWithoutTooltipInSource(src, path: normalized));
   }
   return missing;
 }
+
+List<String> _findIconButtonsWithoutTooltip() =>
+    findIconButtonsWithoutTooltipInRepo();
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -255,7 +510,9 @@ void main() {
     test('AK-11 & AK-16: Kontrak call_screen, incoming_call, composer reduce-motion, & media semantics', () {
       final callSrc = File('lib/features/chat/screens/call_screen.dart').readAsStringSync();
       expect(callSrc, contains('ExcludeSemantics('));
-      expect(callSrc, contains('excluding: !_effectiveControlsVisible'));
+      expect(callSrc, contains('resolveCallControlsVisibility'));
+      expect(callSrc, contains('accessibleNavigation'));
+      expect(callSrc, contains('excluding: !controlsVisible'));
       expect(callSrc, contains('_formattedCallDuration'));
 
       final incomingSrc =

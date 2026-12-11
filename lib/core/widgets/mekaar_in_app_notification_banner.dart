@@ -8,6 +8,7 @@ import '../constants/shadows.dart';
 import '../constants/typography.dart';
 import '../navigation/app_navigator.dart';
 import '../services/haptic_service.dart';
+import 'animations.dart';
 import 'avatar.dart';
 
 /// Banner notifikasi in-app mengapung di bagian atas layar (ala WhatsApp / Telegram).
@@ -157,22 +158,37 @@ class _MekaarInAppNotificationBannerState
               key: const Key('mekaar_in_app_banner_dismissible'),
               direction: DismissDirection.up,
               onDismissed: (_) => widget.onDismiss(),
-              child: GestureDetector(
-                onTap: () {
-                  HapticService.trigger(MekaarHapticIntent.selection);
-                  widget.onTap?.call();
-                },
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: MekaarColors.surfaceOf(context),
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                      color: MekaarColors.borderOf(
-                        context,
-                      ).withValues(alpha: 0.6),
-                    ),
-                    boxShadow: MekaarShadows.cardDynamic(context),
-                  ),
+              child: Semantics(
+                container: true,
+                button: widget.onTap != null,
+                label: '${widget.title}: ${widget.body}',
+                child: MekaarFocusable(
+                  enabled: widget.onTap != null,
+                  borderRadius: BorderRadius.circular(16),
+                  onActivate: widget.onTap == null
+                      ? null
+                      : () {
+                          HapticService.trigger(MekaarHapticIntent.selection);
+                          widget.onTap?.call();
+                        },
+                  child: GestureDetector(
+                    onTap: widget.onTap == null
+                        ? null
+                        : () {
+                            HapticService.trigger(MekaarHapticIntent.selection);
+                            widget.onTap?.call();
+                          },
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: MekaarColors.surfaceOf(context),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: MekaarColors.borderOf(
+                            context,
+                          ).withValues(alpha: 0.6),
+                        ),
+                        boxShadow: MekaarShadows.cardDynamic(context),
+                      ),
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 12,
@@ -246,6 +262,8 @@ class _MekaarInAppNotificationBannerState
               ),
             ),
           ),
+        ),
+        ),
         ),
       ),
     );

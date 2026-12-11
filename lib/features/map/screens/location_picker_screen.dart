@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_map_preview.dart';
@@ -455,16 +456,34 @@ class _LocationPickerScreenState extends State<LocationPickerScreen> {
               ),
               const Spacer(),
               if (isHistoryMode && items.isNotEmpty)
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _clearHistory,
-                  child: Padding(
-                    padding: const EdgeInsets.all(MekaarSpacing.xs),
-                    child: Text(
-                      'Hapus riwayat',
-                      style: MekaarTypography.labelMD.copyWith(
-                        color: MekaarColors.sosRed,
-                        fontWeight: FontWeight.w700,
+                Semantics(
+                  button: true,
+                  label: 'Hapus riwayat pencarian lokasi',
+                  child: MekaarFocusable(
+                    borderRadius: BorderRadius.circular(10),
+                    onActivate: _clearHistory,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _clearHistory,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        child: Center(
+                          widthFactor: 1.0,
+                          heightFactor: 1.0,
+                          child: Padding(
+                            padding: const EdgeInsets.all(MekaarSpacing.xs),
+                            child: Text(
+                              'Hapus riwayat',
+                              style: MekaarTypography.labelMD.copyWith(
+                                color: MekaarColors.errorTextOf(context),
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),

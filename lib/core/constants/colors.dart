@@ -244,10 +244,13 @@ class MekaarColors {
   static Color navInactiveInkOf(BuildContext c) =>
       isDarkContext(c) ? navInactiveDarkInk : navInactiveLightInk;
 
+  /// Warna teks destruktif di atas permukaan gelap yang memenuhi kontras WCAG AA (>= 4.5:1).
+  static const Color errorDarkInk = Color(0xFFFF8A8A);
+
   /// Warna teks destruktif adaptif yang memenuhi rasio kontras WCAG AA (>= 4.5:1)
   /// pada tema terang maupun gelap (AK-13).
   static Color errorTextOf(BuildContext c) =>
-      isDarkContext(c) ? const Color(0xFFFF8A8A) : AppColors.sosDeep;
+      isDarkContext(c) ? errorDarkInk : AppColors.sosDeep;
 
   /// Mengompositkan [foreground] (termasuk alpha) di atas [background].
   static Color compositeOver(Color foreground, Color background) =>

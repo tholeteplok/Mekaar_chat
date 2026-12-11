@@ -357,26 +357,30 @@ class _SOSViewerScreenState extends ConsumerState<SOSViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final appBar = CustomAppBar(
+      title: 'SOS ${widget.userName ?? 'Darurat'}',
+      subtitle: 'Pemantauan darurat real-time',
+      actions: [
+        IconButton(
+          icon: const Icon(SolarIconsOutline.volumeCross),
+          tooltip: 'Hentikan Alarm Suara',
+          onPressed: () {
+            HapticService.trigger(MekaarHapticIntent.selection);
+            AlarmService.stopSOSAlarm();
+            MekaarSnackbar.info(context, 'Alarm suara darurat dimatikan');
+          },
+        ),
+        IconButton(
+          tooltip: 'Muat ulang status SOS',
+          icon: const Icon(SolarIconsOutline.refresh),
+          onPressed: _isLoading ? null : _loadPing,
+        ),
+      ],
+    );
     return Scaffold(
-      appBar: CustomAppBar(
-        title: 'SOS ${widget.userName ?? 'Darurat'}',
-        subtitle: 'Pemantauan darurat real-time',
-        actions: [
-          IconButton(
-            icon: const Icon(SolarIconsOutline.volumeCross),
-            tooltip: 'Hentikan Alarm Suara',
-            onPressed: () {
-              HapticService.trigger(MekaarHapticIntent.selection);
-              AlarmService.stopSOSAlarm();
-              MekaarSnackbar.info(context, 'Alarm suara darurat dimatikan');
-            },
-          ),
-          IconButton(
-            tooltip: 'Muat ulang status SOS',
-            icon: const Icon(SolarIconsOutline.refresh),
-            onPressed: _isLoading ? null : _loadPing,
-          ),
-        ],
+      appBar: PreferredSize(
+        preferredSize: appBar.preferredSizeFor(context),
+        child: appBar,
       ),
       body: _buildBody(),
     );

@@ -211,14 +211,19 @@ class _NewChatScreenState extends ConsumerState<NewChatScreen> {
       return name.contains(q) || username.contains(q) || email.contains(q);
     }).toList();
 
+    final topBar = MekaarTopBar(
+      title: 'Pesan Baru',
+      subtitle: contactsAsync.maybeWhen(
+        data: (_) => '${availableContacts.length} kontak',
+        orElse: () => null,
+      ),
+    );
+
     return Scaffold(
       backgroundColor: MekaarColors.backgroundOf(context),
-      appBar: MekaarTopBar(
-        title: 'Pesan Baru',
-        subtitle: contactsAsync.maybeWhen(
-          data: (_) => '${availableContacts.length} kontak',
-          orElse: () => null,
-        ),
+      appBar: PreferredSize(
+        preferredSize: topBar.preferredSizeFor(context),
+        child: topBar,
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

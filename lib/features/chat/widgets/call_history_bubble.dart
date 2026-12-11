@@ -6,6 +6,7 @@ import '../../../core/constants/colors.dart';
 import '../../../core/constants/icons.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/bubbles/themed_bubble_container.dart';
 import '../../../data/models/call_model.dart';
 import '../../../data/models/chat_theme_model.dart';
@@ -138,26 +139,36 @@ class CallHistoryBubble extends ConsumerWidget {
       contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
     );
 
+    void handleTap() {
+      if (isSelectionMode) {
+        onSelectionTap?.call();
+      } else {
+        HapticService.trigger(MekaarHapticIntent.selection);
+        onCallBack?.call();
+      }
+    }
+
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
-        child: GestureDetector(
-          onTap: () {
-            if (isSelectionMode) {
-              onSelectionTap?.call();
-            } else {
-              HapticService.trigger(MekaarHapticIntent.selection);
-              onCallBack?.call();
-            }
-          },
-          onLongPress: onSelectionLongPress != null
-              ? () {
-                  HapticService.trigger(MekaarHapticIntent.selection);
-                  onSelectionLongPress!();
-                }
-              : null,
-          child: Tooltip(
+        child: Semantics(
+          button: true,
+          label: isSelectionMode
+              ? 'Pilih riwayat panggilan'
+              : 'Riwayat panggilan, ketuk untuk memanggil balik',
+          child: MekaarFocusable(
+            borderRadius: BorderRadius.circular(16),
+            onActivate: handleTap,
+            child: GestureDetector(
+              onTap: handleTap,
+              onLongPress: onSelectionLongPress != null
+                  ? () {
+                      HapticService.trigger(MekaarHapticIntent.selection);
+                      onSelectionLongPress!();
+                    }
+                  : null,
+              child: Tooltip(
             message: isSelectionMode ? '' : 'Ketuk untuk memanggil balik',
             child: ThemedBubbleContainer(
               spec: effectiveSpec,
@@ -254,6 +265,8 @@ class CallHistoryBubble extends ConsumerWidget {
               ),
             ),
           ),
+        ),
+        ),
         ),
       ),
     );

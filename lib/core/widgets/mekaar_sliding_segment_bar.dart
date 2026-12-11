@@ -3,6 +3,7 @@ import '../constants/colors.dart';
 import '../constants/motion.dart';
 import '../constants/typography.dart';
 import '../services/haptic_service.dart';
+import 'animations.dart';
 
 /// MekaarSlidingSegmentBar — Bar navigasi segmen tab dengan animasi sliding pill.
 ///
@@ -107,6 +108,12 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                   final isSelected = safeIndex == index;
                   final label = tabs[index];
                   final badgeCount = badges?[index] ?? 0;
+                  void handleSelect() {
+                    if (selectedIndex != index) {
+                      HapticService.trigger(MekaarHapticIntent.selection);
+                      onTabSelected(index);
+                    }
+                  }
 
                   return Expanded(
                     child: Semantics(
@@ -115,15 +122,13 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                       label: badgeCount > 0
                           ? '$label ($badgeCount baru)'
                           : label,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (selectedIndex != index) {
-                            HapticService.trigger(MekaarHapticIntent.selection);
-                            onTabSelected(index);
-                          }
-                        },
-                        child: ConstrainedBox(
+                      child: MekaarFocusable(
+                        borderRadius: BorderRadius.circular(10),
+                        onActivate: handleSelect,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: handleSelect,
+                          child: ConstrainedBox(
                           constraints: BoxConstraints(
                             minHeight: effectiveTabHeight,
                           ),
@@ -186,6 +191,7 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                           ),
                         ),
                       ),
+                    ),
                     ),
                   );
                 }),

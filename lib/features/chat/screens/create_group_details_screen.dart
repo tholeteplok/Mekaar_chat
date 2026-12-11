@@ -8,6 +8,7 @@ import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mekaar_top_bar.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../settings/providers/privacy_provider.dart';
@@ -121,11 +122,15 @@ class _CreateGroupDetailsScreenState
 
   @override
   Widget build(BuildContext context) {
+    const topBar = MekaarTopBar(
+      title: 'Info Grup',
+      subtitle: 'Lengkapi nama & foto grup',
+    );
     return Scaffold(
       backgroundColor: MekaarColors.backgroundOf(context),
-      appBar: const MekaarTopBar(
-        title: 'Info Grup',
-        subtitle: 'Lengkapi nama & foto grup',
+      appBar: PreferredSize(
+        preferredSize: topBar.preferredSizeFor(context),
+        child: topBar,
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(MekaarSpacing.lg),
@@ -134,40 +139,48 @@ class _CreateGroupDetailsScreenState
           children: [
             const SizedBox(height: 12),
             // Avatar Picker
-            GestureDetector(
-              onTap: _pickAvatar,
-              child: Stack(
-                children: [
-                  CircleAvatar(
-                    radius: 46,
-                    backgroundColor: AppColors.blue.withValues(alpha: 0.15),
-                    backgroundImage:
-                        _avatarFile != null ? FileImage(_avatarFile!) : null,
-                    child: _avatarFile == null
-                        ? const Icon(
-                            SolarIconsOutline.usersGroupTwoRounded,
-                            size: 42,
+            Semantics(
+              button: true,
+              label: 'Pilih foto grup',
+              child: MekaarFocusable(
+                borderRadius: BorderRadius.circular(999),
+                onActivate: _pickAvatar,
+                child: GestureDetector(
+                  onTap: _pickAvatar,
+                  child: Stack(
+                    children: [
+                      CircleAvatar(
+                        radius: 46,
+                        backgroundColor: AppColors.blue.withValues(alpha: 0.15),
+                        backgroundImage:
+                            _avatarFile != null ? FileImage(_avatarFile!) : null,
+                        child: _avatarFile == null
+                            ? const Icon(
+                                SolarIconsOutline.usersGroupTwoRounded,
+                                size: 42,
+                                color: AppColors.blue,
+                              )
+                            : null,
+                      ),
+                      Positioned(
+                        bottom: 0,
+                        right: 0,
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
                             color: AppColors.blue,
-                          )
-                        : null,
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    right: 0,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
-                        color: AppColors.blue,
-                        shape: BoxShape.circle,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            SolarIconsOutline.camera,
+                            size: 16,
+                            color: Colors.white,
+                          ),
+                        ),
                       ),
-                      child: const Icon(
-                        SolarIconsOutline.camera,
-                        size: 16,
-                        color: Colors.white,
-                      ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             const SizedBox(height: MekaarSpacing.xl),

@@ -1149,50 +1149,60 @@ class _ChatThemeSettingsScreenState
             children: _kColorSwatches.map((hex) {
               final color = _parseHex(hex);
               final isSelected = targetC1.toUpperCase() == hex.toUpperCase();
+              void selectColor1() {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                if (_isOutgoingColorTab) {
+                  notifier.setCustomOutgoingColors(
+                    color1: hex,
+                    color2: isGradActive ? targetC2 : null,
+                  );
+                } else {
+                  notifier.setCustomIncomingColors(
+                    color1: hex,
+                    color2: isGradActive ? targetC2 : null,
+                  );
+                }
+              }
 
-              return GestureDetector(
-                onTap: () {
-                  HapticService.trigger(MekaarHapticIntent.selection);
-                  if (_isOutgoingColorTab) {
-                    notifier.setCustomOutgoingColors(
-                      color1: hex,
-                      color2: isGradActive ? targetC2 : null,
-                    );
-                  } else {
-                    notifier.setCustomIncomingColors(
-                      color1: hex,
-                      color2: isGradActive ? targetC2 : null,
-                    );
-                  }
-                },
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected ? Colors.white : Colors.black26,
-                      width: isSelected ? 2.5 : 1.0,
+              return Semantics(
+                button: true,
+                selected: isSelected,
+                label: 'Pilih warna gelembung $hex',
+                child: MekaarFocusable(
+                  borderRadius: BorderRadius.circular(999),
+                  onActivate: selectColor1,
+                  child: GestureDetector(
+                    onTap: selectColor1,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isSelected ? Colors.white : Colors.black26,
+                          width: isSelected ? 2.5 : 1.0,
+                        ),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: color.withValues(alpha: 0.6),
+                                  blurRadius: 5,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: isSelected
+                          ? Icon(
+                              MekaarIcons.check,
+                              size: 14,
+                              color: color.computeLuminance() < 0.45
+                                  ? Colors.white
+                                  : Colors.black,
+                            )
+                          : null,
                     ),
-                    boxShadow: isSelected
-                        ? [
-                            BoxShadow(
-                              color: color.withValues(alpha: 0.6),
-                              blurRadius: 5,
-                            ),
-                          ]
-                        : null,
                   ),
-                  child: isSelected
-                      ? Icon(
-                          MekaarIcons.check,
-                          size: 14,
-                          color: color.computeLuminance() < 0.45
-                              ? Colors.white
-                              : Colors.black,
-                        )
-                      : null,
                 ),
               );
             }).toList(),
@@ -1218,50 +1228,60 @@ class _ChatThemeSettingsScreenState
                 final isSelected =
                     targetC2 != null &&
                     targetC2.toUpperCase() == hex.toUpperCase();
+                void selectColor2() {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  if (_isOutgoingColorTab) {
+                    notifier.setCustomOutgoingColors(
+                      color1: targetC1,
+                      color2: hex,
+                    );
+                  } else {
+                    notifier.setCustomIncomingColors(
+                      color1: targetC1,
+                      color2: hex,
+                    );
+                  }
+                }
 
-                return GestureDetector(
-                  onTap: () {
-                    HapticService.trigger(MekaarHapticIntent.selection);
-                    if (_isOutgoingColorTab) {
-                      notifier.setCustomOutgoingColors(
-                        color1: targetC1,
-                        color2: hex,
-                      );
-                    } else {
-                      notifier.setCustomIncomingColors(
-                        color1: targetC1,
-                        color2: hex,
-                      );
-                    }
-                  },
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isSelected ? Colors.white : Colors.black26,
-                        width: isSelected ? 2.5 : 1.0,
+                return Semantics(
+                  button: true,
+                  selected: isSelected,
+                  label: 'Pilih warna akhir gradasi $hex',
+                  child: MekaarFocusable(
+                    borderRadius: BorderRadius.circular(999),
+                    onActivate: selectColor2,
+                    child: GestureDetector(
+                      onTap: selectColor2,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isSelected ? Colors.white : Colors.black26,
+                            width: isSelected ? 2.5 : 1.0,
+                          ),
+                          boxShadow: isSelected
+                              ? [
+                                  BoxShadow(
+                                    color: color.withValues(alpha: 0.6),
+                                    blurRadius: 5,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: isSelected
+                            ? Icon(
+                                MekaarIcons.check,
+                                size: 14,
+                                color: color.computeLuminance() < 0.45
+                                    ? Colors.white
+                                    : Colors.black,
+                              )
+                            : null,
                       ),
-                      boxShadow: isSelected
-                          ? [
-                              BoxShadow(
-                                color: color.withValues(alpha: 0.6),
-                                blurRadius: 5,
-                              ),
-                            ]
-                          : null,
                     ),
-                    child: isSelected
-                        ? Icon(
-                            MekaarIcons.check,
-                            size: 14,
-                            color: color.computeLuminance() < 0.45
-                                ? Colors.white
-                                : Colors.black,
-                          )
-                        : null,
                   ),
                 );
               }).toList(),

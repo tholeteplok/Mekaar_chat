@@ -520,6 +520,9 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                             _effectiveVaultLocked
                                 ? 'Panggilan Masuk'
                                 : widget.callerName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: isCompact ? 20 : 26,
                               fontWeight: FontWeight.bold,
@@ -571,13 +574,17 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                                 size: 20,
                               ),
                               const SizedBox(width: 8),
-                              Text(
-                                isVideo
-                                    ? 'Panggilan Video Masuk...'
-                                    : 'Panggilan Suara Masuk...',
-                                style: TextStyle(
-                                  fontSize: isCompact ? 14 : 16,
-                                  color: Colors.white70,
+                              Flexible(
+                                child: Text(
+                                  isVideo
+                                      ? 'Panggilan Video Masuk...'
+                                      : 'Panggilan Suara Masuk...',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: isCompact ? 14 : 16,
+                                    color: Colors.white70,
+                                  ),
                                 ),
                               ),
                             ],
@@ -585,6 +592,9 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                           const SizedBox(height: 8),
                           const Text(
                             'Geser ke atas untuk merespons',
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
                               color: Colors.white38,

@@ -231,6 +231,7 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
                         const SizedBox(width: 6),
                       ],
                       Flexible(
+                        flex: 3,
                         child: Text(
                           message,
                           maxLines: 1,
@@ -244,7 +245,10 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
                       ),
                       if (actionWidget != null) ...[
                         const SizedBox(width: 8),
-                        actionWidget,
+                        Flexible(
+                          flex: 2,
+                          child: actionWidget,
+                        ),
                       ],
                     ],
                   ),
@@ -272,6 +276,8 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
         child: ConstrainedBox(
           constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
           child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
@@ -283,12 +289,16 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
                 children: [
                   Icon(icon, size: 14, color: color),
                   const SizedBox(width: 4),
-                  Text(
-                    label,
-                    style: MekaarTypography.caption.copyWith(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.bold,
-                      color: color,
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: MekaarTypography.caption.copyWith(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.bold,
+                        color: color,
+                      ),
                     ),
                   ),
                 ],

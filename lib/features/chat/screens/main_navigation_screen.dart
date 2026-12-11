@@ -7,6 +7,7 @@ import '../../../core/constants/motion.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mekaar_bottom_nav.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../data/services/local_storage_usage_service.dart';
@@ -290,36 +291,46 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        Semantics(
-                          button: true,
-                          child: GestureDetector(
-                            onTap: () async {
-                              await ref
-                                  .read(tripPermissionNotifierProvider.notifier)
-                                  .cancelHangout();
-                            },
-                            child: Container(
-                              constraints: const BoxConstraints(
-                                minHeight: MekaarSizes.touchTargetMin,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 12, vertical: 10),
-                              alignment: Alignment.center,
-                              decoration: BoxDecoration(
-                                color: Colors.white,
-                                borderRadius:
-                                    BorderRadius.circular(MekaarRadius.pill),
-                              ),
-                              child: Text(
-                                'Hentikan',
-                                style: MekaarTypography.labelMD.copyWith(
-                                  color: MekaarColors.sosDeep,
-                                  fontWeight: FontWeight.w800,
+                        () {
+                          Future<void> handleCancelHangout() async {
+                            await ref
+                                .read(tripPermissionNotifierProvider.notifier)
+                                .cancelHangout();
+                          }
+
+                          return Semantics(
+                            button: true,
+                            label: 'Hentikan pengawasan hangout',
+                            child: MekaarFocusable(
+                              borderRadius:
+                                  BorderRadius.circular(MekaarRadius.pill),
+                              onActivate: handleCancelHangout,
+                              child: GestureDetector(
+                                onTap: handleCancelHangout,
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minHeight: MekaarSizes.touchTargetMin,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 12, vertical: 10),
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius:
+                                        BorderRadius.circular(MekaarRadius.pill),
+                                  ),
+                                  child: Text(
+                                    'Hentikan',
+                                    style: MekaarTypography.labelMD.copyWith(
+                                      color: MekaarColors.sosDeep,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        }(),
                       ],
                     ),
                   ),

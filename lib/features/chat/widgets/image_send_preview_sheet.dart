@@ -7,6 +7,7 @@ import '../../../core/constants/media_attachment_limits.dart';
 import '../../../core/constants/themes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../data/models/message_model.dart';
 
 /// Hasil dari lembar pratinjau pengiriman media (mendukung 1 atau beberapa foto).
@@ -220,64 +221,83 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
                   separatorBuilder: (_, _) => const SizedBox(width: 8),
                   itemBuilder: (context, index) {
                     final isActive = index == _currentIndex;
-                    return GestureDetector(
-                      onTap: () {
-                        setState(() => _currentIndex = index);
-                        _pageController.animateToPage(
-                          index,
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOutCubic,
-                        );
-                      },
-                      child: Stack(
-                        clipBehavior: Clip.none,
-                        children: [
-                          Container(
-                            width: 54,
-                            height: 54,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(10),
-                              border: Border.all(
-                                color: isActive
-                                    ? primaryAccent
-                                    : Colors.white.withValues(alpha: 0.25),
-                                width: isActive ? 2.2 : 1,
-                              ),
-                            ),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.file(
-                                _files[index],
-                                fit: BoxFit.cover,
-                                cacheWidth: 120,
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            top: -4,
-                            right: -4,
-                            child: GestureDetector(
-                              onTap: () => _removeAt(index),
-                              child: Container(
-                                width: 18,
-                                height: 18,
+                    void selectThumb() {
+                      setState(() => _currentIndex = index);
+                      _pageController.animateToPage(
+                        index,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+
+                    return Semantics(
+                      button: true,
+                      selected: isActive,
+                      label: 'Pilih pratinjau foto ${index + 1}',
+                      child: MekaarFocusable(
+                        borderRadius: BorderRadius.circular(10),
+                        onActivate: selectThumb,
+                        child: GestureDetector(
+                          onTap: selectThumb,
+                          child: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              Container(
+                                width: 54,
+                                height: 54,
                                 decoration: BoxDecoration(
-                                  color: Colors.black87,
-                                  shape: BoxShape.circle,
+                                  borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
-                                    color: Colors.white54,
-                                    width: 1,
+                                    color: isActive
+                                        ? primaryAccent
+                                        : Colors.white.withValues(alpha: 0.25),
+                                    width: isActive ? 2.2 : 1,
                                   ),
                                 ),
-                                child: const Icon(
-                                  Icons.close,
-                                  size: 11,
-                                  color: Colors.white,
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Image.file(
+                                    _files[index],
+                                    fit: BoxFit.cover,
+                                    cacheWidth: 120,
+                                  ),
                                 ),
                               ),
-                            ),
+                              Positioned(
+                                top: -4,
+                                right: -4,
+                                child: Semantics(
+                                  button: true,
+                                  label: 'Hapus foto ${index + 1}',
+                                  child: MekaarFocusable(
+                                    borderRadius: BorderRadius.circular(999),
+                                    onActivate: () => _removeAt(index),
+                                    child: GestureDetector(
+                                      onTap: () => _removeAt(index),
+                                      child: Container(
+                                        width: 18,
+                                        height: 18,
+                                        decoration: BoxDecoration(
+                                          color: Colors.black87,
+                                          shape: BoxShape.circle,
+                                          border: Border.all(
+                                            color: Colors.white54,
+                                            width: 1,
+                                          ),
+                                        ),
+                                        child: const Icon(
+                                          Icons.close,
+                                          size: 11,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     );
                   },
@@ -349,34 +369,52 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
                 children: [
                   // Tombol Sekali Lihat (View Once) — hanya aktif untuk foto tunggal
                   if (!isMulti) ...[
-                    GestureDetector(
-                      onTap: () {
+                    () {
+                      void toggleViewOnce() {
                         HapticService.trigger(MekaarHapticIntent.selection);
                         setState(() => _isViewOnce = !_isViewOnce);
-                      },
-                      child: Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: _isViewOnce
-                              ? primaryAccent
-                              : Colors.white.withValues(alpha: 0.15),
-                        ),
-                        child: Center(
-                          child: Text(
-                            '(1)',
-                            style: TextStyle(
-                              color: _isViewOnce
-                                  ? Colors.white
-                                  : Colors.white70,
-                              fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                      }
+
+                      return Semantics(
+                        button: true,
+                        selected: _isViewOnce,
+                        label: 'Kirim sebagai foto sekali lihat',
+                        child: MekaarFocusable(
+                          borderRadius: BorderRadius.circular(999),
+                          onActivate: toggleViewOnce,
+                          child: GestureDetector(
+                            onTap: toggleViewOnce,
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              alignment: Alignment.center,
+                              child: Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: _isViewOnce
+                                      ? primaryAccent
+                                      : Colors.white.withValues(alpha: 0.15),
+                                ),
+                                child: Center(
+                                  child: Text(
+                                    '(1)',
+                                    style: TextStyle(
+                                      color: _isViewOnce
+                                          ? Colors.white
+                                          : Colors.white70,
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    }(),
                     const SizedBox(width: 8),
                   ],
 
@@ -422,20 +460,33 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
                   const SizedBox(width: 8),
 
                   // Tombol Kirim
-                  GestureDetector(
-                    onTap: _handleSend,
-                    child: Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: primaryAccent,
-                      ),
-                      child: const Center(
-                        child: Icon(
-                          SolarIconsBold.plain,
-                          color: Colors.white,
-                          size: 20,
+                  Semantics(
+                    button: true,
+                    label: 'Kirim foto',
+                    child: MekaarFocusable(
+                      borderRadius: BorderRadius.circular(999),
+                      onActivate: _handleSend,
+                      child: GestureDetector(
+                        onTap: _handleSend,
+                        child: Container(
+                          width: 48,
+                          height: 48,
+                          alignment: Alignment.center,
+                          child: Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: primaryAccent,
+                            ),
+                            child: const Center(
+                              child: Icon(
+                                SolarIconsBold.plain,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
                         ),
                       ),
                     ),

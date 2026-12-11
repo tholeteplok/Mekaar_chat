@@ -8,6 +8,7 @@ import '../../../core/constants/motion.dart';
 import '../../../core/constants/onboarding_tokens.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../widgets/mekaar_lottie_parallax_item.dart';
 import '../widgets/mekaar_stage_grounding_line.dart';
@@ -318,36 +319,49 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   Row(
                     children: List.generate(
                       5,
-                      (index) => GestureDetector(
-                        key: ValueKey('onboarding_dot_$index'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
+                      (index) {
+                        void goToPage() {
                           if (_isDocking) return;
                           _pageController.animateToPage(
                             index,
                             duration: MekaarMotion.counter,
                             curve: MekaarMotion.standard,
                           );
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 3,
-                            vertical: 8,
-                          ),
-                          child: AnimatedContainer(
-                            duration: MekaarMotion.counter,
-                            curve: MekaarMotion.standard,
-                            width: _currentPage == index ? 26 : 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(4),
-                              color: _currentPage == index
-                                  ? AppColors.blue
-                                  : cardBorder,
+                        }
+
+                        return Semantics(
+                          button: true,
+                          selected: _currentPage == index,
+                          label: 'Halaman pengenalan ${index + 1} dari 5',
+                          child: MekaarFocusable(
+                            borderRadius: BorderRadius.circular(8),
+                            onActivate: goToPage,
+                            child: GestureDetector(
+                              key: ValueKey('onboarding_dot_$index'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: goToPage,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 3,
+                                  vertical: 8,
+                                ),
+                                child: AnimatedContainer(
+                                  duration: MekaarMotion.counter,
+                                  curve: MekaarMotion.standard,
+                                  width: _currentPage == index ? 26 : 8,
+                                  height: 8,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(4),
+                                    color: _currentPage == index
+                                        ? AppColors.blue
+                                        : cardBorder,
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     ),
                   ),
 

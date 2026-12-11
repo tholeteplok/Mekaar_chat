@@ -10,6 +10,7 @@ import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/bubbles/bubble_media_helper.dart';
 import '../../../core/widgets/bubbles/full_screen_image_viewer.dart';
@@ -993,22 +994,30 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
                             Positioned(
                               bottom: 0,
                               right: 0,
-                              child: GestureDetector(
-                                onTap: _pickAndUploadAvatar,
-                                child: Container(
-                                  padding: const EdgeInsets.all(6),
-                                  decoration: BoxDecoration(
-                                    color: MekaarColors.accentOf(context),
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: MekaarColors.surfaceOf(context),
-                                      width: 2,
+                              child: Semantics(
+                                button: true,
+                                label: 'Ubah foto grup',
+                                child: MekaarFocusable(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onActivate: _pickAndUploadAvatar,
+                                  child: GestureDetector(
+                                    onTap: _pickAndUploadAvatar,
+                                    child: Container(
+                                      padding: const EdgeInsets.all(6),
+                                      decoration: BoxDecoration(
+                                        color: MekaarColors.accentOf(context),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: MekaarColors.surfaceOf(context),
+                                          width: 2,
+                                        ),
+                                      ),
+                                      child: const Icon(
+                                        SolarIconsBold.camera,
+                                        size: 16,
+                                        color: Colors.white,
+                                      ),
                                     ),
-                                  ),
-                                  child: const Icon(
-                                    SolarIconsBold.camera,
-                                    size: 16,
-                                    color: Colors.white,
                                   ),
                                 ),
                               ),
@@ -1580,33 +1589,44 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
 
   Widget _buildFilterChip(String label, int index, int count) {
     final isSelected = _mediaFilterIndex == index;
-    return GestureDetector(
-      onTap: () {
-        HapticService.trigger(MekaarHapticIntent.selection);
-        setState(() => _mediaFilterIndex = index);
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? MekaarColors.accentOf(context).withValues(alpha: 0.12)
-              : MekaarColors.surfaceOf(context),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: isSelected
-                ? MekaarColors.accentOf(context).withValues(alpha: 0.4)
-                : MekaarColors.borderOf(context).withValues(alpha: 0.2),
-          ),
-        ),
-        child: Text(
-          '$label ($count)',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-            color: isSelected
-                ? MekaarColors.accentOf(context)
-                : MekaarColors.textSecondaryOf(context),
+    void handleSelect() {
+      HapticService.trigger(MekaarHapticIntent.selection);
+      setState(() => _mediaFilterIndex = index);
+    }
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: '$label ($count)',
+      child: MekaarFocusable(
+        borderRadius: BorderRadius.circular(20),
+        onActivate: handleSelect,
+        child: GestureDetector(
+          onTap: handleSelect,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? MekaarColors.accentOf(context).withValues(alpha: 0.12)
+                  : MekaarColors.surfaceOf(context),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: isSelected
+                    ? MekaarColors.accentOf(context).withValues(alpha: 0.4)
+                    : MekaarColors.borderOf(context).withValues(alpha: 0.2),
+              ),
+            ),
+            child: Text(
+              '$label ($count)',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                color: isSelected
+                    ? MekaarColors.accentOf(context)
+                    : MekaarColors.textSecondaryOf(context),
+              ),
+            ),
           ),
         ),
       ),
@@ -1648,73 +1668,85 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
       ),
       builder: (context, snapshot) {
         final file = snapshot.data;
-        return GestureDetector(
-          onTap: () {
-            if (file != null && context.mounted) {
-              if (isVideo) {
-                FileExportService.openFileWithChooser(
-                  file: file,
-                  mimeType: msg.fileMeta?.mimeType ?? 'video/mp4',
-                );
-              } else {
-                Navigator.push(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => FullScreenImageViewer(
-                      imageProvider: FileImage(file),
-                    ),
+        void openItem() {
+          if (file != null && context.mounted) {
+            if (isVideo) {
+              FileExportService.openFileWithChooser(
+                file: file,
+                mimeType: msg.fileMeta?.mimeType ?? 'video/mp4',
+              );
+            } else {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => FullScreenImageViewer(
+                    imageProvider: FileImage(file),
                   ),
-                );
-              }
+                ),
+              );
             }
-          },
-          child: ClipRRect(
+          }
+        }
+
+        return Semantics(
+          button: file != null,
+          image: !isVideo,
+          label: isVideo ? 'Buka video bersama' : 'Buka foto bersama',
+          child: MekaarFocusable(
+            enabled: file != null,
             borderRadius: BorderRadius.circular(MekaarRadius.md),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (file != null)
-                  Image.file(
-                    file,
-                    fit: BoxFit.cover,
-                    cacheWidth: cacheWidth,
-                    errorBuilder: (context, error, stackTrace) => Container(
-                      color: MekaarColors.surfaceOf(context),
-                      child: Icon(
-                        isVideo
-                            ? SolarIconsBold.videocamera
-                            : SolarIconsBold.gallery,
-                        color: MekaarColors.textMutedOf(context),
+            onActivate: openItem,
+            child: GestureDetector(
+              onTap: openItem,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(MekaarRadius.md),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (file != null)
+                      Image.file(
+                        file,
+                        fit: BoxFit.cover,
+                        cacheWidth: cacheWidth,
+                        errorBuilder: (context, error, stackTrace) => Container(
+                          color: MekaarColors.surfaceOf(context),
+                          child: Icon(
+                            isVideo
+                                ? SolarIconsBold.videocamera
+                                : SolarIconsBold.gallery,
+                            color: MekaarColors.textMutedOf(context),
+                          ),
+                        ),
+                      )
+                    else
+                      Container(
+                        color: MekaarColors.surfaceOf(context),
+                        child: const Center(
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
                       ),
-                    ),
-                  )
-                else
-                  Container(
-                    color: MekaarColors.surfaceOf(context),
-                    child: const Center(
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                    if (isVideo)
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: const BoxDecoration(
+                            color: Colors.black45,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            SolarIconsBold.play,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ),
                       ),
-                    ),
-                  ),
-                if (isVideo)
-                  Center(
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: const BoxDecoration(
-                        color: Colors.black45,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        SolarIconsBold.play,
-                        color: Colors.white,
-                        size: 20,
-                      ),
-                    ),
-                  ),
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
         );

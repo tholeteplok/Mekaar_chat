@@ -8,6 +8,7 @@ import '../../../core/constants/icons.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/mekaar_top_bar.dart';
 import '../../../core/widgets/mekaar_search_field.dart';
@@ -68,13 +69,18 @@ class _CreateGroupSelectMembersScreenState
     final contactsAsync = ref.watch(userContactsProvider);
     final hiddenContactUserIds = ref.watch(hiddenContactUserIdsProvider);
 
+    final topBar = MekaarTopBar(
+      title: 'Grup Baru',
+      subtitle: _selectedUserIds.isEmpty
+          ? (isGuest ? 'Pilih kontak (Mode Tamu)' : 'Pilih anggota grup')
+          : '${_selectedUserIds.length} dipilih',
+    );
+
     return Scaffold(
       backgroundColor: MekaarColors.backgroundOf(context),
-      appBar: MekaarTopBar(
-        title: 'Grup Baru',
-        subtitle: _selectedUserIds.isEmpty
-            ? (isGuest ? 'Pilih kontak (Mode Tamu)' : 'Pilih anggota grup')
-            : '${_selectedUserIds.length} dipilih',
+      appBar: PreferredSize(
+        preferredSize: topBar.preferredSizeFor(context),
+        child: topBar,
       ),
       body: Column(
         children: [
@@ -138,19 +144,27 @@ class _CreateGroupSelectMembersScreenState
                       Positioned(
                         top: 0,
                         right: 0,
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () => _toggleMember(userId, profile),
-                          child: Container(
-                            padding: const EdgeInsets.all(4),
-                            decoration: const BoxDecoration(
-                              color: MekaarColors.sosRed,
-                              shape: BoxShape.circle,
-                            ),
-                            child: const Icon(
-                              MekaarIcons.close,
-                              size: 14,
-                              color: Colors.white,
+                        child: Semantics(
+                          button: true,
+                          label: 'Hapus anggota terpilih',
+                          child: MekaarFocusable(
+                            borderRadius: BorderRadius.circular(999),
+                            onActivate: () => _toggleMember(userId, profile),
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () => _toggleMember(userId, profile),
+                              child: Container(
+                                padding: const EdgeInsets.all(4),
+                                decoration: const BoxDecoration(
+                                  color: MekaarColors.sosDeep,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: const Icon(
+                                  MekaarIcons.close,
+                                  size: 14,
+                                  color: Colors.white,
+                                ),
+                              ),
                             ),
                           ),
                         ),

@@ -13,6 +13,7 @@ import '../../constants/comic_theme_tokens.dart';
 import '../../constants/icons.dart';
 import '../../constants/motion.dart';
 import '../../theme/chat_preset_resolver.dart';
+import '../animations.dart';
 import '../avatar.dart';
 import '../comic_theme_widgets.dart';
 import 'bubble_media_helper.dart';
@@ -161,10 +162,15 @@ class MediaAlbumBubble extends ConsumerWidget {
       300.0,
     );
 
-    final bubbleBody = GestureDetector(
-      onTap: isSelectionMode ? onSelectionTap : null,
-      onLongPress: onSelectionLongPress,
-      child: ThemedBubbleContainer(
+    final canFocusBubble = isSelectionMode || onSelectionLongPress != null;
+    final bubbleBody = MekaarFocusable(
+      enabled: canFocusBubble,
+      borderRadius: BorderRadius.circular(14),
+      onActivate: isSelectionMode ? onSelectionTap : onSelectionLongPress,
+      child: GestureDetector(
+        onTap: isSelectionMode ? onSelectionTap : null,
+        onLongPress: onSelectionLongPress,
+        child: ThemedBubbleContainer(
         spec: spec,
         isMe: isMe,
         isSelected: isSelected,
@@ -273,6 +279,7 @@ class MediaAlbumBubble extends ConsumerWidget {
           ],
         ),
       ),
+      ),
     );
 
     return Padding(
@@ -295,21 +302,26 @@ class MediaAlbumBubble extends ConsumerWidget {
                 button: onSenderTap != null,
                 excludeSemantics: true,
                 label: 'Lihat profil ${senderName ?? 'pengirim'}',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onSenderTap,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      minWidth: onSenderTap != null ? 48 : 0,
-                      minHeight: onSenderTap != null ? 48 : 0,
-                    ),
-                    child: Center(
-                      widthFactor: 1.0,
-                      heightFactor: 1.0,
-                      child: Avatar(
-                        initial: senderName ?? '?',
-                        imageUrl: senderAvatarUrl,
-                        size: 30,
+                child: MekaarFocusable(
+                  enabled: onSenderTap != null,
+                  borderRadius: BorderRadius.circular(999),
+                  onActivate: onSenderTap,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onSenderTap,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: onSenderTap != null ? 48 : 0,
+                        minHeight: onSenderTap != null ? 48 : 0,
+                      ),
+                      child: Center(
+                        widthFactor: 1.0,
+                        heightFactor: 1.0,
+                        child: Avatar(
+                          initial: senderName ?? '?',
+                          imageUrl: senderAvatarUrl,
+                          size: 30,
+                        ),
                       ),
                     ),
                   ),
@@ -473,11 +485,17 @@ class MediaAlbumBubble extends ConsumerWidget {
         label: extraCount != null && extraCount > 0
             ? 'Foto ${index + 1} dari ${messages.length}, dan $extraCount foto lainnya'
             : 'Foto ${index + 1} dari ${messages.length}${tileCaption.isNotEmpty ? ': $tileCaption' : ''}',
-        child: GestureDetector(
-          onTap: isSelectionMode
+        child: MekaarFocusable(
+          borderRadius: BorderRadius.circular(10),
+          onActivate: isSelectionMode
               ? onSelectionTap
               : () => _openAlbumViewer(context, index, allowHero),
-          child: img,
+          child: GestureDetector(
+            onTap: isSelectionMode
+                ? onSelectionTap
+                : () => _openAlbumViewer(context, index, allowHero),
+            child: img,
+          ),
         ),
       );
     }

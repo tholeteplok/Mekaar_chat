@@ -8,6 +8,7 @@ import '../../../core/constants/media_attachment_limits.dart';
 import '../../../core/constants/themes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mekaar_banner.dart';
 import '../../../data/models/message_model.dart';
 
@@ -631,19 +632,27 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      GestureDetector(
-                        onTap: _handleSend,
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: primaryAccent,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            SolarIconsBold.plain2,
-                            color: Colors.white,
-                            size: 22,
+                      Semantics(
+                        button: true,
+                        label: 'Kirim dokumen',
+                        child: MekaarFocusable(
+                          borderRadius: BorderRadius.circular(999),
+                          onActivate: _handleSend,
+                          child: GestureDetector(
+                            onTap: _handleSend,
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: primaryAccent,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                SolarIconsBold.plain2,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
                           ),
                         ),
                       ),

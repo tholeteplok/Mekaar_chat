@@ -5,6 +5,7 @@ import '../constants/colors.dart';
 import '../constants/motion.dart';
 import '../constants/typography.dart';
 import '../services/haptic_service.dart';
+import 'animations.dart';
 
 /// Header visual yang konsisten untuk halaman utama pada bottom navigation.
 ///
@@ -146,48 +147,97 @@ class _MekaarTabHeaderState extends State<MekaarTabHeader> {
               ),
             ),
           ),
-          AnimatedOpacity(
-            opacity: (widget.searchController?.text.isNotEmpty ?? false) ? 1.0 : 0.0,
-            duration: context.motion(MekaarMotion.fast),
-            curve: Curves.easeInOut,
-            child: IgnorePointer(
-              ignoring: !(widget.searchController?.text.isNotEmpty ?? false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: () {
-                  widget.searchController?.clear();
-                  widget.onSearchChanged?.call('');
-                },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                  child: Icon(
-                    SolarIconsOutline.closeCircle,
-                    color: MekaarColors.textSecondaryOf(context),
-                    size: 20,
+          () {
+            final hasSearchText =
+                widget.searchController?.text.isNotEmpty ?? false;
+            void handleClear() {
+              widget.searchController?.clear();
+              widget.onSearchChanged?.call('');
+            }
+
+            return AnimatedOpacity(
+              opacity: hasSearchText ? 1.0 : 0.0,
+              duration: context.motion(MekaarMotion.fast),
+              curve: Curves.easeInOut,
+              child: IgnorePointer(
+                ignoring: !hasSearchText,
+                child: Semantics(
+                  button: hasSearchText,
+                  excludeSemantics: true,
+                  label: 'Hapus kata kunci pencarian',
+                  child: MekaarFocusable(
+                    enabled: hasSearchText,
+                    borderRadius: BorderRadius.circular(999),
+                    onActivate: handleClear,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: handleClear,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        child: Center(
+                          widthFactor: 1.0,
+                          heightFactor: 1.0,
+                          child: Icon(
+                            SolarIconsOutline.closeCircle,
+                            color: MekaarColors.textSecondaryOf(context),
+                            size: 20,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
+            );
+          }(),
           const SizedBox(width: 4),
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
+          () {
+            void handleCancel() {
               HapticService.trigger(MekaarHapticIntent.selection);
               _effectiveFocusNode.unfocus();
               widget.onSearchClosed?.call();
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
-              child: Text(
-                'Batal',
-                style: MekaarTypography.labelMD.copyWith(
-                  color: MekaarColors.primaryOf(context),
-                  fontWeight: FontWeight.bold,
+            }
+
+            return Semantics(
+              button: true,
+              excludeSemantics: true,
+              label: 'Tutup pencarian',
+              child: MekaarFocusable(
+                borderRadius: BorderRadius.circular(12),
+                onActivate: handleCancel,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: handleCancel,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    child: Center(
+                      widthFactor: 1.0,
+                      heightFactor: 1.0,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 8,
+                        ),
+                        child: Text(
+                          'Batal',
+                          style: MekaarTypography.labelMD.copyWith(
+                            color: MekaarColors.primaryOf(context),
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ),
+            );
+          }(),
         ],
       ),
     );

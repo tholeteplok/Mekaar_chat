@@ -6,6 +6,7 @@ import '../../../core/constants/motion.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/widgets/mekaar_icon_badge.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mekaar_section_header.dart';
 import '../../../core/widgets/mekaar_toggle_controls.dart';
 
@@ -193,26 +194,49 @@ class _SoundTile extends StatelessWidget {
         child: Row(
           children: [
             // Play / Stop Icon Button Badge
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: enabled
-                  ? () {
-                      HapticService.trigger(MekaarHapticIntent.selection);
-                      onPreview(option.path);
-                    }
-                  : null,
-              child: MekaarIconBadge(
-                icon: previewing
-                    ? SolarIconsBold.stopCircle
-                    : SolarIconsOutline.playCircle,
-                color: accentColor,
-                circle: true,
-                size: 44,
-                backgroundColor: accentColor.withValues(
-                  alpha: previewing ? 0.25 : 0.12,
+            () {
+              void handlePreviewTap() {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                onPreview(option.path);
+              }
+
+              return Semantics(
+                button: enabled,
+                label: previewing
+                    ? 'Hentikan pratinjau ${option.name}'
+                    : 'Putar pratinjau ${option.name}',
+                child: MekaarFocusable(
+                  enabled: enabled,
+                  borderRadius: BorderRadius.circular(999),
+                  onActivate: handlePreviewTap,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: enabled ? handlePreviewTap : null,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Center(
+                        widthFactor: 1.0,
+                        heightFactor: 1.0,
+                        child: MekaarIconBadge(
+                          icon: previewing
+                              ? SolarIconsBold.stopCircle
+                              : SolarIconsOutline.playCircle,
+                          color: accentColor,
+                          circle: true,
+                          size: 44,
+                          backgroundColor: accentColor.withValues(
+                            alpha: previewing ? 0.25 : 0.12,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
+              );
+            }(),
             const SizedBox(width: 12),
             Expanded(
               child: Text(

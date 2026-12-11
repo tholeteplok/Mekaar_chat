@@ -11,6 +11,7 @@ import '../../constants/comic_theme_tokens.dart';
 import '../../constants/dimensions.dart';
 import '../../constants/media_attachment_limits.dart';
 import '../../services/haptic_service.dart';
+import '../animations.dart';
 import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 import 'read_receipt_icon.dart';
@@ -409,43 +410,47 @@ class _VideoBubbleState extends State<VideoBubble> {
       label: hasCaption
           ? 'Video: ${widget.caption.trim()}, ketuk untuk memutar'
           : 'Video, ketuk untuk memutar',
-      child: GestureDetector(
-        onTap: _handleTap,
-        behavior: HitTestBehavior.opaque,
-        child: Column(
-          crossAxisAlignment:
-              widget.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            videoFrame,
+      child: MekaarFocusable(
+        borderRadius: widget.borderRadius,
+        onActivate: _handleTap,
+        child: GestureDetector(
+          onTap: _handleTap,
+          behavior: HitTestBehavior.opaque,
+          child: Column(
+            crossAxisAlignment:
+                widget.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              videoFrame,
 
-            // Teks Caption & Meta di bawah jika ada
-            if (hasCaption)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 7, 10, 4),
-                child: Column(
-                  crossAxisAlignment: widget.isMe
-                      ? CrossAxisAlignment.end
-                      : CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      widget.caption,
-                      style: resolveBubbleTextStyle(
-                        color: widget.textColor,
-                        fontSize: 15,
-                        height: 1.35,
-                        fontFamily: widget.fontFamily,
+              // Teks Caption & Meta di bawah jika ada
+              if (hasCaption)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 7, 10, 4),
+                  child: Column(
+                    crossAxisAlignment: widget.isMe
+                        ? CrossAxisAlignment.end
+                        : CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        widget.caption,
+                        style: resolveBubbleTextStyle(
+                          color: widget.textColor,
+                          fontSize: 15,
+                          height: 1.35,
+                          fontFamily: widget.fontFamily,
+                        ),
                       ),
-                    ),
-                    if (widget.metaWidget != null) ...[
-                      const SizedBox(height: 2),
-                      widget.metaWidget!,
+                      if (widget.metaWidget != null) ...[
+                        const SizedBox(height: 2),
+                        widget.metaWidget!,
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

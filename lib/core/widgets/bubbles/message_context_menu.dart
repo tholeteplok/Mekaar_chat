@@ -9,6 +9,7 @@ import '../../constants/shadows.dart';
 import '../../constants/typography.dart';
 import '../../services/haptic_service.dart';
 import '../../services/mekaar_clipboard_service.dart';
+import '../animations.dart';
 import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 
@@ -70,12 +71,36 @@ class MessageContextMenu extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: emojis.map((emoji) {
-                  return GestureDetector(
-                    onTap: () {
-                      Navigator.pop(context);
-                      onReact!(message, emoji);
-                    },
-                    child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                  void handleReact() {
+                    Navigator.pop(context);
+                    onReact!(message, emoji);
+                  }
+
+                  return Semantics(
+                    button: true,
+                    label: 'Bereaksi dengan $emoji',
+                    child: MekaarFocusable(
+                      borderRadius: BorderRadius.circular(12),
+                      onActivate: handleReact,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: handleReact,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          child: Center(
+                            widthFactor: 1.0,
+                            heightFactor: 1.0,
+                            child: Text(
+                              emoji,
+                              style: const TextStyle(fontSize: 28),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   );
                 }).toList(),
               ),

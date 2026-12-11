@@ -15,6 +15,7 @@ import '../services/haptic_service.dart';
 import '../theme/chat_preset_resolver.dart';
 import '../utils/emoji_shortcode_parser.dart';
 import 'avatar.dart';
+import 'animations.dart';
 import 'comic_theme_widgets.dart';
 import 'bubbles/animated_preset_bubble_entrance.dart';
 import 'bubbles/bubble_media_helper.dart';
@@ -458,45 +459,53 @@ class ChatBubble extends ConsumerWidget {
                         senderName != null &&
                         senderName!.isNotEmpty &&
                         !isDeleted) ...[
-                      Semantics(
-                        button: onSenderTap != null,
-                        excludeSemantics: true,
-                        label: 'Lihat profil ${senderName!}',
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: onSenderTap != null
-                              ? () {
-                                  HapticService.trigger(
-                                    MekaarHapticIntent.selection,
-                                  );
-                                  onSenderTap!();
-                                }
-                              : null,
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              minWidth: onSenderTap != null ? 48 : 0,
-                              minHeight: onSenderTap != null ? 48 : 0,
-                            ),
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: 1.0,
-                              heightFactor: 1.0,
-                              child: Padding(
-                                padding: const EdgeInsets.only(bottom: 4),
-                                child: Text(
-                                  senderName!,
-                                  style: resolveBubbleTextStyle(
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                    color: MekaarColors.accentOf(context),
-                                    fontFamily: fontFamily,
+                      () {
+                        final handleSenderTap = onSenderTap != null
+                            ? () {
+                                HapticService.trigger(
+                                  MekaarHapticIntent.selection,
+                                );
+                                onSenderTap!();
+                              }
+                            : null;
+                        return Semantics(
+                          button: handleSenderTap != null,
+                          excludeSemantics: true,
+                          label: 'Lihat profil ${senderName!}',
+                          child: MekaarFocusable(
+                            enabled: handleSenderTap != null,
+                            borderRadius: BorderRadius.circular(8),
+                            onActivate: handleSenderTap,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: handleSenderTap,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: handleSenderTap != null ? 48 : 0,
+                                  minHeight: handleSenderTap != null ? 48 : 0,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: 1.0,
+                                  heightFactor: 1.0,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 4),
+                                    child: Text(
+                                      senderName!,
+                                      style: resolveBubbleTextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                        color: MekaarColors.accentOf(context),
+                                        fontFamily: fontFamily,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      }(),
                     ],
                     // Reply preview
                     if (message.replyToId != null && !isDeleted)
@@ -628,45 +637,53 @@ class ChatBubble extends ConsumerWidget {
                           ),
                         )
                       else
-                        Semantics(
-                          button: onSenderTap != null,
-                          excludeSemantics: true,
-                          label: 'Lihat profil ${senderName!}',
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: onSenderTap != null
-                                ? () {
-                                    HapticService.trigger(
-                                      MekaarHapticIntent.selection,
-                                    );
-                                    onSenderTap!();
-                                  }
-                                : null,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                minWidth: onSenderTap != null ? 48 : 0,
-                                minHeight: onSenderTap != null ? 48 : 0,
-                              ),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                widthFactor: 1.0,
-                                heightFactor: 1.0,
-                                child: Padding(
-                                  padding: const EdgeInsets.only(bottom: 2),
-                                  child: Text(
-                                    senderName!,
-                                    style: resolveBubbleTextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.bold,
-                                      color: MekaarColors.accentOf(context),
-                                      fontFamily: fontFamily,
+                        () {
+                          final handleSenderTap = onSenderTap != null
+                              ? () {
+                                  HapticService.trigger(
+                                    MekaarHapticIntent.selection,
+                                  );
+                                  onSenderTap!();
+                                }
+                              : null;
+                          return Semantics(
+                            button: handleSenderTap != null,
+                            excludeSemantics: true,
+                            label: 'Lihat profil ${senderName!}',
+                            child: MekaarFocusable(
+                              enabled: handleSenderTap != null,
+                              borderRadius: BorderRadius.circular(8),
+                              onActivate: handleSenderTap,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: handleSenderTap,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minWidth: handleSenderTap != null ? 48 : 0,
+                                    minHeight: handleSenderTap != null ? 48 : 0,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: 1.0,
+                                    heightFactor: 1.0,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 2),
+                                      child: Text(
+                                        senderName!,
+                                        style: resolveBubbleTextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.bold,
+                                          color: MekaarColors.accentOf(context),
+                                          fontFamily: fontFamily,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        }(),
                     ],
                     if (message.replyToId != null && !isDeleted)
                       _buildQuotedReplyBox(
@@ -702,26 +719,42 @@ class ChatBubble extends ConsumerWidget {
             ),
           );
 
+    final VoidCallback? bubbleActivate = isSelectionMode
+        ? onSelectionTap
+        : (!isDeleted
+              ? () {
+                  if (onSelectionLongPress != null) {
+                    onSelectionLongPress!();
+                  } else {
+                    _showContextMenu(context);
+                  }
+                }
+              : null);
+
     final bubbleBody = Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onTap: isSelectionMode ? onSelectionTap : null,
-        onLongPress: !isDeleted
-            ? () {
-                if (onSelectionLongPress != null) {
-                  onSelectionLongPress!();
-                } else {
-                  _showContextMenu(context);
+      child: MekaarFocusable(
+        enabled: bubbleActivate != null,
+        borderRadius: BorderRadius.circular(14),
+        onActivate: bubbleActivate,
+        child: GestureDetector(
+          onTap: isSelectionMode ? onSelectionTap : null,
+          onLongPress: !isDeleted
+              ? () {
+                  if (onSelectionLongPress != null) {
+                    onSelectionLongPress!();
+                  } else {
+                    _showContextMenu(context);
+                  }
                 }
-              }
-            : null,
-        onDoubleTap: (!isDeleted && onReact != null && !isSelectionMode)
-            ? () {
-                HapticService.trigger(MekaarHapticIntent.selection);
-                onReact!(message, '❤️');
-              }
-            : null,
-        child: Column(
+              : null,
+          onDoubleTap: (!isDeleted && onReact != null && !isSelectionMode)
+              ? () {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  onReact!(message, '❤️');
+                }
+              : null,
+          child: Column(
           crossAxisAlignment: isMe
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
@@ -803,6 +836,7 @@ class ChatBubble extends ConsumerWidget {
               ),
           ],
         ),
+      ),
       ),
     );
 
@@ -1310,10 +1344,19 @@ class ChatBubble extends ConsumerWidget {
 
     if (!canTap) return box;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: () => onReplyTap!(replyId),
-      child: box,
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: 'Lihat pesan yang dibalas dari $senderTitle',
+      child: MekaarFocusable(
+        borderRadius: BorderRadius.circular(10),
+        onActivate: () => onReplyTap!(replyId),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onReplyTap!(replyId),
+          child: box,
+        ),
+      ),
     );
   }
 }

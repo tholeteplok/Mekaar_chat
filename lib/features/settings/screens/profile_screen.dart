@@ -10,6 +10,7 @@ import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/utils/error_resolver.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/bubbles/full_screen_image_viewer.dart';
 import '../../../core/widgets/custom_card.dart';
@@ -450,37 +451,46 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     Center(
                       child: Column(
                         children: [
-                          GestureDetector(
-                            onTap: _isUploadingAvatar
-                                ? null
-                                : _openFullAvatar,
-                            child: Stack(
-                              alignment: Alignment.bottomRight,
-                              children: [
-                                Avatar(
-                                  initial: userName,
-                                  imageUrl: profile?.avatarUrl,
-                                  size: 168,
-                                  heroTag: 'profile_full_avatar',
+                          Semantics(
+                            button: !_isUploadingAvatar,
+                            label: 'Lihat foto profil ukuran penuh',
+                            child: MekaarFocusable(
+                              enabled: !_isUploadingAvatar,
+                              borderRadius: BorderRadius.circular(999),
+                              onActivate: _openFullAvatar,
+                              child: GestureDetector(
+                                onTap: _isUploadingAvatar
+                                    ? null
+                                    : _openFullAvatar,
+                                child: Stack(
+                                  alignment: Alignment.bottomRight,
+                                  children: [
+                                    Avatar(
+                                      initial: userName,
+                                      imageUrl: profile?.avatarUrl,
+                                      size: 168,
+                                      heroTag: 'profile_full_avatar',
+                                    ),
+                                    if (_isUploadingAvatar)
+                                      Container(
+                                        width: 168,
+                                        height: 168,
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.5,
+                                          ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Center(
+                                          child: CircularProgressIndicator(
+                                            color: Colors.white,
+                                            strokeWidth: 2.5,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                if (_isUploadingAvatar)
-                                  Container(
-                                    width: 168,
-                                    height: 168,
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.5,
-                                      ),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Center(
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
-                                        strokeWidth: 2.5,
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 12),
