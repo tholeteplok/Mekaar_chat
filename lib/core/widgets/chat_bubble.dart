@@ -460,8 +460,10 @@ class ChatBubble extends ConsumerWidget {
                         !isDeleted) ...[
                       Semantics(
                         button: onSenderTap != null,
+                        excludeSemantics: true,
                         label: 'Lihat profil ${senderName!}',
                         child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
                           onTap: onSenderTap != null
                               ? () {
                                   HapticService.trigger(
@@ -470,15 +472,26 @@ class ChatBubble extends ConsumerWidget {
                                   onSenderTap!();
                                 }
                               : null,
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              senderName!,
-                              style: resolveBubbleTextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: MekaarColors.accentOf(context),
-                                fontFamily: fontFamily,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minWidth: onSenderTap != null ? 48 : 0,
+                              minHeight: onSenderTap != null ? 48 : 0,
+                            ),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              widthFactor: 1.0,
+                              heightFactor: 1.0,
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Text(
+                                  senderName!,
+                                  style: resolveBubbleTextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    color: MekaarColors.accentOf(context),
+                                    fontFamily: fontFamily,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -617,8 +630,10 @@ class ChatBubble extends ConsumerWidget {
                       else
                         Semantics(
                           button: onSenderTap != null,
+                          excludeSemantics: true,
                           label: 'Lihat profil ${senderName!}',
                           child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
                             onTap: onSenderTap != null
                                 ? () {
                                     HapticService.trigger(
@@ -627,15 +642,26 @@ class ChatBubble extends ConsumerWidget {
                                     onSenderTap!();
                                   }
                                 : null,
-                            child: Padding(
-                              padding: const EdgeInsets.only(bottom: 2),
-                              child: Text(
-                                senderName!,
-                                style: resolveBubbleTextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.bold,
-                                  color: MekaarColors.accentOf(context),
-                                  fontFamily: fontFamily,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                minWidth: onSenderTap != null ? 48 : 0,
+                                minHeight: onSenderTap != null ? 48 : 0,
+                              ),
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: 1.0,
+                                heightFactor: 1.0,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: Text(
+                                    senderName!,
+                                    style: resolveBubbleTextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
+                                      color: MekaarColors.accentOf(context),
+                                      fontFamily: fontFamily,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),

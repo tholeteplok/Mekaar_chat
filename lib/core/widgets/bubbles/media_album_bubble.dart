@@ -291,12 +291,28 @@ class MediaAlbumBubble extends ConsumerWidget {
                 onTap: onSenderTap,
               )
             else
-              GestureDetector(
-                onTap: onSenderTap,
-                child: Avatar(
-                  initial: senderName ?? '?',
-                  imageUrl: senderAvatarUrl,
-                  size: 30,
+              Semantics(
+                button: onSenderTap != null,
+                excludeSemantics: true,
+                label: 'Lihat profil ${senderName ?? 'pengirim'}',
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onSenderTap,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: onSenderTap != null ? 48 : 0,
+                      minHeight: onSenderTap != null ? 48 : 0,
+                    ),
+                    child: Center(
+                      widthFactor: 1.0,
+                      heightFactor: 1.0,
+                      child: Avatar(
+                        initial: senderName ?? '?',
+                        imageUrl: senderAvatarUrl,
+                        size: 30,
+                      ),
+                    ),
+                  ),
                 ),
               ),
             const SizedBox(width: 6),
@@ -449,11 +465,20 @@ class MediaAlbumBubble extends ConsumerWidget {
           ],
         );
       }
-      return GestureDetector(
-        onTap: isSelectionMode
-            ? onSelectionTap
-            : () => _openAlbumViewer(context, index, allowHero),
-        child: img,
+      final tileCaption = (payload?.caption ?? parseMediaPayload(msg).caption).trim();
+      return Semantics(
+        button: true,
+        image: true,
+        excludeSemantics: true,
+        label: extraCount != null && extraCount > 0
+            ? 'Foto ${index + 1} dari ${messages.length}, dan $extraCount foto lainnya'
+            : 'Foto ${index + 1} dari ${messages.length}${tileCaption.isNotEmpty ? ': $tileCaption' : ''}',
+        child: GestureDetector(
+          onTap: isSelectionMode
+              ? onSelectionTap
+              : () => _openAlbumViewer(context, index, allowHero),
+          child: img,
+        ),
       );
     }
 

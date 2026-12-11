@@ -143,15 +143,27 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
               else
                 Semantics(
                   button: onAvatarTap != null,
+                  excludeSemantics: true,
                   label: 'Buka info $title',
                   child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
                     onTap: onAvatarTap,
-                    child: Avatar(
-                      initial: avatarInitial,
-                      imageUrl: avatarUrl,
-                      size: 38,
-                      isGuardian: isGuardian,
-                      heroTag: avatarHeroTag,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      child: Center(
+                        widthFactor: 1.0,
+                        heightFactor: 1.0,
+                        child: Avatar(
+                          initial: avatarInitial,
+                          imageUrl: avatarUrl,
+                          size: 38,
+                          isGuardian: isGuardian,
+                          heroTag: avatarHeroTag,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -449,14 +461,30 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         children: [
           if (avatarInitial != null || avatarUrl != null) ...[
             const SizedBox(width: 8),
-            GestureDetector(
-              onTap: onAvatarTap,
-              child: Avatar(
-                initial: avatarInitial,
-                imageUrl: avatarUrl,
-                size: 38,
-                isGuardian: isGuardian,
-                heroTag: avatarHeroTag,
+            Semantics(
+              button: onAvatarTap != null,
+              excludeSemantics: true,
+              label: 'Buka info $title',
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onAvatarTap,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  child: Center(
+                    widthFactor: 1.0,
+                    heightFactor: 1.0,
+                    child: Avatar(
+                      initial: avatarInitial,
+                      imageUrl: avatarUrl,
+                      size: 38,
+                      isGuardian: isGuardian,
+                      heroTag: avatarHeroTag,
+                    ),
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 12),

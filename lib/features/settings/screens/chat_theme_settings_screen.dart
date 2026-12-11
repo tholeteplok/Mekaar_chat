@@ -20,6 +20,7 @@ import '../../../core/widgets/mekaar_section_header.dart';
 import '../../../core/widgets/mekaar_sliding_segment_bar.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../providers/chat_theme_provider.dart';
@@ -1108,40 +1109,27 @@ class _ChatThemeSettingsScreenState
           const SizedBox(height: 14),
 
           // Switch Aktifkan Gradasi 2 Warna
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Gunakan Gradasi 2 Warna',
-                style: MekaarTypography.bodyMD.copyWith(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: textPrimary,
-                ),
-              ),
-              Switch(
-                value: isGradActive,
-                activeTrackColor: AppColors.blue.withValues(alpha: 0.5),
-                activeThumbColor: AppColors.blue,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: (val) {
-                  setState(() {
-                    _enableGradient = val;
-                  });
-                  if (_isOutgoingColorTab) {
-                    notifier.setCustomOutgoingColors(
-                      color1: targetC1,
-                      color2: val ? (targetC2 ?? '#7F77DD') : null,
-                    );
-                  } else {
-                    notifier.setCustomIncomingColors(
-                      color1: targetC1,
-                      color2: val ? (targetC2 ?? '#94A3B8') : null,
-                    );
-                  }
-                },
-              ),
-            ],
+          MekaarSwitchTile(
+            title: 'Gunakan Gradasi 2 Warna',
+            value: isGradActive,
+            activeColor: MekaarColors.primaryOf(context),
+            padding: EdgeInsets.zero,
+            onChanged: (val) {
+              setState(() {
+                _enableGradient = val;
+              });
+              if (_isOutgoingColorTab) {
+                notifier.setCustomOutgoingColors(
+                  color1: targetC1,
+                  color2: val ? (targetC2 ?? '#7F77DD') : null,
+                );
+              } else {
+                notifier.setCustomIncomingColors(
+                  color1: targetC1,
+                  color2: val ? (targetC2 ?? '#94A3B8') : null,
+                );
+              }
+            },
           ),
           const SizedBox(height: 10),
 

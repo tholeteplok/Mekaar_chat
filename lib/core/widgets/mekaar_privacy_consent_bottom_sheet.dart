@@ -8,6 +8,7 @@ import '../constants/typography.dart';
 import '../services/haptic_service.dart';
 import 'custom_card.dart';
 import 'mekaar_bottom_sheet.dart';
+import 'mekaar_toggle_controls.dart';
 
 /// MekaarPrivacyConsentBottomSheet — Lembar persetujuan komunikasi privasi
 /// dan transparansi radikal arsitektur E2EE MEKAAR 3.0.
@@ -218,47 +219,25 @@ class _MekaarPrivacyConsentBottomSheetState
             const SizedBox(height: 18),
 
             // ── 4. Checkbox Persetujuan Spesifik ──
-            InkWell(
-              key: const ValueKey('privacy_consent_checkbox_tile'),
+            MekaarCheckboxTile(
+              tileKey: const ValueKey('privacy_consent_checkbox_tile'),
+              controlKey: const ValueKey('privacy_consent_checkbox'),
+              value: _isAcknowledged,
+              label:
+                  'Saya paham: jika saya berganti perangkat, riwayat percakapan saya akan hilang permanen, dan itu adalah bagian dari perlindungannya.',
+              activeColor: MekaarColors.primaryOf(context),
               borderRadius: BorderRadius.circular(MekaarRadius.md),
-              onTap: () {
-                HapticService.trigger(MekaarHapticIntent.selection);
-                setState(() => _isAcknowledged = !_isAcknowledged);
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Checkbox(
-                      key: const ValueKey('privacy_consent_checkbox'),
-                      value: _isAcknowledged,
-                      activeColor: AppColors.blue,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      onChanged: (val) {
-                        HapticService.trigger(MekaarHapticIntent.selection);
-                        setState(() => _isAcknowledged = val ?? false);
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(top: 10),
-                        child: Text(
-                          'Saya paham: jika saya berganti perangkat, riwayat percakapan saya akan hilang permanen, dan itu adalah bagian dari perlindungannya.',
-                          style: MekaarTypography.labelMD.copyWith(
-                            color: textPrimary,
-                            fontWeight: FontWeight.bold,
-                            height: 1.35,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+              padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              labelTopPadding: 10,
+              labelStyle: MekaarTypography.labelMD.copyWith(
+                color: textPrimary,
+                fontWeight: FontWeight.bold,
+                height: 1.35,
               ),
+              onChanged: (val) {
+                setState(() => _isAcknowledged = val);
+              },
             ),
             const SizedBox(height: 18),
 

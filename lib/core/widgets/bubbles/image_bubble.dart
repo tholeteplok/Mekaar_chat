@@ -115,6 +115,7 @@ class ImageBubble extends ConsumerWidget {
               Semantics(
                 button: true,
                 image: true,
+                excludeSemantics: true,
                 label: 'Foto sekali lihat, ketuk untuk membuka',
                 child: GestureDetector(
                 onTap: () async {
@@ -448,6 +449,7 @@ class ImageBubble extends ConsumerWidget {
       return Semantics(
         button: true,
         image: true,
+        excludeSemantics: true,
         label: 'Foto obrolan',
         child: GestureDetector(
           onTap: () => _openViewer(context, file, heroTag: heroTag),
@@ -511,6 +513,7 @@ class ImageBubble extends ConsumerWidget {
     return Semantics(
       button: true,
       image: true,
+      excludeSemantics: true,
       label: hasCaption ? 'Foto: $caption' : 'Foto obrolan',
       child: GestureDetector(
         onTap: () => _openViewer(context, file, heroTag: heroTag),

@@ -273,7 +273,7 @@ void main() {
       final voiceBubbleSrc =
           File('lib/core/widgets/bubbles/voice_bubble_player.dart').readAsStringSync();
       expect(voiceBubbleSrc, contains('slider: true'));
-      expect(voiceBubbleSrc, contains('minHeight: 44'));
+      expect(voiceBubbleSrc, contains('minHeight: 48'));
     });
   });
 }

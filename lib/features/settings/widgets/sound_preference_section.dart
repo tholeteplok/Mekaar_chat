@@ -7,6 +7,7 @@ import '../../../core/constants/typography.dart';
 import '../../../core/widgets/mekaar_icon_badge.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/mekaar_section_header.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 
 class SoundOption {
   final String name;
@@ -83,16 +84,11 @@ class SoundPreferenceSection extends StatelessWidget {
             title: title,
             padding: const EdgeInsets.only(left: 4, bottom: 8),
             trailing: canDisable
-                ? Switch.adaptive(
+                ? MekaarSwitchControl(
+                    semanticLabel: 'Aktifkan $title',
                     value: enabled,
-                    onChanged: (val) {
-                      HapticService.trigger(MekaarHapticIntent.selection);
-                      onEnabledChanged?.call(val);
-                    },
-                    activeThumbColor: accentColor,
-                    activeTrackColor: accentColor.withValues(alpha: 0.35),
-                    inactiveThumbColor: MekaarColors.textMutedOf(context),
-                    inactiveTrackColor: MekaarColors.surface2Of(context),
+                    activeColor: accentColor,
+                    onChanged: (val) => onEnabledChanged?.call(val),
                   )
                 : null,
           ),

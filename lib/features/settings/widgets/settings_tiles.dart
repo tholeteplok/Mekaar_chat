@@ -74,65 +74,72 @@ class _SettingsExpandableCardState extends State<SettingsExpandableCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
-            onTap: () {
-              HapticService.trigger(MekaarHapticIntent.selection);
-              setState(() => _isExpanded = !_isExpanded);
-            },
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: effectiveColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
+          Semantics(
+            button: true,
+            expanded: _isExpanded,
+            excludeSemantics: true,
+            label:
+                '${widget.title}, ${widget.subtitle ?? (_isExpanded ? 'terbuka, ketuk untuk menutup' : 'tertutup, ketuk untuk melihat detail')}',
+            child: InkWell(
+              onTap: () {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                setState(() => _isExpanded = !_isExpanded);
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: effectiveColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        color: effectiveColor,
+                        size: 20,
+                      ),
                     ),
-                    child: Icon(
-                      widget.icon,
-                      color: effectiveColor,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: MekaarTypography.bodyMD.copyWith(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15.5,
-                            color: MekaarColors.textPrimaryOf(context),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: MekaarTypography.bodyMD.copyWith(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15.5,
+                              color: MekaarColors.textPrimaryOf(context),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.subtitle ??
-                              (_isExpanded
-                                  ? 'Ketuk untuk menutup'
-                                  : 'Ketuk untuk melihat detail'),
-                          style: MekaarTypography.subtitle.copyWith(
-                            fontSize: 12,
-                            color: MekaarColors.textSecondaryOf(context),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.subtitle ??
+                                (_isExpanded
+                                    ? 'Ketuk untuk menutup'
+                                    : 'Ketuk untuk melihat detail'),
+                            style: MekaarTypography.subtitle.copyWith(
+                              fontSize: 12,
+                              color: MekaarColors.textSecondaryOf(context),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  AnimatedRotation(
-                    turns: _isExpanded ? 0.5 : 0.0,
-                    duration: MekaarMotion.fast,
-                    child: Icon(
-                      SolarIconsOutline.altArrowDown,
-                      color: MekaarColors.textSecondaryOf(context),
-                      size: 18,
+                    AnimatedRotation(
+                      turns: _isExpanded ? 0.5 : 0.0,
+                      duration: MekaarMotion.fast,
+                      child: Icon(
+                        SolarIconsOutline.altArrowDown,
+                        color: MekaarColors.textSecondaryOf(context),
+                        size: 18,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

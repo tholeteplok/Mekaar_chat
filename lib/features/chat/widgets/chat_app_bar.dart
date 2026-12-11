@@ -365,10 +365,9 @@ class ChatAppBar extends ConsumerWidget {
                     tooltip: isFilterMode
                         ? 'Beralih ke mode sorot & lompat'
                         : 'Beralih ke mode saring',
-                    visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
-                      minWidth: 32,
-                      minHeight: 32,
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
                     padding: EdgeInsets.zero,
                     onPressed: onToggleFilterMode,
@@ -402,10 +401,9 @@ class ChatAppBar extends ConsumerWidget {
                     icon: const Icon(SolarIconsOutline.altArrowUp, size: 16),
                     tooltip: 'Hasil lebih lama',
                     color: roomThemeSpec.iconColor,
-                    visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
                     padding: EdgeInsets.zero,
                     onPressed: onPreviousHit,
@@ -415,10 +413,9 @@ class ChatAppBar extends ConsumerWidget {
                     icon: const Icon(SolarIconsOutline.altArrowDown, size: 16),
                     tooltip: 'Hasil lebih baru',
                     color: roomThemeSpec.iconColor,
-                    visualDensity: VisualDensity.compact,
                     constraints: const BoxConstraints(
-                      minWidth: 28,
-                      minHeight: 28,
+                      minWidth: 48,
+                      minHeight: 48,
                     ),
                     padding: EdgeInsets.zero,
                     onPressed: onNextHit,
@@ -453,7 +450,6 @@ class ChatAppBar extends ConsumerWidget {
                     color: MekaarColors.textMutedOf(context),
                     size: 18,
                   ),
-                  visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(
                     minWidth: 48,
                     minHeight: 48,

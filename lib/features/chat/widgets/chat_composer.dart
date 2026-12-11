@@ -1222,54 +1222,67 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
   }) {
     return Padding(
       padding: const EdgeInsets.only(right: MekaarSpacing.sm),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          constraints: const BoxConstraints(minHeight: 32),
-          decoration: BoxDecoration(
-            color: selected
-                ? MekaarColors.primaryOf(context).withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(MekaarRadius.pill),
-            border: Border.all(
-              color: selected
-                  ? MekaarColors.primaryOf(context)
-                  : MekaarColors.borderOf(context),
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (coverUrl != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    coverUrl,
-                    width: 18,
-                    height: 18,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Icon(
-                      SolarIconsBold.stickerSmileCircle,
-                      size: 16,
-                      color: MekaarColors.textSecondaryOf(context),
-                    ),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        excludeSemantics: true,
+        label: label,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                constraints: const BoxConstraints(minHeight: 32),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? MekaarColors.navActiveInkOf(context).withValues(alpha: 0.12)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(MekaarRadius.pill),
+                  border: Border.all(
+                    color: selected
+                        ? MekaarColors.navActiveInkOf(context)
+                        : MekaarColors.borderOf(context),
                   ),
                 ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: MekaarTypography.labelMD.copyWith(
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? MekaarColors.primaryOf(context)
-                      : MekaarColors.textSecondaryOf(context),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (coverUrl != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          coverUrl,
+                          width: 18,
+                          height: 18,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Icon(
+                            SolarIconsBold.stickerSmileCircle,
+                            size: 16,
+                            color: MekaarColors.textSecondaryOf(context),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Text(
+                      label,
+                      style: MekaarTypography.labelMD.copyWith(
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected
+                            ? MekaarColors.navActiveInkOf(context)
+                            : MekaarColors.textSecondaryOf(context),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1352,16 +1365,32 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                   ),
                 ),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
+                  spacing: 2,
+                  runSpacing: 2,
                   children: _recentEmojis.map((emoji) {
-                    return GestureDetector(
-                      onTap: () {
-                        HapticService.trigger(MekaarHapticIntent.selection);
-                        _saveRecentEmoji(emoji);
-                        _insertAtCursor(emoji);
-                      },
-                      child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                    return Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: 'Sisipkan emoji $emoji',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticService.trigger(MekaarHapticIntent.selection);
+                          _saveRecentEmoji(emoji);
+                          _insertAtCursor(emoji);
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          child: Center(
+                            widthFactor: 1.0,
+                            heightFactor: 1.0,
+                            child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                          ),
+                        ),
+                      ),
                     );
                   }).toList(),
                 ),
@@ -1391,16 +1420,32 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                   ),
                 ),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
+                  spacing: 2,
+                  runSpacing: 2,
                   children: category.emojis.map((emoji) {
-                    return GestureDetector(
-                      onTap: () {
-                        HapticService.trigger(MekaarHapticIntent.selection);
-                        _saveRecentEmoji(emoji);
-                        _insertAtCursor(emoji);
-                      },
-                      child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                    return Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: 'Sisipkan emoji $emoji',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticService.trigger(MekaarHapticIntent.selection);
+                          _saveRecentEmoji(emoji);
+                          _insertAtCursor(emoji);
+                        },
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          child: Center(
+                            widthFactor: 1.0,
+                            heightFactor: 1.0,
+                            child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                          ),
+                        ),
+                      ),
                     );
                   }).toList(),
                 ),

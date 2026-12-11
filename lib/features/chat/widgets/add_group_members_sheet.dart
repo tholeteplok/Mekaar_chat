@@ -11,6 +11,7 @@ import '../../../core/widgets/mekaar_top_bar.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_search_field.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/repositories/contact_repository.dart';
@@ -224,40 +225,29 @@ class _AddGroupMembersSheetState extends ConsumerState<AddGroupMembersSheet> {
                     final avatarUrl = item.avatarUrl;
                     final isSelected = _selectedUserIds.contains(contactUserId);
 
-                    return ListTile(
-                      contentPadding: const EdgeInsets.symmetric(
+                    return MekaarCheckboxTile(
+                      value: isSelected,
+                      position: MekaarCheckboxPosition.trailing,
+                      activeColor: MekaarColors.primaryOf(context),
+                      padding: const EdgeInsets.symmetric(
                         horizontal: MekaarSpacing.xs,
-                        vertical: 2,
+                        vertical: 4,
                       ),
                       leading: Avatar(
                         size: 44,
                         imageUrl: avatarUrl,
                         initial: name.isNotEmpty ? name[0] : 'K',
                       ),
-                      title: Text(
-                        name,
-                        style: MekaarTypography.bodyMD.copyWith(
-                          color: MekaarColors.textPrimaryOf(context),
-                          fontWeight: FontWeight.w600,
-                        ),
+                      label: name,
+                      labelStyle: MekaarTypography.bodyMD.copyWith(
+                        color: MekaarColors.textPrimaryOf(context),
+                        fontWeight: FontWeight.w600,
                       ),
-                      subtitle: username.isNotEmpty
-                          ? Text(
-                              '@$username',
-                              style: MekaarTypography.bodySM.copyWith(
-                                color: MekaarColors.textMutedOf(context),
-                              ),
-                            )
-                          : null,
-                      trailing: Checkbox(
-                        value: isSelected,
-                        activeColor: AppColors.blue,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        onChanged: (_) => _toggleMember(contactUserId),
+                      subtitle: username.isNotEmpty ? '@$username' : null,
+                      subtitleStyle: MekaarTypography.bodySM.copyWith(
+                        color: MekaarColors.textMutedOf(context),
                       ),
-                      onTap: () => _toggleMember(contactUserId),
+                      onChanged: (_) => _toggleMember(contactUserId),
                     );
                   },
                 );

@@ -84,15 +84,33 @@ class _PopReactionState extends State<PopReaction>
       ),
     );
 
-    return GestureDetector(
-      onTap: widget.onTap,
-      onLongPress: widget.onLongPress,
-      child: context.reduceMotion
-          ? badge
-          : ScaleTransition(
-              scale: Tween<double>(begin: 0.4, end: 1).animate(curved),
-              child: badge,
-            ),
+    final scaledBadge = context.reduceMotion
+        ? badge
+        : ScaleTransition(
+            scale: Tween<double>(begin: 0.4, end: 1).animate(curved),
+            child: badge,
+          );
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: 'Reaksi ${widget.emoji}, ${widget.count}',
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: widget.onTap,
+        onLongPress: widget.onLongPress,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: 48,
+            minHeight: 48,
+          ),
+          child: Center(
+            widthFactor: 1.0,
+            heightFactor: 1.0,
+            child: scaledBadge,
+          ),
+        ),
+      ),
     );
   }
 }

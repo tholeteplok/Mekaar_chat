@@ -37,9 +37,15 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final pillBgColor =
         activeColor ?? (isDark ? const Color(0xFF1E293B) : Colors.white);
-    final textActiveColor = activeTextColor ?? MekaarColors.primaryOf(context);
+    final preferredActiveInk = MekaarColors.navActiveInkOf(context);
+    final defaultActiveInk =
+        MekaarColors.contrastRatio(preferredActiveInk, pillBgColor) >= 4.5
+            ? preferredActiveInk
+            : MekaarColors.pickContrastingInk(pillBgColor);
+    final textActiveColor = activeTextColor ?? defaultActiveInk;
     final textInactiveColor = MekaarColors.textMutedOf(context);
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
+    final effectiveTabHeight = height < 48 ? 48.0 : height;
 
     final trackColor = isDark
         ? MekaarColors.surface2Of(context).withValues(alpha: 0.60)
@@ -50,7 +56,7 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
         : Colors.black.withValues(alpha: 0.05);
 
     Widget bar = Container(
-      constraints: BoxConstraints(minHeight: height < 44 ? 44 : height),
+      constraints: BoxConstraints(minHeight: effectiveTabHeight + 6),
       margin: margin ?? const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -119,7 +125,7 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                         },
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            minHeight: (height < 44 ? 44 : height) - 6,
+                            minHeight: effectiveTabHeight,
                           ),
                           child: Center(
                             child: Row(
@@ -165,7 +171,9 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                                     badgeCount > 99 ? '99+' : '$badgeCount',
                                     style: TextStyle(
                                       color: isSelected
-                                          ? Colors.white
+                                          ? MekaarColors.pickContrastingInk(
+                                              textActiveColor,
+                                            )
                                           : textActiveColor,
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
