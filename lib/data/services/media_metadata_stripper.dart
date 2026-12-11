@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
-/// Pembersih metadata pasif (EX-08) untuk stiker & media sisipan keyboard
-/// (PNG dan WebP) tanpa melakukan decode/re-encode ulang agar animasi APNG/WebP
-/// tetap terjaga utuh.
+import 'media_compressor.dart';
+
+/// Pembersih metadata fail-closed (EX-08 / EX-08a) untuk media sisipan keyboard
+/// (PNG, WebP, JPEG, dan validasi header GIF) tanpa melempar keluar byte korup
+/// secara diam-diam.
 class MediaMetadataStripper {
   MediaMetadataStripper._();
 
@@ -23,26 +25,17 @@ class MediaMetadataStripper {
     'iTXt',
     'eXIf',
     'tIME',
+    'iCCP',
   };
 
-  /// Mendeteksi format PNG atau WebP berdasarkan magic bytes dan membuang chunk
-  /// metadata. Mengembalikan [bytes] asli apa adanya jika format tidak dikenal
-  /// (mis. GIF) atau korup (never throws).
-  static Uint8List stripKeyboardMedia(Uint8List bytes) {
-    try {
-      if (_isPng(bytes)) {
-        return stripPng(bytes);
-      }
-      if (_isWebp(bytes)) {
-        return stripWebp(bytes);
-      }
-    } catch (_) {
-      return bytes;
-    }
-    return bytes;
-  }
+  static const Set<int> _jpegStripMarkers = <int>{
+    0xE1, // APP1 (EXIF, XMP)
+    0xE2, // APP2 (ICC Profile / MPF)
+    0xED, // APP13 (Photoshop / IPTC)
+    0xFE, // COM (Comment)
+  };
 
-  static bool _isPng(Uint8List bytes) {
+  static bool isPng(Uint8List bytes) {
     if (bytes.length < _pngSignature.length) return false;
     for (var i = 0; i < _pngSignature.length; i++) {
       if (bytes[i] != _pngSignature[i]) return false;
@@ -50,7 +43,7 @@ class MediaMetadataStripper {
     return true;
   }
 
-  static bool _isWebp(Uint8List bytes) {
+  static bool isWebp(Uint8List bytes) {
     if (bytes.length < 12) return false;
     return bytes[0] == 0x52 && // R
         bytes[1] == 0x49 && // I
@@ -62,10 +55,48 @@ class MediaMetadataStripper {
         bytes[11] == 0x50; // P
   }
 
-  /// Menghapus chunk `tEXt`, `zTXt`, `iTXt`, `eXIf`, dan `tIME` dari berkas PNG.
-  /// Mengembalikan [bytes] asli jika struktur PNG korup atau tidak lengkap.
+  static bool isJpeg(Uint8List bytes) {
+    return bytes.length >= 4 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF;
+  }
+
+  static bool isGif(Uint8List bytes) {
+    if (bytes.length < 13) return false;
+    final header = String.fromCharCodes(bytes.sublist(0, 6));
+    return header == 'GIF87a' || header == 'GIF89a';
+  }
+
+  /// Mendeteksi format PNG, WebP, JPEG, atau GIF berdasarkan magic bytes dan
+  /// membuang metadata secara fail-closed. Struktur korup atau format tak dikenal
+  /// melempar [MediaSanitizationException].
+  static Uint8List stripKeyboardMedia(Uint8List bytes) {
+    if (isPng(bytes)) {
+      return stripPng(bytes);
+    }
+    if (isWebp(bytes)) {
+      return stripWebp(bytes);
+    }
+    if (isJpeg(bytes)) {
+      return stripJpeg(bytes);
+    }
+    if (isGif(bytes)) {
+      return bytes;
+    }
+    throw const MediaSanitizationException(
+      MediaCompressor.sanitizationFailedMessage,
+    );
+  }
+
+  /// Menghapus chunk `tEXt`, `zTXt`, `iTXt`, `eXIf`, `tIME`, dan `iCCP` dari PNG.
+  /// Fail-closed: melempar [MediaSanitizationException] jika struktur PNG korup.
   static Uint8List stripPng(Uint8List bytes) {
-    if (!_isPng(bytes)) return bytes;
+    if (!isPng(bytes)) {
+      throw const MediaSanitizationException(
+        MediaCompressor.sanitizationFailedMessage,
+      );
+    }
 
     try {
       final bd = ByteData.sublistView(bytes);
@@ -76,15 +107,23 @@ class MediaMetadataStripper {
       var sawIend = false;
 
       while (offset < bytes.length) {
-        if (offset + 12 > bytes.length) return bytes;
+        if (offset + 12 > bytes.length) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
+        }
 
         final chunkLength = bd.getUint32(offset, Endian.big);
         final totalChunkSize = 12 + chunkLength;
-        if (offset + totalChunkSize > bytes.length) {
-          return bytes;
+        if (totalChunkSize < 12 || offset + totalChunkSize > bytes.length) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
         }
 
-        final type = String.fromCharCodes(bytes.sublist(offset + 4, offset + 8));
+        final type = String.fromCharCodes(
+          bytes.sublist(offset + 4, offset + 8),
+        );
         if (!_pngStripChunks.contains(type)) {
           out.add(bytes.sublist(offset, offset + totalChunkSize));
         }
@@ -96,45 +135,71 @@ class MediaMetadataStripper {
         }
       }
 
-      if (!sawIend) return bytes;
+      if (!sawIend) {
+        throw const MediaSanitizationException(
+          MediaCompressor.sanitizationFailedMessage,
+        );
+      }
       return out.toBytes();
+    } on MediaSanitizationException {
+      rethrow;
     } catch (_) {
-      return bytes;
+      throw const MediaSanitizationException(
+        MediaCompressor.sanitizationFailedMessage,
+      );
     }
   }
 
-  /// Menghapus chunk `EXIF` dan `XMP ` dari kontainer WebP RIFF serta
-  /// membersihkan bit flag EXIF (0x08) & XMP (0x04) pada chunk `VP8X` jika ada.
-  /// Mengembalikan [bytes] asli jika struktur RIFF/WebP korup.
+  /// Menghapus chunk `EXIF`, `XMP `, dan `ICCP` dari kontainer WebP RIFF serta
+  /// membersihkan bit flag ICC (0x20), EXIF (0x08), dan XMP (0x04) pada `VP8X`.
+  /// Fail-closed: melempar [MediaSanitizationException] jika struktur korup.
   static Uint8List stripWebp(Uint8List bytes) {
-    if (!_isWebp(bytes)) return bytes;
+    if (!isWebp(bytes)) {
+      throw const MediaSanitizationException(
+        MediaCompressor.sanitizationFailedMessage,
+      );
+    }
 
     try {
       final bd = ByteData.sublistView(bytes);
+      final declaredRiffEnd = 8 + bd.getUint32(4, Endian.little);
+      if (declaredRiffEnd > bytes.length) {
+        throw const MediaSanitizationException(
+          MediaCompressor.sanitizationFailedMessage,
+        );
+      }
+
       final out = BytesBuilder(copy: false);
-      // Tulis placeholder header 12 byte ('RIFF' + 4 byte LE size + 'WEBP')
       out.add(bytes.sublist(0, 12));
 
       var offset = 12;
+      var chunkCount = 0;
       while (offset < bytes.length) {
-        if (offset + 8 > bytes.length) return bytes;
+        if (offset + 8 > bytes.length) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
+        }
 
         final fourCc = String.fromCharCodes(bytes.sublist(offset, offset + 4));
         final chunkSize = bd.getUint32(offset + 4, Endian.little);
         final paddedDataSize = chunkSize + (chunkSize.isOdd ? 1 : 0);
         final totalChunkSize = 8 + paddedDataSize;
 
-        if (offset + totalChunkSize > bytes.length) {
-          return bytes;
+        if (totalChunkSize < 8 || offset + totalChunkSize > bytes.length) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
         }
 
-        if (fourCc != 'EXIF' && fourCc != 'XMP ') {
+        chunkCount++;
+        if (fourCc != 'EXIF' && fourCc != 'XMP ' && fourCc != 'ICCP') {
           final chunkBytes = Uint8List.fromList(
             bytes.sublist(offset, offset + totalChunkSize),
           );
           if (fourCc == 'VP8X' && chunkSize >= 1 && chunkBytes.length >= 9) {
-            // Hapus bit EXIF (0x08) & XMP (0x04) pada byte flags pertama VP8X
-            chunkBytes[8] = chunkBytes[8] & ~0x0C;
+            // Hapus bit ICC (0x20), EXIF (0x08), dan XMP (0x04) pada byte flags VP8X
+            chunkBytes[8] = chunkBytes[8] & ~0x2C;
           }
           out.add(chunkBytes);
         }
@@ -143,14 +208,122 @@ class MediaMetadataStripper {
       }
 
       final result = out.toBytes();
-      if (result.length < 12) return bytes;
+      if (chunkCount == 0 || result.length <= 12) {
+        throw const MediaSanitizationException(
+          MediaCompressor.sanitizationFailedMessage,
+        );
+      }
 
-      // Perbarui ukuran payload RIFF (total panjang - 8 byte header 'RIFF'+size)
       final outBd = ByteData.sublistView(result);
       outBd.setUint32(4, result.length - 8, Endian.little);
       return result;
+    } on MediaSanitizationException {
+      rethrow;
     } catch (_) {
-      return bytes;
+      throw const MediaSanitizationException(
+        MediaCompressor.sanitizationFailedMessage,
+      );
+    }
+  }
+
+  /// Menghapus segmen metadata `APP1` (EXIF/XMP), `APP2` (ICC), `APP13` (IPTC),
+  /// dan `COM` dari berkas JPEG secara fail-closed.
+  static Uint8List stripJpeg(Uint8List bytes) {
+    if (!isJpeg(bytes)) {
+      throw const MediaSanitizationException(
+        MediaCompressor.sanitizationFailedMessage,
+      );
+    }
+
+    try {
+      final out = BytesBuilder(copy: false);
+      out.add(const [0xFF, 0xD8]); // SOI
+
+      var offset = 2;
+      var sawSos = false;
+      var sawEoi = false;
+
+      while (offset < bytes.length) {
+        if (bytes[offset] != 0xFF) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
+        }
+
+        while (offset < bytes.length && bytes[offset] == 0xFF) {
+          offset++;
+        }
+        if (offset >= bytes.length) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
+        }
+
+        final marker = bytes[offset++];
+        if (marker == 0xD9) {
+          // EOI
+          out.add(const [0xFF, 0xD9]);
+          sawEoi = true;
+          break;
+        }
+        if (marker == 0x00 || (marker >= 0xD0 && marker <= 0xD7) || marker == 0x01) {
+          out.add(<int>[0xFF, marker]);
+          continue;
+        }
+
+        if (offset + 2 > bytes.length) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
+        }
+        final segLen = (bytes[offset] << 8) | bytes[offset + 1];
+        if (segLen < 2 || offset + segLen > bytes.length) {
+          throw const MediaSanitizationException(
+            MediaCompressor.sanitizationFailedMessage,
+          );
+        }
+
+        if (!_jpegStripMarkers.contains(marker)) {
+          out.add(<int>[0xFF, marker]);
+          out.add(bytes.sublist(offset, offset + segLen));
+        }
+
+        offset += segLen;
+        if (marker == 0xDA) {
+          // SOS: salin entropy-coded data sampai EOI (0xFF 0xD9) atau struktur rusak
+          sawSos = true;
+          final scanStart = offset;
+          while (offset + 1 < bytes.length) {
+            if (bytes[offset] == 0xFF && bytes[offset + 1] == 0xD9) {
+              out.add(bytes.sublist(scanStart, offset + 2));
+              sawEoi = true;
+              offset += 2;
+              break;
+            }
+            offset++;
+          }
+          break;
+        }
+      }
+
+      if (!sawSos && !sawEoi) {
+        throw const MediaSanitizationException(
+          MediaCompressor.sanitizationFailedMessage,
+        );
+      }
+      if (sawSos && !sawEoi) {
+        throw const MediaSanitizationException(
+          MediaCompressor.sanitizationFailedMessage,
+        );
+      }
+
+      return out.toBytes();
+    } on MediaSanitizationException {
+      rethrow;
+    } catch (_) {
+      throw const MediaSanitizationException(
+        MediaCompressor.sanitizationFailedMessage,
+      );
     }
   }
 }

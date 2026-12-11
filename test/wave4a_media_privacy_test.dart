@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:mekaar_chat/core/constants/themes.dart';
 import 'package:mekaar_chat/data/models/message_model.dart';
 import 'package:mekaar_chat/data/services/file_export_service.dart';
+import 'package:mekaar_chat/data/services/media_compressor.dart';
 import 'package:mekaar_chat/data/services/media_metadata_stripper.dart';
 import 'package:mekaar_chat/features/chat/widgets/document_send_preview_sheet.dart';
 
@@ -112,16 +113,25 @@ void main() {
       expect(riffSize, equals(stripped.length - 8));
     });
 
-    test('Input korup & GIF dikembalikan apa adanya tanpa exception', () {
+    test('Input korup ditolak fail-closed (MediaSanitizationException) & GIF valid diteruskan', () {
       final broken = Uint8List.fromList([1, 2, 3]);
-      expect(MediaMetadataStripper.stripKeyboardMedia(broken), equals(broken));
+      expect(
+        () => MediaMetadataStripper.stripKeyboardMedia(broken),
+        throwsA(isA<MediaSanitizationException>()),
+      );
 
       final truncatedPng = Uint8List.fromList([
         137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
       ]);
-      expect(MediaMetadataStripper.stripPng(truncatedPng), equals(truncatedPng));
+      expect(
+        () => MediaMetadataStripper.stripPng(truncatedPng),
+        throwsA(isA<MediaSanitizationException>()),
+      );
 
-      final gifBytes = Uint8List.fromList(ascii.encode('GIF89a...payload'));
+      final gifBytes = Uint8List.fromList([
+        ...ascii.encode('GIF89a'),
+        1, 0, 1, 0, 0x80, 0, 0, 0x3B,
+      ]);
       expect(MediaMetadataStripper.stripKeyboardMedia(gifBytes), equals(gifBytes));
     });
   });

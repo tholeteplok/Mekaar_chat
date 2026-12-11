@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../core/utils/error_resolver.dart';
 import '../../core/utils/message_preview_resolver.dart';
 import '../../core/widgets/bubbles/bubble_media_helper.dart';
@@ -3540,26 +3541,25 @@ class ChatRepository {
   }
 
   /// Mengunggah foto avatar grup ke storage bucket 'avatars' setelah
-  /// memastikan seluruh metadata EXIF/GPS dihapus secara fail-closed (EX-04).
+  /// selalu melakukan re-encode 512/q82 fail-closed (EX-04).
   Future<String?> uploadGroupAvatar(File imageFile, String roomId) async {
     File? sanitizedFile;
     try {
       final userId = _supabaseService.currentUserId;
       if (userId == null) return null;
 
-      final fileToUpload = MediaCompressor.isAlreadySanitizedImage(imageFile)
-          ? imageFile
-          : await MediaCompressor.compressImage(
-              imageFile,
-              shredOriginal: false,
-            );
+      final fileToUpload = await MediaCompressor.compressImage(
+        imageFile,
+        shredOriginal: false,
+        maxDimension: 512,
+        qualityOverride: 82,
+      );
       if (fileToUpload.absolute.path != imageFile.absolute.path) {
         sanitizedFile = fileToUpload;
       }
 
       final bytes = await fileToUpload.readAsBytes();
-      final filename =
-          'group_${roomId}_${DateTime.now().millisecondsSinceEpoch}.jpg';
+      final filename = 'group_${const Uuid().v4()}.jpg';
       final path = '$userId/$filename';
 
       await _supabaseService.client.storage.from('avatars').uploadBinary(

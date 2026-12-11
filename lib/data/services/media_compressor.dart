@@ -20,6 +20,9 @@ class MediaSanitizationException implements Exception {
 class MediaCompressor {
   MediaCompressor._();
 
+  static const String sanitizationFailedMessage =
+      'Gagal membersihkan metadata media. Pengiriman dibatalkan.';
+
   static const int maxImageDimension = 1920;
   static const int imageQuality = 70;
   static const int pngToJpegThreshold = 500 * 1024; // 500KB
@@ -54,8 +57,7 @@ class MediaCompressor {
 
   static bool isAlreadySanitizedImage(File file) {
     final normalized = file.absolute.path;
-    return _sanitizedImagePaths.contains(normalized) ||
-        normalized.endsWith('_compressed.jpg');
+    return _sanitizedImagePaths.contains(normalized);
   }
 
   static bool isAlreadySanitizedVideo(File file) {
@@ -65,14 +67,19 @@ class MediaCompressor {
   static Future<File> compressImage(
     File file, {
     bool shredOriginal = true,
+    int? maxDimension,
+    int? qualityOverride,
   }) async {
     final ext = file.path.split('.').last.toLowerCase();
     final originalSize = await file.length();
 
-    int quality = imageQuality;
-    if (ext == 'png' && originalSize > pngToJpegThreshold) {
+    int quality = qualityOverride ?? imageQuality;
+    if (qualityOverride == null &&
+        ext == 'png' &&
+        originalSize > pngToJpegThreshold) {
       quality = 65;
     }
+    final targetDimension = maxDimension ?? maxImageDimension;
 
     final targetPath = '${file.absolute.path}_compressed.jpg';
     final XFile? result;
@@ -84,8 +91,8 @@ class MediaCompressor {
           targetPath,
           format: CompressFormat.jpeg,
           quality: quality,
-          minWidth: maxImageDimension,
-          minHeight: maxImageDimension,
+          minWidth: targetDimension,
+          minHeight: targetDimension,
           keepExif: false,
           autoCorrectionAngle: true,
         );
@@ -95,8 +102,8 @@ class MediaCompressor {
           targetPath,
           format: CompressFormat.jpeg,
           quality: quality,
-          minWidth: maxImageDimension,
-          minHeight: maxImageDimension,
+          minWidth: targetDimension,
+          minHeight: targetDimension,
           keepExif: false,
           autoCorrectionAngle: true,
         );
@@ -104,15 +111,11 @@ class MediaCompressor {
     } on MediaSanitizationException {
       rethrow;
     } catch (_) {
-      throw const MediaSanitizationException(
-        'Gagal memproses foto dengan aman. Coba lagi atau kirim sebagai Dokumen jika ingin mengirim berkas asli.',
-      );
+      throw const MediaSanitizationException(sanitizationFailedMessage);
     }
 
     if (result == null) {
-      throw const MediaSanitizationException(
-        'Gagal memproses foto dengan aman. Coba lagi atau kirim sebagai Dokumen jika ingin mengirim berkas asli.',
-      );
+      throw const MediaSanitizationException(sanitizationFailedMessage);
     }
 
     final compressedFile = File(result.path);
@@ -146,15 +149,11 @@ class MediaCompressor {
     } on MediaSanitizationException {
       rethrow;
     } catch (_) {
-      throw const MediaSanitizationException(
-        'Gagal memproses video dengan aman. Coba lagi atau kirim sebagai Dokumen jika ingin mengirim berkas asli.',
-      );
+      throw const MediaSanitizationException(sanitizationFailedMessage);
     }
 
     if (compressedFile == null) {
-      throw const MediaSanitizationException(
-        'Gagal memproses video dengan aman. Coba lagi atau kirim sebagai Dokumen jika ingin mengirim berkas asli.',
-      );
+      throw const MediaSanitizationException(sanitizationFailedMessage);
     }
 
     _sanitizedVideoPaths.add(compressedFile.absolute.path);

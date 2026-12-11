@@ -71,6 +71,16 @@ class ChatComposer extends ConsumerStatefulWidget {
     String? albumId,
   })?
   onSendMedia;
+  final Future<void> Function(
+    File file,
+    MessageType type, {
+    String? caption,
+    bool? isViewOnce,
+    String? albumId,
+    String? mediaKind,
+    bool preSanitized,
+  })?
+  onSendMediaWithMeta;
   final Future<void> Function({double? latitude, double? longitude})?
   onSendLocation;
   final Future<void> Function(int durationMinutes)? onShareLiveLocation;
@@ -101,6 +111,7 @@ class ChatComposer extends ConsumerStatefulWidget {
     this.editingMessage,
     this.onCancelEdit,
     this.onSendMedia,
+    this.onSendMediaWithMeta,
     this.onSendLocation,
     this.onShareLiveLocation,
     this.mentionCandidates = const [],
@@ -581,8 +592,44 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         path.endsWith('.3gp');
   }
 
+  Future<void> _dispatchMedia(
+    File file,
+    MessageType type, {
+    String? caption,
+    bool? isViewOnce,
+    String? albumId,
+    String? mediaKind,
+    bool preSanitized = false,
+  }) {
+    final metaHandler = widget.onSendMediaWithMeta;
+    if (metaHandler != null) {
+      return metaHandler(
+        file,
+        type,
+        caption: caption,
+        isViewOnce: isViewOnce,
+        albumId: albumId,
+        mediaKind: mediaKind,
+        preSanitized: preSanitized,
+      );
+    }
+    final fallbackHandler = widget.onSendMedia;
+    if (fallbackHandler != null) {
+      return fallbackHandler(
+        file,
+        type,
+        caption: caption,
+        isViewOnce: isViewOnce,
+        albumId: albumId,
+      );
+    }
+    return Future.value();
+  }
+
   Future<void> _pickMediaFromGallery() async {
-    if (widget.onSendMedia == null) return;
+    if (widget.onSendMedia == null && widget.onSendMediaWithMeta == null) {
+      return;
+    }
     try {
       final pickedList = await _picker.pickMultipleMedia(
         limit: MediaAttachmentLimits.maxImagesPerBatch,
@@ -618,7 +665,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         if (mounted) {
           setState(() => _uploadStatusText = 'Mengirim video...');
         }
-        await widget.onSendMedia!(compressed, MessageType.video);
+        await _dispatchMedia(compressed, MessageType.video, preSanitized: true);
         return;
       }
 
@@ -710,12 +757,13 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                 'Mengirim ${i + 1}/${result.files.length}...',
           );
         }
-        await widget.onSendMedia!(
+        await _dispatchMedia(
           result.files[i],
           MessageType.image,
           caption: i == 0 ? result.caption : null,
           isViewOnce: result.files.length == 1 ? result.isViewOnce : false,
           albumId: albumId,
+          preSanitized: true,
         );
       }
     } on MediaSanitizationException catch (e) {
@@ -873,10 +921,14 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         if (mounted) {
           setState(() => _uploadStatusText = 'Mengirim video...');
         }
-        await widget.onSendMedia!(compressed, MessageType.video);
-      } catch (e) {
+        await _dispatchMedia(compressed, MessageType.video, preSanitized: true);
+      } on MediaSanitizationException catch (e) {
         if (mounted) {
-          MekaarSnackbar.error(context, 'Gagal memproses video: $e');
+          MekaarSnackbar.error(context, e.message);
+        }
+      } catch (_) {
+        if (mounted) {
+          MekaarSnackbar.error(context, MediaCompressor.sanitizationFailedMessage);
         }
       } finally {
         if (mounted) setState(() => _isUploading = false);
@@ -902,15 +954,20 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         if (previewResult == null || !mounted) return;
 
         setState(() => _isUploading = true);
-        await widget.onSendMedia!(
+        await _dispatchMedia(
           previewResult.file,
           MessageType.image,
           caption: previewResult.caption,
           isViewOnce: previewResult.isViewOnce,
+          preSanitized: true,
         );
-      } catch (e) {
+      } on MediaSanitizationException catch (e) {
         if (mounted) {
-          MekaarSnackbar.error(context, 'Gagal memproses foto: $e');
+          MekaarSnackbar.error(context, e.message);
+        }
+      } catch (_) {
+        if (mounted) {
+          MekaarSnackbar.error(context, MediaCompressor.sanitizationFailedMessage);
         }
       } finally {
         if (mounted) setState(() => _isUploading = false);
@@ -1455,7 +1512,10 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
   Future<void> _handleKeyboardContentInserted(
     KeyboardInsertedContent content,
   ) async {
-    if (!widget.enabled || widget.onSendMedia == null) return;
+    if (!widget.enabled ||
+        (widget.onSendMedia == null && widget.onSendMediaWithMeta == null)) {
+      return;
+    }
 
     try {
       setState(() => _isUploading = true);
@@ -1483,18 +1543,49 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         return;
       }
 
-      final ext = content.mimeType.contains('gif')
-          ? 'gif'
-          : (content.mimeType.contains('webp') ? 'webp' : 'png');
-
+      final mime = content.mimeType.toLowerCase();
       final tempDir = await getTemporaryDirectory();
-      final tempFile = File(
-        '${tempDir.path}/gboard_${DateTime.now().millisecondsSinceEpoch}.$ext',
-      );
+      final stamp = DateTime.now().millisecondsSinceEpoch;
+
+      if (MediaMetadataStripper.isJpeg(bytes) ||
+          mime.contains('jpeg') ||
+          mime.contains('jpg')) {
+        final strippedJpeg = MediaMetadataStripper.stripJpeg(bytes);
+        final rawTemp = File('${tempDir.path}/kb_photo_$stamp.jpg');
+        await rawTemp.writeAsBytes(strippedJpeg);
+        final sanitizedFile = await MediaCompressor.compressImage(
+          rawTemp,
+          shredOriginal: true,
+        );
+        await _dispatchMedia(
+          sanitizedFile,
+          MessageType.image,
+          isViewOnce: false,
+          preSanitized: true,
+        );
+        return;
+      }
+
       final sanitized = MediaMetadataStripper.stripKeyboardMedia(bytes);
+      final isGif = MediaMetadataStripper.isGif(bytes) || mime.contains('gif');
+      final isWebp =
+          MediaMetadataStripper.isWebp(bytes) || mime.contains('webp');
+      final ext = isGif ? 'gif' : (isWebp ? 'webp' : 'png');
+      final kind = isGif ? 'gif' : 'sticker';
+
+      final tempFile = File('${tempDir.path}/gboard_$stamp.$ext');
       await tempFile.writeAsBytes(sanitized);
 
-      await widget.onSendMedia!(tempFile, MessageType.image, isViewOnce: false);
+      await _dispatchMedia(
+        tempFile,
+        MessageType.image,
+        isViewOnce: false,
+        mediaKind: kind,
+      );
+    } on MediaSanitizationException catch (e) {
+      if (mounted) {
+        MekaarSnackbar.error(context, e.message);
+      }
     } catch (e) {
       if (mounted) {
         MekaarSnackbar.error(

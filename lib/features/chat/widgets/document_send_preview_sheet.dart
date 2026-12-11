@@ -16,6 +16,7 @@ class DocumentDraftItem {
   final File file;
   final String fileName;
   final int fileSize;
+  final List<int>? headerBytes;
 
   static const Set<String> _convertibleImageMimes = {
     'image/jpeg',
@@ -23,6 +24,11 @@ class DocumentDraftItem {
     'image/heic',
     'image/heif',
     'image/webp',
+    'image/gif',
+    'image/bmp',
+    'image/x-ms-bmp',
+    'image/tiff',
+    'image/avif',
   };
 
   static const Set<String> _convertibleImageExts = {
@@ -32,6 +38,11 @@ class DocumentDraftItem {
     'heic',
     'heif',
     'webp',
+    'gif',
+    'bmp',
+    'tif',
+    'tiff',
+    'avif',
   };
 
   static const Set<String> _convertibleVideoMimes = {
@@ -39,6 +50,10 @@ class DocumentDraftItem {
     'video/quicktime',
     'video/3gpp',
     'video/x-matroska',
+    'video/webm',
+    'video/x-msvideo',
+    'video/avi',
+    'video/x-m4v',
   };
 
   static const Set<String> _convertibleVideoExts = {
@@ -46,12 +61,16 @@ class DocumentDraftItem {
     'mov',
     '3gp',
     'mkv',
+    'webm',
+    'avi',
+    'm4v',
   };
 
   const DocumentDraftItem({
     required this.file,
     required this.fileName,
     required this.fileSize,
+    this.headerBytes,
   });
 
   String get _lowerExt {
@@ -60,7 +79,111 @@ class DocumentDraftItem {
     return fileName.substring(idx + 1).toLowerCase();
   }
 
+  List<int>? _effectiveHeaderBytes() {
+    if (headerBytes != null) return headerBytes;
+    try {
+      if (!file.existsSync()) return null;
+      final raf = file.openSync(mode: FileMode.read);
+      try {
+        return raf.readSync(32);
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _matchesAsciiAt(List<int> h, int offset, String sig) {
+    if (h.length < offset + sig.length) return false;
+    for (var i = 0; i < sig.length; i++) {
+      if (h[offset + i] != sig.codeUnitAt(i)) return false;
+    }
+    return true;
+  }
+
+  static bool _isImageMagicBytes(List<int> h) {
+    if (h.length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF) {
+      return true; // JPEG
+    }
+    if (h.length >= 8 &&
+        h[0] == 0x89 &&
+        h[1] == 0x50 &&
+        h[2] == 0x4E &&
+        h[3] == 0x47 &&
+        h[4] == 0x0D &&
+        h[5] == 0x0A &&
+        h[6] == 0x1A &&
+        h[7] == 0x0A) {
+      return true; // PNG
+    }
+    if (_matchesAsciiAt(h, 0, 'GIF87a') || _matchesAsciiAt(h, 0, 'GIF89a')) {
+      return true; // GIF
+    }
+    if (_matchesAsciiAt(h, 0, 'RIFF') && _matchesAsciiAt(h, 8, 'WEBP')) {
+      return true; // WebP
+    }
+    if (h.length >= 2 && h[0] == 0x42 && h[1] == 0x4D) {
+      return true; // BMP
+    }
+    if (h.length >= 4 &&
+        ((h[0] == 0x49 && h[1] == 0x49 && h[2] == 0x2A && h[3] == 0x00) ||
+            (h[0] == 0x4D && h[1] == 0x4D && h[2] == 0x00 && h[3] == 0x2A))) {
+      return true; // TIFF
+    }
+    if (_matchesAsciiAt(h, 4, 'ftyp') && h.length >= 12) {
+      final brand = String.fromCharCodes(h.sublist(8, 12));
+      const imageBrands = {
+        'heic',
+        'heix',
+        'hevc',
+        'hevx',
+        'mif1',
+        'msf1',
+        'avif',
+        'avis',
+      };
+      if (imageBrands.contains(brand)) return true;
+    }
+    return false;
+  }
+
+  static bool _isVideoMagicBytes(List<int> h) {
+    if (h.length >= 4 &&
+        h[0] == 0x1A &&
+        h[1] == 0x45 &&
+        h[2] == 0xDF &&
+        h[3] == 0xA3) {
+      return true; // WebM / MKV
+    }
+    if (_matchesAsciiAt(h, 0, 'RIFF') && _matchesAsciiAt(h, 8, 'AVI ')) {
+      return true; // AVI
+    }
+    if (_matchesAsciiAt(h, 4, 'ftyp') && h.length >= 12) {
+      final brand = String.fromCharCodes(h.sublist(8, 12));
+      const videoBrands = {
+        'mp41',
+        'mp42',
+        'isom',
+        'iso2',
+        'avc1',
+        'M4V ',
+        'qt  ',
+        '3gp4',
+        '3gp5',
+        '3gp6',
+        '3g2a',
+      };
+      if (videoBrands.contains(brand)) return true;
+    }
+    return false;
+  }
+
   bool get isConvertibleImage {
+    final h = _effectiveHeaderBytes();
+    if (h != null && _isImageMagicBytes(h)) {
+      return true;
+    }
     final mime = lookupMimeType(fileName)?.toLowerCase();
     if (mime != null) {
       return _convertibleImageMimes.contains(mime);
@@ -69,6 +192,10 @@ class DocumentDraftItem {
   }
 
   bool get isConvertibleVideo {
+    final h = _effectiveHeaderBytes();
+    if (h != null && _isVideoMagicBytes(h)) {
+      return true;
+    }
     final mime = lookupMimeType(fileName)?.toLowerCase();
     if (mime != null) {
       return _convertibleVideoMimes.contains(mime);

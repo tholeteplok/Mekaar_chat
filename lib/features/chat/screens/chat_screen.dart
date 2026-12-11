@@ -1474,6 +1474,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     String? caption,
     bool? isViewOnce,
     String? albumId,
+    String? mediaKind,
+    bool preSanitized = false,
   }) => ChatMediaHandler.sendMedia(
     context,
     ref: ref,
@@ -1484,6 +1486,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     type: type,
     caption: caption,
     isViewOnce: isViewOnce ?? _isViewOnce,
+    mediaKind: mediaKind,
+    preSanitized: preSanitized,
     albumId: albumId,
     replyMessage: _replyMessage,
     autoDeleteHours: _autoDeleteHours,
@@ -2287,6 +2291,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   _textController.clear();
                 },
                 onSendMedia: _handleSendMedia,
+                onSendMediaWithMeta: _handleSendMedia,
                 onSendLocation: _handleSendLocation,
                 onShareLiveLocation: _handleShareLiveLocation,
                 onRestoreE2ee: () => _showE2eeRestoreBottomSheet(context),

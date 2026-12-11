@@ -36,6 +36,15 @@ class ChatBottomArea extends ConsumerWidget {
     bool? isViewOnce,
     String? albumId,
   }) onSendMedia;
+  final Future<void> Function(
+    File file,
+    MessageType type, {
+    String? caption,
+    bool? isViewOnce,
+    String? albumId,
+    String? mediaKind,
+    bool preSanitized,
+  })? onSendMediaWithMeta;
   final Future<void> Function({double? latitude, double? longitude})?
   onSendLocation;
   final Future<void> Function(int durationMinutes)? onShareLiveLocation;
@@ -63,6 +72,7 @@ class ChatBottomArea extends ConsumerWidget {
     required this.onCancelReply,
     required this.onCancelEdit,
     required this.onSendMedia,
+    this.onSendMediaWithMeta,
     this.onSendLocation,
     this.onShareLiveLocation,
     this.onEmojiPanelVisibilityChanged,
@@ -148,6 +158,7 @@ class ChatBottomArea extends ConsumerWidget {
         onCancelReply: onCancelReply,
         onCancelEdit: onCancelEdit,
         onSendMedia: onSendMedia,
+        onSendMediaWithMeta: onSendMediaWithMeta,
         onSendLocation: onSendLocation,
         onShareLiveLocation: onShareLiveLocation,
       );
