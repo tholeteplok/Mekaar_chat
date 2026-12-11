@@ -45,6 +45,8 @@ export default function AuditLogsPage() {
     { value: "ENABLE_LEGAL_HOLD", label: "AKTIFKAN LEGAL HOLD" },
     { value: "DISABLE_LEGAL_HOLD", label: "NONAKTIFKAN LEGAL HOLD" },
     { value: "UPDATE_REPORT_STATUS", label: "UBAH STATUS LAPORAN" },
+    { value: "SET_ADMIN", label: "BERIKAN ADMIN" },
+    { value: "REVOKE_ADMIN", label: "CABUT ADMIN" },
     { value: "PURGE", label: "PEMBERSIHAN" },
   ];
 

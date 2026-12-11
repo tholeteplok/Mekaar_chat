@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Users, Search, Ban, Scale, ShieldAlert, ShieldCheck, RefreshCw, X, Mail } from "lucide-react";
+import { Users, Search, Ban, Scale, ShieldAlert, ShieldCheck, ShieldOff, RefreshCw, X, Mail } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -154,6 +154,43 @@ export default function UsersManagementPage() {
       fetchUsers(searchQuery);
     } catch (err: any) {
       alert(err?.message || "Gagal mencabut pembekuan akun.");
+    }
+  };
+
+  const handleToggleAdmin = async (user: UserProfileItem) => {
+    const label = user.display_name || user.full_name || user.username || user.id;
+    const nextAdmin = !user.is_admin;
+    const defaultReason = nextAdmin
+      ? "Pemberian hak administrator"
+      : "Pencabutan hak administrator";
+    const reason = window.prompt(
+      `${nextAdmin ? "Berikan" : "Cabut"} hak administrator untuk ${label}?\nMasukkan alasan (wajib dicatat di Log Audit):`,
+      defaultReason
+    );
+    if (reason === null) return;
+
+    try {
+      const res = await fetch("/api/admin/set-admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          targetUserId: user.id,
+          isAdmin: nextAdmin,
+          reason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Gagal mengubah peran administrator.");
+      }
+      alert(
+        nextAdmin
+          ? "Hak administrator berhasil diberikan dan dicatat ke Catatan Audit."
+          : "Hak administrator berhasil dicabut dan dicatat ke Catatan Audit."
+      );
+      fetchUsers(searchQuery);
+    } catch (err: any) {
+      alert(err?.message || "Gagal mengubah peran administrator.");
     }
   };
 
@@ -348,6 +385,26 @@ export default function UsersManagementPage() {
                           <span>Cabut Beku</span>
                         </Button>
                       )}
+
+                      {/* Tombol Ubah Peran Admin (T-P1-6) */}
+                      <Button
+                        variant={user.is_admin ? "outline" : "secondary"}
+                        size="sm"
+                        onClick={() => handleToggleAdmin(user)}
+                        className="text-xs"
+                      >
+                        {user.is_admin ? (
+                          <>
+                            <ShieldOff className="w-3.5 h-3.5 mr-1" />
+                            <span>Cabut Admin</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="w-3.5 h-3.5 mr-1" />
+                            <span>Jadikan Admin</span>
+                          </>
+                        )}
+                      </Button>
                     </div>
                   </TableCell>
                 </TableRow>

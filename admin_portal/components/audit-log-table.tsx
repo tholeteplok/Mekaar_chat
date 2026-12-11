@@ -20,7 +20,9 @@ export interface AuditLogItem {
     | "ENABLE_LEGAL_HOLD"
     | "DISABLE_LEGAL_HOLD"
     | "PURGE"
-    | "UPDATE_REPORT_STATUS";
+    | "UPDATE_REPORT_STATUS"
+    | "SET_ADMIN"
+    | "REVOKE_ADMIN";
   target_user_id: string;
   reason: string;
   ip_address: string | null;
@@ -47,6 +49,8 @@ export function AuditLogTable({ logs, loading }: AuditLogTableProps) {
     DISABLE_LEGAL_HOLD: "secondary",
     PURGE: "warning",
     UPDATE_REPORT_STATUS: "default",
+    SET_ADMIN: "warning",
+    REVOKE_ADMIN: "destructive",
   };
 
   const getActionLabel = (action: string) => {
@@ -63,6 +67,10 @@ export function AuditLogTable({ logs, loading }: AuditLogTableProps) {
         return "PEMBERSIHAN DATA";
       case "UPDATE_REPORT_STATUS":
         return "UBAH STATUS LAPORAN";
+      case "SET_ADMIN":
+        return "BERIKAN ADMIN";
+      case "REVOKE_ADMIN":
+        return "CABUT ADMIN";
       default:
         return action;
     }
