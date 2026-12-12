@@ -54,15 +54,78 @@ class _InMemoryVaultDb extends Fake implements Database {
   }
 }
 
+class _FakeFunctionsClient extends Fake implements FunctionsClient {
+  @override
+  Future<FunctionResponse> invoke(
+    String functionName, {
+    Map<String, String>? headers,
+    Object? body,
+    Iterable<MultipartFile>? files,
+    Map<String, dynamic>? queryParameters,
+    HttpMethod method = HttpMethod.post,
+    String? region,
+    Future<void>? abortSignal,
+  }) async {
+    if (functionName == 'login-with-username') {
+      return FunctionResponse(
+        status: 200,
+        data: {
+          'session': {
+            'refresh_token': 'refresh_token_uidB',
+          },
+        },
+      );
+    }
+    return FunctionResponse(status: 404, data: {'error': 'Unknown function'});
+  }
+}
+
+class _FakeGoTrueClient extends Fake implements GoTrueClient {
+  User? _currentUser;
+
+  @override
+  User? get currentUser => _currentUser;
+
+  @override
+  Future<AuthResponse> setSession(
+    String refreshToken, {
+    String? accessToken,
+  }) async {
+    _currentUser = User(
+      id: 'uidB',
+      appMetadata: const {'provider': 'email'},
+      userMetadata: const {'username': 'user_b'},
+      aud: 'authenticated',
+      createdAt: '2026-12-12T00:00:00Z',
+    );
+    return AuthResponse(user: _currentUser);
+  }
+}
+
+class _FakeSupabaseClient extends Fake implements SupabaseClient {
+  final _FakeFunctionsClient fakeFunctions = _FakeFunctionsClient();
+  final _FakeGoTrueClient fakeAuth = _FakeGoTrueClient();
+
+  @override
+  FunctionsClient get functions => fakeFunctions;
+
+  @override
+  GoTrueClient get auth => fakeAuth;
+}
+
 class _FakeSupabaseService extends Fake implements SupabaseService {
-  final String _uid;
-  _FakeSupabaseService(this._uid);
+  final String? _uid;
+  final _FakeSupabaseClient? _client;
+  _FakeSupabaseService(this._uid, [this._client]);
 
   @override
-  String? get currentUserId => _uid;
+  String? get currentUserId => _client?.fakeAuth.currentUser?.id ?? _uid;
 
   @override
-  User? get currentUser => null;
+  User? get currentUser => _client?.fakeAuth.currentUser;
+
+  @override
+  SupabaseClient get client => _client!;
 }
 
 void main() {
@@ -237,6 +300,49 @@ void main() {
       expect(migratedFileA.existsSync(), isFalse);
       expect(fileB.existsSync(), isTrue);
       expect(scopedDbFileB.existsSync(), isTrue);
+    });
+
+    test('T-E3-3 regresi: login akun B pasca upgrade lewat alur login tidak mewarisi PIN legacy akun A', () async {
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'duress_pin_hash': 'saltD:hashD',
+        'e2ee_identity_private_v1_uidA': 'privA',
+        'vault_pinless_master_unlock_v1': '{"db_key":"legacy","aegis_key_b64":"legacy"}',
+        'sqlcipher_vault_master_salt_v2': 'c2FsdEE=',
+      });
+      SharedPreferences.setMockInitialValues({
+        'has_pin_set': true,
+        'cached_profile_uidA': '{"id":"uidA"}',
+        'mekaar_vault_pin_lock_enabled': false,
+      });
+
+      final fakeClient = _FakeSupabaseClient();
+      final repoB = AuthRepository(_FakeSupabaseService(null, fakeClient));
+
+      // Masuk melalui metode login publik produksi (bukan memanggil fungsi pembersih langsung)
+      final signedInUser = await repoB.signInWithUsernameOrEmail(
+        'user_b',
+        'PassB123!',
+      );
+      expect(signedInUser?.id, equals('uidB'));
+
+      // Pembersihan material legacy selesai sebelum penulisan kepemilikan baru
+      final storage = MekaarSecureStorage.instance;
+      expect(await storage.read(key: 'pin_hash'), isNull);
+      expect(await storage.read(key: 'pin_hash_uidB'), isNull);
+      expect(await storage.read(key: 'vault_pinless_master_unlock_v1'), isNull);
+      expect(await storage.read(key: 'vault_pinless_master_unlock_v1_uidB'), isNull);
+
+      expect(await repoB.isPINSet(), isFalse);
+      expect(await repoB.validatePIN('123456'), isFalse);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getBool('has_pin_set'), isNull);
+      expect(prefs.getString('last_local_auth_user_id'), equals('uidB'));
+
+      final vaultLockB = VaultPinLockNotifier(prefs, 'uidB');
+      await vaultLockB.initialized;
+      expect(vaultLockB.state, isTrue);
     });
   });
 }
