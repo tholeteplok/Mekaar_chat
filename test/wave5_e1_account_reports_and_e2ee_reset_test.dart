@@ -270,7 +270,7 @@ void main() {
           'supabase/probes/probe_eksekusi_gelombang5_e1_2026-12-11.sql',
         ).readAsStringSync();
         expect(probeSql, contains('anonim parsial >12 bulan terhapus'));
-        expect(probeSql, contains('dua pengguna aktif >12 bulan selamat'));
+        expect(probeSql, contains('belum teranonimkan >12 bulan selamat'));
       },
     );
 
@@ -508,6 +508,32 @@ void main() {
           'supabase/functions/delete-account/index.ts',
         ).readAsStringSync();
         expect(ts, isNot(contains('cf-connecting-ip')));
+      },
+    );
+
+    test(
+      'T-9: Kedua probe repo diselaraskan ke versi kanonis + cek Bagian 0 T-2 & double-encode T-5',
+      () {
+        final probeE1 = File(
+          'supabase/probes/probe_eksekusi_gelombang5_e1_2026-12-11.sql',
+        ).readAsStringSync();
+        expect(probeE1, contains('pin_hash'));
+        expect(probeE1, contains("'normal'"));
+        expect(probeE1, isNot(contains("'direct'")));
+        expect(probeE1, contains('ON CONFLICT'));
+        expect(probeE1, contains("session_user IN (%postgres%"));
+        expect(probeE1, contains('resolve_suspended_user_by_google_sub(text)'));
+        expect(probeE1, contains('v_purge_fixture_ok'));
+
+        final probeB = File(
+          'supabase/probes/probe_bagian_b_server_2026-12-12.sql',
+        ).readAsStringSync();
+        expect(probeB, contains('pin_hash'));
+        expect(probeB, contains('ON CONFLICT'));
+        expect(probeB, contains('blobs/a%2520b.bin'));
+        expect(probeB, contains('blobs/a%20b.bin'));
+        expect(probeB, contains('filter_unheld_chat_media_paths(text[],boolean)'));
+        expect(probeB, contains('v_deleted_ok'));
       },
     );
   });

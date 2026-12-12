@@ -1,8 +1,12 @@
 -- ============================================================================
--- PROBE SQL — BAGIAN B SERVER (B-1 & B-9, Migrasi 152)
+-- PROBE SQL KANONIS — BAGIAN B & PENUTUP SERVER (B-1, B-9, T-1..T-6, 150-156)
+-- Kanonis 12 Des 2026 penutup T-9: fixture revisi-2 kanonis (pin_hash='',
+-- username dipin, ON CONFLICT, room_type='normal'/'group'), Bagian 0 prasyarat
+-- 150-156 eksplisit, penjaga anti-bacaan-palsu pada seluruh assert, &
+-- skenario double-encode T-5 (blobs/a%2520b.bin -> blobs/a%20b.bin).
 -- ============================================================================
 -- Prasyarat sebelum menempel skrip ini ke SQL Editor Supabase:
---   1. Migrasi 149, 150, 151, dan 152 sudah dijalankan dan live.
+--   1. Migrasi 149 sampai 156 sudah dijalankan dan live sesuai urutan.
 --   2. Dijalankan dengan peran postgres / supabase_admin di SQL Editor.
 --   3. Seluruh skrip dibungkus BEGIN ... ROLLBACK sehingga aman tanpa residu data.
 --   4. Pengujian balapan 2-sesi konkurensi nyata tidak dapat dilakukan dalam satu
@@ -35,34 +39,102 @@ DECLARE
   v_msg_soft_left UUID := gen_random_uuid();
   v_msg_hold_rx UUID := gen_random_uuid();
   v_msg_enc_del UUID := gen_random_uuid();
+  v_msg_double_enc_del UUID := gen_random_uuid();
   v_msg_enc_shared_del UUID := gen_random_uuid();
   v_msg_enc_shared_hold UUID := gen_random_uuid();
 
   v_def_delete TEXT;
   v_def_hold TEXT;
+  v_def_purge TEXT;
+  v_def_verify TEXT;
   v_res JSONB;
   v_rx JSONB;
   v_filtered TEXT[];
+  v_filtered_decoded TEXT[];
   v_setup_ok BOOLEAN := false;
   v_deleted_ok BOOLEAN := false;
   v_anon_exec BOOLEAN;
   v_auth_exec BOOLEAN;
 BEGIN
   -- --------------------------------------------------------------------------
+  -- Bagian 0: Prasyarat migrasi 150-156 live (eksplisit, sebelum dinilai)
+  -- --------------------------------------------------------------------------
+  BEGIN
+    IF to_regclass('public.suspended_delete_attempts') IS NOT NULL
+       AND to_regprocedure('public.check_and_record_suspended_delete_attempt(text,text,integer,integer)') IS NOT NULL THEN
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 150 live: tabel+fungsi rate-limit ada', 'PASS', 'suspended_delete_attempts + check_and_record_suspended_delete_attempt ditemukan');
+    ELSE
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 150 live: tabel+fungsi rate-limit ada', 'FAIL', 'Tidak ditemukan — migrasi 150 belum live; itu prasyarat, bukan cacat produk');
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 150 live: tabel+fungsi rate-limit ada', 'FAIL', SQLERRM);
+  END;
+
+  BEGIN
+    IF to_regprocedure('public.purge_anonymized_user_reports()') IS NOT NULL THEN
+      SELECT pg_get_functiondef('public.purge_anonymized_user_reports()'::regprocedure) INTO v_def_purge;
+      IF v_def_purge ILIKE '%reporter_id IS NULL OR reported_user_id IS NULL%'
+         AND v_def_purge ILIKE '%session_user IN (%postgres%' THEN
+        INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'PASS', 'Definisi purge memuat predikat OR & penjaga postgres/supabase_admin');
+      ELSE
+        INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'FAIL', 'Predikat OR (151) atau penjaga postgres B-8 (154) belum aktif');
+      END IF;
+    ELSE
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'FAIL', 'purge_anonymized_user_reports() tidak ditemukan');
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'FAIL', SQLERRM);
+  END;
+
+  BEGIN
+    IF to_regprocedure('public.decode_uri_component_once(text)') IS NOT NULL
+       AND to_regprocedure('public.filter_unheld_chat_media_paths(text[],boolean)') IS NOT NULL THEN
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 152+155 live: helper decode+filter signature (text[],boolean) ada', 'PASS', 'decode_uri_component_once + filter_unheld_chat_media_paths(text[],boolean) ditemukan');
+    ELSE
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 152+155 live: helper decode+filter signature (text[],boolean) ada', 'FAIL', 'Helper 152/155 tidak lengkap — FAIL B-1/B-9/T-5 adalah prasyarat, bukan cacat produk');
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 152+155 live: helper decode+filter signature (text[],boolean) ada', 'FAIL', SQLERRM);
+  END;
+
+  BEGIN
+    IF to_regprocedure('public.resolve_suspended_user_by_google_sub(text)') IS NOT NULL
+       AND to_regprocedure('public.verify_suspended_user_password(text,text)') IS NOT NULL THEN
+      SELECT pg_get_functiondef('public.verify_suspended_user_password(text,text)'::regprocedure) INTO v_def_verify;
+      IF position('$2a$10$' IN v_def_verify) > 0 AND position('$2a$06$' IN v_def_verify) = 0 THEN
+        INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 153+156 live: Google sub-first & dummy bcrypt cost 10', 'PASS', 'resolve_suspended_user_by_google_sub(text) ada & dummy salt $2a$10$');
+      ELSE
+        INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 153+156 live: Google sub-first & dummy bcrypt cost 10', 'FAIL', 'verify_suspended_user_password belum memakai dummy salt $2a$10$ (156)');
+      END IF;
+    ELSE
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 153+156 live: Google sub-first & dummy bcrypt cost 10', 'FAIL', 'resolve_suspended_user_by_google_sub / verify_suspended_user_password tidak ditemukan');
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 153+156 live: Google sub-first & dummy bcrypt cost 10', 'FAIL', SQLERRM);
+  END;
+
+  -- --------------------------------------------------------------------------
   -- Setup fixture terisolasi di dalam ROLLBACK
   -- --------------------------------------------------------------------------
   BEGIN
-    INSERT INTO auth.users (id, email, raw_app_meta_data, created_at, updated_at)
+    INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
     VALUES
-      (v_u_del,   'probe.b.del.'   || replace(v_u_del::text, '-', '')   || '@mekaar.test', '{"provider":"email"}'::jsonb, now(), now()),
-      (v_u_peer,  'probe.b.peer.'  || replace(v_u_peer::text, '-', '')  || '@mekaar.test', '{"provider":"email"}'::jsonb, now(), now()),
-      (v_u_hold,  'probe.b.hold.'  || replace(v_u_hold::text, '-', '')  || '@mekaar.test', '{"provider":"email"}'::jsonb, now(), now());
+      (v_u_del,   'probe.b.del.'   || replace(v_u_del::text, '-', '')   || '@mekaar.test', extensions.crypt('PassDel123!', extensions.gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
+      (v_u_peer,  'probe.b.peer.'  || replace(v_u_peer::text, '-', '')  || '@mekaar.test', extensions.crypt('PassPeer123!', extensions.gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now()),
+      (v_u_hold,  'probe.b.hold.'  || replace(v_u_hold::text, '-', '')  || '@mekaar.test', extensions.crypt('PassHold123!', extensions.gen_salt('bf')), now(), '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, now(), now())
+    ON CONFLICT (id) DO NOTHING;
 
-    INSERT INTO public.profiles (id, username, email, legal_hold_active, is_suspended)
+    INSERT INTO public.profiles (id, username, email, pin_hash, legal_hold_active, is_suspended)
     VALUES
-      (v_u_del,   'pb_del_'   || substr(v_u_del::text, 1, 8),   'probe.b.del.'   || replace(v_u_del::text, '-', '')   || '@mekaar.test', false, false),
-      (v_u_peer,  'pb_peer_'  || substr(v_u_peer::text, 1, 8),  'probe.b.peer.'  || replace(v_u_peer::text, '-', '')  || '@mekaar.test', false, false),
-      (v_u_hold,  'pb_hold_'  || substr(v_u_hold::text, 1, 8),  'probe.b.hold.'  || replace(v_u_hold::text, '-', '')  || '@mekaar.test', true,  false);
+      (v_u_del,   'pb_del_'   || substr(v_u_del::text, 1, 8),   'probe.b.del.'   || replace(v_u_del::text, '-', '')   || '@mekaar.test', '', false, false),
+      (v_u_peer,  'pb_peer_'  || substr(v_u_peer::text, 1, 8),  'probe.b.peer.'  || replace(v_u_peer::text, '-', '')  || '@mekaar.test', '', false, false),
+      (v_u_hold,  'pb_hold_'  || substr(v_u_hold::text, 1, 8),  'probe.b.hold.'  || replace(v_u_hold::text, '-', '')  || '@mekaar.test', '', true,  false)
+    ON CONFLICT (id) DO UPDATE
+      SET username = EXCLUDED.username,
+          email = EXCLUDED.email,
+          pin_hash = EXCLUDED.pin_hash,
+          legal_hold_active = EXCLUDED.legal_hold_active,
+          is_suspended = EXCLUDED.is_suspended;
 
     INSERT INTO public.chat_rooms (id, room_type, created_by)
     VALUES
@@ -124,6 +196,15 @@ BEGIN
         '{}'::jsonb
       ),
       (
+        v_msg_double_enc_del,
+        v_room_media,
+        v_u_del,
+        'Media double-encode T-5 khusus hapus',
+        'https://example.supabase.co/storage/v1/object/public/chat-media/blobs/a%2520b.bin?token=xyz',
+        'file',
+        '{}'::jsonb
+      ),
+      (
         v_msg_enc_shared_del,
         v_room_media,
         v_u_del,
@@ -149,7 +230,7 @@ BEGIN
   END;
 
   -- --------------------------------------------------------------------------
-  -- B-1: Kunci deterministik & filter_unheld_chat_media_paths
+  -- B-1: Kunci deterministik & admin_set_legal_hold
   -- --------------------------------------------------------------------------
   BEGIN
     SELECT pg_get_functiondef('public.delete_account_atomic(uuid)'::regprocedure) INTO v_def_delete;
@@ -185,7 +266,7 @@ BEGIN
   -- --------------------------------------------------------------------------
   BEGIN
     IF NOT v_deleted_ok THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', format('delete_account_atomic gagal: %s', v_res));
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', format('Fixture/setup atau delete_account_atomic gagal (%s) — skenario tidak menilai produk, bukan bukti cacat', v_res));
     ELSE
       SELECT reactions INTO v_rx FROM public.messages WHERE id = v_msg_no_part;
       IF v_rx::text LIKE '%' || v_u_del::text || '%' THEN
@@ -207,7 +288,7 @@ BEGIN
 
   BEGIN
     IF NOT v_deleted_ok THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi Hold', 'reaksi pada pesan ber-legal-hold dipertahankan utuh', 'FAIL', format('delete_account_atomic gagal: %s', v_res));
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi Hold', 'reaksi pada pesan ber-legal-hold dipertahankan utuh', 'FAIL', format('Fixture/setup atau delete_account_atomic gagal (%s) — skenario tidak menilai produk, bukan bukti cacat', v_res));
     ELSE
       SELECT reactions INTO v_rx FROM public.messages WHERE id = v_msg_hold_rx;
       IF NOT COALESCE((v_rx->'❤️') ? v_u_del::text, false) OR NOT COALESCE((v_rx->'❤️') ? v_u_hold::text, false) THEN
@@ -221,7 +302,7 @@ BEGIN
   END;
 
   -- --------------------------------------------------------------------------
-  -- B-9b & B-1: Percent-decoding media paths + silang-encoding + validasi ulang
+  -- B-9b, B-1, & T-5: Single-pass decoding media paths + silang-encoding + double-encode
   -- --------------------------------------------------------------------------
   BEGIN
     IF public.decode_uri_component_once('blobs/folder%2Ffoto%201%20%C3%A9.bin') <> 'blobs/folder/foto 1 é.bin'
@@ -236,54 +317,71 @@ BEGIN
 
   BEGIN
     IF NOT v_deleted_ok THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode %20/%2F & lindungi referensi encoding berbeda', 'FAIL', format('delete_account_atomic gagal: %s', v_res));
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode 1x (%2520->%20, %20/%2F) & lindungi referensi hold lintas-encoding', 'FAIL', format('Fixture/setup atau delete_account_atomic gagal (%s) — skenario tidak menilai produk, bukan bukti cacat', v_res));
     ELSIF NOT (COALESCE(v_res->'purge_media_paths', '[]'::jsonb) ? 'blobs/folder/foto 1.bin') THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode %20/%2F & lindungi referensi encoding berbeda', 'FAIL', format('Path ter-decode blobs/folder/foto 1.bin tidak ada di %s', v_res->'purge_media_paths'));
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode 1x (%2520->%20, %20/%2F) & lindungi referensi hold lintas-encoding', 'FAIL', format('Path ter-decode blobs/folder/foto 1.bin tidak ada di %s', v_res->'purge_media_paths'));
+    ELSIF NOT (COALESCE(v_res->'purge_media_paths', '[]'::jsonb) ? 'blobs/a%20b.bin')
+          OR (COALESCE(v_res->'purge_media_paths', '[]'::jsonb) ? 'blobs/a b.bin') THEN
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode 1x (%2520->%20, %20/%2F) & lindungi referensi hold lintas-encoding', 'FAIL', format('T-5 double-encode gagal (harus blobs/a%%20b.bin, bukan blobs/a b.bin): %s', v_res->'purge_media_paths'));
     ELSIF (COALESCE(v_res->'purge_media_paths', '[]'::jsonb) ? 'blobs/dir/berkas bersama.bin')
           OR (COALESCE(v_res->'purge_media_paths', '[]'::jsonb) ? 'blobs/dir%2Fberkas%20bersama.bin') THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode %20/%2F & lindungi referensi encoding berbeda', 'FAIL', format('Media dirujuk pesan hold ikut masuk purge_media_paths: %s', v_res->'purge_media_paths'));
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode 1x (%2520->%20, %20/%2F) & lindungi referensi hold lintas-encoding', 'FAIL', format('Media dirujuk pesan hold ikut masuk purge_media_paths: %s', v_res->'purge_media_paths'));
     ELSE
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode %20/%2F & lindungi referensi encoding berbeda', 'PASS', format('purge_media_paths=%s', v_res->'purge_media_paths'));
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode 1x (%2520->%20, %20/%2F) & lindungi referensi hold lintas-encoding', 'PASS', format('purge_media_paths=%s', v_res->'purge_media_paths'));
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode %20/%2F & lindungi referensi encoding berbeda', 'FAIL', SQLERRM);
+    INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Media', 'purge_media_paths decode 1x (%2520->%20, %20/%2F) & lindungi referensi hold lintas-encoding', 'FAIL', SQLERRM);
   END;
 
   BEGIN
-    v_filtered := public.filter_unheld_chat_media_paths(ARRAY[
-      'blobs/dir%2Fberkas%20bersama.bin',
-      'blobs/folder%2Ffoto%201.bin'
-    ]);
-    IF v_filtered = ARRAY['blobs/folder/foto 1.bin']::TEXT[] THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-1 Media', 'filter_unheld_chat_media_paths mengeluarkan rujukan hold lintas-encoding', 'PASS', format('filtered=%s', v_filtered));
+    IF NOT v_setup_ok OR NOT v_deleted_ok
+       OR NOT EXISTS (SELECT 1 FROM public.messages WHERE id = v_msg_enc_shared_hold) THEN
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-1 + T-5 Media', 'filter_unheld_chat_media_paths mengeluarkan rujukan hold & menjaga p_already_decoded=true 1x decode', 'FAIL', 'Fixture pesan hold tidak ter-insert / delete tidak jalan — hasil filter tidak menilai produk, bukan bukti cacat filter');
     ELSE
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-1 Media', 'filter_unheld_chat_media_paths mengeluarkan rujukan hold lintas-encoding', 'FAIL', format('filtered=%s', v_filtered));
+      v_filtered := public.filter_unheld_chat_media_paths(ARRAY[
+        'blobs/dir%2Fberkas%20bersama.bin',
+        'blobs/folder%2Ffoto%201.bin'
+      ]);
+      v_filtered_decoded := public.filter_unheld_chat_media_paths(ARRAY[
+        'blobs/dir/berkas bersama.bin',
+        'blobs/a%20b.bin'
+      ], true);
+      IF v_filtered = ARRAY['blobs/folder/foto 1.bin']::TEXT[]
+         AND v_filtered_decoded = ARRAY['blobs/a%20b.bin']::TEXT[] THEN
+        INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-1 + T-5 Media', 'filter_unheld_chat_media_paths mengeluarkan rujukan hold & menjaga p_already_decoded=true 1x decode', 'PASS', format('filtered(false)=%s, filtered(true)=%s', v_filtered, v_filtered_decoded));
+      ELSE
+        INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-1 + T-5 Media', 'filter_unheld_chat_media_paths mengeluarkan rujukan hold & menjaga p_already_decoded=true 1x decode', 'FAIL', format('filtered(false)=%s, filtered(true)=%s', v_filtered, v_filtered_decoded));
+      END IF;
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-1 Media', 'filter_unheld_chat_media_paths mengeluarkan rujukan hold lintas-encoding', 'FAIL', SQLERRM);
+    INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-1 + T-5 Media', 'filter_unheld_chat_media_paths mengeluarkan rujukan hold & menjaga p_already_decoded=true 1x decode', 'FAIL', SQLERRM);
   END;
 
   -- --------------------------------------------------------------------------
-  -- Keamanan Grant
+  -- Keamanan Grant (152..156)
   -- --------------------------------------------------------------------------
   BEGIN
     SELECT
-      has_function_privilege('anon', 'public.filter_unheld_chat_media_paths(text[])', 'EXECUTE')
+      has_function_privilege('anon', 'public.filter_unheld_chat_media_paths(text[],boolean)', 'EXECUTE')
       OR has_function_privilege('anon', 'public.decode_uri_component_once(text)', 'EXECUTE')
       OR has_function_privilege('anon', 'public.delete_account_atomic(uuid)', 'EXECUTE')
-      OR has_function_privilege('anon', 'public.admin_set_legal_hold(uuid,boolean,text,uuid,text)', 'EXECUTE'),
-      has_function_privilege('authenticated', 'public.filter_unheld_chat_media_paths(text[])', 'EXECUTE')
+      OR has_function_privilege('anon', 'public.admin_set_legal_hold(uuid,boolean,text,uuid,text)', 'EXECUTE')
+      OR has_function_privilege('anon', 'public.resolve_suspended_user_by_google_sub(text)', 'EXECUTE')
+      OR has_function_privilege('anon', 'public.verify_suspended_user_password(text,text)', 'EXECUTE'),
+      has_function_privilege('authenticated', 'public.filter_unheld_chat_media_paths(text[],boolean)', 'EXECUTE')
       OR has_function_privilege('authenticated', 'public.decode_uri_component_once(text)', 'EXECUTE')
       OR has_function_privilege('authenticated', 'public.delete_account_atomic(uuid)', 'EXECUTE')
+      OR has_function_privilege('authenticated', 'public.resolve_suspended_user_by_google_sub(text)', 'EXECUTE')
+      OR has_function_privilege('authenticated', 'public.verify_suspended_user_password(text,text)', 'EXECUTE')
     INTO v_anon_exec, v_auth_exec;
 
     IF v_anon_exec OR v_auth_exec THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152', 'REVOKE/GRANT fungsi B-1 & B-9 ketat sesuai katalog', 'FAIL', format('anon_exec=%s, auth_exec=%s', v_anon_exec, v_auth_exec));
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'FAIL', format('anon_exec=%s, auth_exec=%s', v_anon_exec, v_auth_exec));
     ELSE
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152', 'REVOKE/GRANT fungsi B-1 & B-9 ketat sesuai katalog', 'PASS', 'anon=false pada semua, authenticated=false pada internal RPC/helper');
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'PASS', 'anon=false pada semua, authenticated=false pada seluruh internal RPC/helper (152-156)');
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152', 'REVOKE/GRANT fungsi B-1 & B-9 ketat sesuai katalog', 'FAIL', SQLERRM);
+    INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'FAIL', SQLERRM);
   END;
 END;
 $$;
