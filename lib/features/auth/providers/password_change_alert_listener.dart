@@ -465,6 +465,23 @@ class PasswordChangeAlertListener {
         _ref?.read(authRepositoryProvider).isGoogleOnlyAccount(currentUser) ??
             false;
 
+    bool? resolvedServerHasPin = currentProfileHasPin;
+    bool serverHasPinIsFresh = false;
+    try {
+      final authRepo = _ref?.read(authRepositoryProvider);
+      if (authRepo != null && currentUser != null) {
+        final freshProfile = await authRepo
+            .getProfile(allowCacheFallback: false)
+            .timeout(const Duration(milliseconds: 1200), onTimeout: () => null);
+        if (freshProfile != null && freshProfile.id == currentUser.id) {
+          resolvedServerHasPin = freshProfile.hasPin;
+          serverHasPinIsFresh = true;
+        }
+      }
+    } catch (_) {
+      serverHasPinIsFresh = false;
+    }
+
     try {
       if (_localSignOutOverride != null) {
         await _localSignOutOverride();
@@ -495,7 +512,8 @@ class PasswordChangeAlertListener {
         'userId': suspendedUserId,
         'email': suspendedEmail,
         'isGoogleOnly': isGoogleOnly,
-        'serverHasPin': currentProfileHasPin,
+        'serverHasPin': resolvedServerHasPin,
+        'serverHasPinIsFresh': serverHasPinIsFresh,
       },
     );
   }

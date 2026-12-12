@@ -27,6 +27,7 @@ class AccountSuspendedScreen extends ConsumerStatefulWidget {
   final String? email;
   final bool isGoogleOnly;
   final bool? serverHasPin;
+  final bool serverHasPinIsFresh;
 
   const AccountSuspendedScreen({
     super.key,
@@ -36,6 +37,7 @@ class AccountSuspendedScreen extends ConsumerStatefulWidget {
     this.email,
     this.isGoogleOnly = false,
     this.serverHasPin,
+    this.serverHasPinIsFresh = false,
   });
 
   @override
@@ -249,6 +251,8 @@ class _AccountSuspendedScreenState
     final gateDecision = await authNotifier.evaluateSuspendedDeletePinGate(
       userId: effectiveUserId,
       serverHasPin: widget.serverHasPin ?? authState.profile?.hasPin,
+      serverHasPinIsFresh:
+          widget.serverHasPin != null && widget.serverHasPinIsFresh,
     );
     if (!mounted) return;
 

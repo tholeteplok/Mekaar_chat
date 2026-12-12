@@ -566,10 +566,12 @@ class AuthNotifier extends StateNotifier<AuthState> {
   Future<SuspendedPinGateDecision> evaluateSuspendedDeletePinGate({
     String? userId,
     bool? serverHasPin,
+    bool serverHasPinIsFresh = false,
   }) =>
       _authRepository.evaluateSuspendedDeletePinGate(
         userId: userId,
         serverHasPin: serverHasPin,
+        serverHasPinIsFresh: serverHasPinIsFresh,
       );
 
   /// Menghapus akun secara permanen di server dan membersihkan seluruh status memori lokal.

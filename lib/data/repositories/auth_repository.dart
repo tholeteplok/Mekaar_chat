@@ -655,6 +655,10 @@ class AuthRepository {
 
     try {
       final userId = _supabaseService.currentUserId;
+      final prefs = await SharedPreferences.getInstance();
+      final ownsUnscoped = userId != null &&
+          userId.isNotEmpty &&
+          await _ownsUnscopedLegacyMaterial(prefs: prefs, userId: userId);
       await save2faVerified(false, userId: userId);
       for (final base in const [
         'pin_hash',
@@ -668,19 +672,21 @@ class AuthRepository {
               .delete(key: _scopedKey(base, userId))
               .timeout(const Duration(seconds: 1));
         }
-        await _secureStorage
-            .delete(key: base)
-            .timeout(const Duration(seconds: 1));
+        if (ownsUnscoped) {
+          await _secureStorage
+              .delete(key: base)
+              .timeout(const Duration(seconds: 1));
+        }
+      }
+      if (userId != null) {
+        await prefs.remove('$_kProfileCachePrefix$userId');
+        await prefs.remove('$_kHasPinSetPrefix$userId');
+        if (ownsUnscoped) {
+          await prefs.remove(_kHasPinSetKey);
+        }
       }
     } catch (_) {}
     try {
-      final userId = _supabaseService.currentUserId;
-      if (userId != null) {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.remove('$_kProfileCachePrefix$userId');
-        await prefs.remove('$_kHasPinSetPrefix$userId');
-        await prefs.remove(_kHasPinSetKey);
-      }
       E2eeService.instance.clearSession();
       GroupE2eeService.instance.clearSession();
       GroupKeyDistributionService.instance.clearSession();
@@ -785,50 +791,73 @@ class AuthRepository {
       'mekaar_vault_locked_until',
       '2fa_verified_session',
     ];
-    if (userId != null && userId.isNotEmpty) {
-      await save2faVerified(false, userId: userId);
-      for (final scopedBase in const [
-        'pin_hash',
-        'duress_pin_hash',
-        'decoy_pin_hash',
-        'pin_attempts',
-        'pin_locked_until',
-        'last_unlock_mode',
-        'last_unlock_was_duress',
-      ]) {
-        try {
-          await _secureStorage
-              .delete(key: _scopedKey(scopedBase, userId))
-              .timeout(const Duration(seconds: 1));
-        } catch (_) {}
-      }
+    final cleanUserId = userId?.trim();
+    if (cleanUserId == null || cleanUserId.isEmpty) {
+      debugPrint(
+        'DeleteAccount wipe WARN: userId kosong — melewatkan wipe kunci/brankas/cache unscoped (fail-closed T-7).',
+      );
+      E2eeService.instance.clearSession();
+      GroupE2eeService.instance.clearSession();
+      try {
+        GroupKeyDistributionService.instance.clearSession();
+        TurnCredentialsService.clearCache();
+        await LocalMessageDatabase.instance.clearAll();
+      } catch (_) {}
+      return;
     }
-    for (final key in secureKeysToDelete) {
+
+    await save2faVerified(false, userId: cleanUserId);
+    for (final scopedBase in const [
+      'pin_hash',
+      'duress_pin_hash',
+      'decoy_pin_hash',
+      'pin_attempts',
+      'pin_locked_until',
+      'last_unlock_mode',
+      'last_unlock_was_duress',
+    ]) {
       try {
         await _secureStorage
-            .delete(key: key)
+            .delete(key: _scopedKey(scopedBase, cleanUserId))
             .timeout(const Duration(seconds: 1));
-      } catch (e) {
-        debugPrint('DeleteAccount wipe secure key ($key) warning: $e');
+      } catch (_) {}
+    }
+
+    SharedPreferences? prefs;
+    var ownsUnscoped = false;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      ownsUnscoped = await _ownsUnscopedLegacyMaterial(
+        prefs: prefs,
+        userId: cleanUserId,
+      );
+    } catch (_) {
+      ownsUnscoped = false;
+    }
+
+    if (ownsUnscoped) {
+      for (final key in secureKeysToDelete) {
+        try {
+          await _secureStorage
+              .delete(key: key)
+              .timeout(const Duration(seconds: 1));
+        } catch (e) {
+          debugPrint('DeleteAccount wipe secure key ($key) warning: $e');
+        }
       }
     }
 
-    if (userId != null && userId.isNotEmpty) {
-      try {
-        await E2eeService.instance.deleteLocalKeyForUser(userId);
-      } catch (e) {
-        debugPrint('DeleteAccount wipe X25519 key warning: $e');
-        E2eeService.instance.clearSession();
-      }
-
-      try {
-        await GroupE2eeService.instance.deleteLocalIdentity(userId: userId);
-      } catch (e) {
-        debugPrint('DeleteAccount wipe Ed25519 seed warning: $e');
-        GroupE2eeService.instance.clearSession();
-      }
-    } else {
+    try {
+      await E2eeService.instance.deleteLocalKeyForUser(cleanUserId);
+    } catch (e) {
+      debugPrint('DeleteAccount wipe X25519 key warning: $e');
       E2eeService.instance.clearSession();
+    }
+
+    try {
+      await GroupE2eeService.instance.deleteLocalIdentity(userId: cleanUserId);
+    } catch (e) {
+      debugPrint('DeleteAccount wipe Ed25519 seed warning: $e');
       GroupE2eeService.instance.clearSession();
     }
 
@@ -843,56 +872,49 @@ class AuthRepository {
       debugPrint('DeleteAccount wipe LocalMessageDatabase warning: $e');
     }
 
-    final cleanUserId = userId?.trim();
-    if (cleanUserId == null || cleanUserId.isEmpty) {
-      debugPrint(
-        'DeleteAccount wipe WARN: userId kosong — melewatkan wipe brankas & secret per-UID (fail-closed B-7).',
+    try {
+      final wipeResult = await LocalVaultDatabase.instance.wipeAllSpaces(
+        userId: cleanUserId,
       );
-    } else {
-      try {
-        final wipeResult = await LocalVaultDatabase.instance.wipeAllSpaces(
-          userId: cleanUserId,
+      if (!wipeResult.complete) {
+        debugPrint(
+          'DeleteAccount wipe Vault parsial: failedPaths=${wipeResult.failedPaths}, secretsWipeFailed=${wipeResult.secretsWipeFailed}',
         );
-        if (!wipeResult.complete) {
-          debugPrint(
-            'DeleteAccount wipe Vault parsial: failedPaths=${wipeResult.failedPaths}, secretsWipeFailed=${wipeResult.secretsWipeFailed}',
-          );
-        }
-      } catch (e) {
-        debugPrint('DeleteAccount wipe LocalVaultDatabase warning: $e');
       }
-
-      try {
-        await DatabaseKeyService.instance.wipeScopedSecretsForUser(cleanUserId);
-      } catch (e) {
-        debugPrint('DeleteAccount wipeScopedSecretsForUser warning: $e');
-      }
+    } catch (e) {
+      debugPrint('DeleteAccount wipe LocalVaultDatabase warning: $e');
     }
 
     try {
-      await LocalStorageUsageService().clearMediaCache(accountId: userId);
+      await DatabaseKeyService.instance.wipeScopedSecretsForUser(cleanUserId);
+    } catch (e) {
+      debugPrint('DeleteAccount wipeScopedSecretsForUser warning: $e');
+    }
+
+    try {
+      await LocalStorageUsageService().clearMediaCache(accountId: cleanUserId);
     } catch (e) {
       debugPrint('DeleteAccount wipe media cache warning: $e');
     }
 
     try {
-      final prefs = await SharedPreferences.getInstance();
-      if (userId != null && userId.isNotEmpty) {
-        await prefs.remove('$_kProfileCachePrefix$userId');
-        await prefs.remove('$_kHasPinSetPrefix$userId');
-        await prefs.remove('mekaar_vault_pin_lock_enabled_$userId');
+      prefs ??= await SharedPreferences.getInstance();
+      await prefs.remove('$_kProfileCachePrefix$cleanUserId');
+      await prefs.remove('$_kHasPinSetPrefix$cleanUserId');
+      await prefs.remove('mekaar_vault_pin_lock_enabled_$cleanUserId');
+      if (ownsUnscoped) {
+        await prefs.remove(_kHasPinSetKey);
+        await prefs.remove('mekaar_vault_active_slots_list');
+        await prefs.remove('mekaar_vault_pin_lock_enabled');
       }
-      await prefs.remove(_kHasPinSetKey);
-      await prefs.remove('mekaar_vault_active_slots_list');
-      await prefs.remove('mekaar_vault_pin_lock_enabled');
       for (final key in prefs.getKeys().toList()) {
-        if ((userId != null &&
-                (key.startsWith('e2ee_key_trust_${userId}_') ||
-                    key.startsWith('pinned_rooms_${userId}_'))) ||
-            key.startsWith('pr_v2_') ||
-            key.startsWith('screen_protection_room_') ||
-            key.startsWith('mekaar_vault_slot_name_') ||
-            key.startsWith('pin_lock_')) {
+        if (key.startsWith('e2ee_key_trust_${cleanUserId}_') ||
+            key.startsWith('pinned_rooms_${cleanUserId}_') ||
+            (ownsUnscoped &&
+                (key.startsWith('pr_v2_') ||
+                    key.startsWith('screen_protection_room_') ||
+                    key.startsWith('mekaar_vault_slot_name_') ||
+                    key.startsWith('pin_lock_')))) {
           await prefs.remove(key);
         }
       }
@@ -1603,7 +1625,7 @@ class AuthRepository {
   }
 
   // Get current user profile from database with automatic local caching & fallback
-  Future<Profile?> getProfile() async {
+  Future<Profile?> getProfile({bool allowCacheFallback = true}) async {
     final userId = _supabaseService.currentUserId;
     if (userId == null) return null;
 
@@ -1617,7 +1639,7 @@ class AuthRepository {
       unawaited(cacheProfile(profile));
       return profile;
     } catch (e) {
-      return getCachedProfile(userId);
+      return allowCacheFallback ? getCachedProfile(userId) : null;
     }
   }
 
@@ -1677,33 +1699,115 @@ class AuthRepository {
   }
 
   // Reset PIN (hancurkan hash lokal & remote agar user bisa setup PIN baru)
-  Future<void> resetPIN() async {
-    final userId = _supabaseService.currentUserId;
-    if (userId == null) throw Exception('User not logged in');
+  /// Memeriksa apakah kunci legacy unscoped di perangkat terbukti milik [userId] (T-7).
+  /// Fail-closed (`false`) bila pemilik tercatat berbeda, ada konflik UID lain, atau bukti gagal dibaca.
+  Future<bool> _ownsUnscopedLegacyMaterial({
+    required SharedPreferences prefs,
+    required String userId,
+  }) async {
+    final cleanUid = userId.trim();
+    if (cleanUid.isEmpty) return false;
+    final lastOwner = prefs.getString(_kLastLocalAuthUserKey)?.trim();
+    if (lastOwner != null && lastOwner.isNotEmpty) {
+      return lastOwner == cleanUid;
+    }
+    final proof = await _evaluateLegacyOwnershipProof(
+      prefs: prefs,
+      userId: cleanUid,
+      isExistingColdSession: false,
+    );
+    return proof == LegacyOwnershipProof.proven;
+  }
+
+  /// Reset PIN (hancurkan hash lokal milik sesi aktif & remote; tolak keras bila materi bukan milik UID sesi).
+  Future<void> resetPIN({String? targetUserId}) async {
+    final userId = _supabaseService.currentUserId?.trim();
+    if (userId == null || userId.isEmpty) {
+      throw Exception('User not logged in');
+    }
+    if (targetUserId != null &&
+        targetUserId.trim().isNotEmpty &&
+        targetUserId.trim() != userId) {
+      throw StateError(
+        'FORBIDDEN: resetPIN ditolak karena target UID bukan milik sesi aktif.',
+      );
+    }
+
+    const pinKeys = <String>[
+      'pin_hash',
+      'duress_pin_hash',
+      'decoy_pin_hash',
+      'last_unlock_mode',
+      'last_unlock_was_duress',
+    ];
+
+    final prefs = await SharedPreferences.getInstance();
+    final lastOwner = prefs.getString(_kLastLocalAuthUserKey)?.trim();
+    final ownsUnscoped = await _ownsUnscopedLegacyMaterial(
+      prefs: prefs,
+      userId: userId,
+    );
+
+    bool hasUnscopedPinMaterial = false;
+    bool readUnscopedFailed = false;
+    for (final base in const ['pin_hash', 'duress_pin_hash', 'decoy_pin_hash']) {
+      try {
+        final v = await _secureStorage
+            .read(key: base)
+            .timeout(const Duration(seconds: 1));
+        if (v != null && v.trim().isNotEmpty) {
+          hasUnscopedPinMaterial = true;
+          break;
+        }
+      } catch (_) {
+        readUnscopedFailed = true;
+      }
+    }
+
+    String? ownScopedPin;
+    try {
+      ownScopedPin = await _secureStorage
+          .read(key: _scopedKey('pin_hash', userId))
+          .timeout(const Duration(seconds: 1));
+    } catch (_) {}
+    final hasOwnScopedPin = ownScopedPin != null && ownScopedPin.trim().isNotEmpty;
+
+    final foreignOwnerPresent =
+        lastOwner != null && lastOwner.isNotEmpty && lastOwner != userId;
+
+    // T-7 (b): Tolak keras bila terdapat materi unscoped/owner lain yang bukan milik sesi aktif.
+    if (!ownsUnscoped &&
+        (foreignOwnerPresent || hasUnscopedPinMaterial || readUnscopedFailed) &&
+        !hasOwnScopedPin) {
+      throw StateError(
+        'FORBIDDEN: resetPIN ditolak karena materi PIN lokal bukan milik sesi aktif.',
+      );
+    }
+    if (targetUserId == null && !ownsUnscoped && foreignOwnerPresent && hasUnscopedPinMaterial) {
+      throw StateError(
+        'FORBIDDEN: resetPIN ditolak karena materi PIN unscoped dimiliki oleh akun lain.',
+      );
+    }
 
     try {
-      final userId = _supabaseService.currentUserId;
       await save2faVerified(false, userId: userId);
-      for (final base in const [
-        'pin_hash',
-        'duress_pin_hash',
-        'decoy_pin_hash',
-        'last_unlock_mode',
-        'last_unlock_was_duress',
-      ]) {
-        if (userId != null && userId.isNotEmpty) {
+      for (final base in pinKeys) {
+        await _secureStorage
+            .delete(key: _scopedKey(base, userId))
+            .timeout(const Duration(seconds: 1));
+        if (ownsUnscoped) {
           await _secureStorage
-              .delete(key: _scopedKey(base, userId))
+              .delete(key: base)
               .timeout(const Duration(seconds: 1));
         }
-        await _secureStorage
-            .delete(key: base)
-            .timeout(const Duration(seconds: 1));
       }
     } catch (_) {}
 
-    // Bersihkan fast cache SharedPreferences
+    // Bersihkan fast cache SharedPreferences hanya milik pemilik sah
     await _setFastPinCache(userId, false);
+    if (ownsUnscoped) {
+      await prefs.remove(_kHasPinSetKey);
+    }
 
     try {
       await _supabaseService.client
@@ -1891,12 +1995,15 @@ class AuthRepository {
     return false;
   }
 
-  /// Gerbang PIN Master fail-closed untuk jalur hapus akun tersuspensi (B-2).
-  /// Tidak pernah mempercayai cache `false` SharedPreferences; memverifikasi hash
-  /// ke secure storage secara langsung dan menyilangkan [serverHasPin].
+  /// Gerbang PIN Master fail-closed untuk jalur hapus akun tersuspensi (B-2, T-7).
+  /// Tidak pernah mempercayai cache `false` SharedPreferences maupun `serverHasPin=false`
+  /// yang berasal dari cache profil (`!serverHasPinIsFresh`); memverifikasi hash
+  /// ke secure storage secara langsung dan hanya mempercayai `serverHasPin=false`
+  /// dari bacaan profil server segar pada alur ini.
   Future<SuspendedPinGateDecision> evaluateSuspendedDeletePinGate({
     String? userId,
     bool? serverHasPin,
+    bool serverHasPinIsFresh = false,
   }) async {
     final effectiveUserId = (userId ?? _supabaseService.currentUserId)?.trim();
     if (effectiveUserId == null || effectiveUserId.isEmpty) {
@@ -1921,11 +2028,15 @@ class AuthRepository {
       return SuspendedPinGateDecision.requireMasterPin;
     }
 
-    bool? resolvedServerHasPin = serverHasPin;
-    if (resolvedServerHasPin == null &&
-        _supabaseService.currentUserId == effectiveUserId) {
+    bool? resolvedServerHasPin;
+    if (serverHasPin == true) {
+      // Nilai true dari server ataupun cache bersifat konservatif (tetap memblokir).
+      resolvedServerHasPin = true;
+    } else if (serverHasPin == false && serverHasPinIsFresh) {
+      resolvedServerHasPin = false;
+    } else if (_supabaseService.currentUserId == effectiveUserId) {
       try {
-        final profile = await getProfile();
+        final profile = await getProfile(allowCacheFallback: false);
         resolvedServerHasPin = profile?.hasPin;
       } catch (_) {
         resolvedServerHasPin = null;
@@ -1939,7 +2050,7 @@ class AuthRepository {
       return SuspendedPinGateDecision.allowPasswordOrGoogleOnly;
     }
 
-    // Gagal-tutup bila status has_pin server tidak diketahui dan hash lokal nihil.
+    // Gagal-tutup bila status has_pin server segar tidak diketahui dan hash lokal nihil.
     return SuspendedPinGateDecision.blockVerificationError;
   }
 
@@ -2025,7 +2136,13 @@ class AuthRepository {
         await _secureStorage.write(key: scoped, value: 'true');
       } else {
         await _secureStorage.delete(key: scoped);
-        await _secureStorage.delete(key: 'last_unlock_was_duress');
+        final uid = _supabaseService.currentUserId;
+        if (uid != null && uid.isNotEmpty) {
+          final prefs = await SharedPreferences.getInstance();
+          if (await _ownsUnscopedLegacyMaterial(prefs: prefs, userId: uid)) {
+            await _secureStorage.delete(key: 'last_unlock_was_duress');
+          }
+        }
       }
     } catch (_) {}
   }
@@ -2046,9 +2163,12 @@ class AuthRepository {
       await _secureStorage
           .write(key: _scopedKey('duress_pin_hash', userId), value: 'none')
           .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'duress_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      final prefs = await SharedPreferences.getInstance();
+      if (await _ownsUnscopedLegacyMaterial(prefs: prefs, userId: userId)) {
+        await _secureStorage
+            .delete(key: 'duress_pin_hash')
+            .timeout(const Duration(seconds: 1));
+      }
     } catch (_) {}
     try {
       await _supabaseService.client
@@ -2102,9 +2222,15 @@ class AuthRepository {
       await _secureStorage
           .delete(key: _scopedKey('decoy_pin_hash'))
           .timeout(const Duration(seconds: 1));
-      await _secureStorage
-          .delete(key: 'decoy_pin_hash')
-          .timeout(const Duration(seconds: 1));
+      final uid = _supabaseService.currentUserId;
+      if (uid != null && uid.isNotEmpty) {
+        final prefs = await SharedPreferences.getInstance();
+        if (await _ownsUnscopedLegacyMaterial(prefs: prefs, userId: uid)) {
+          await _secureStorage
+              .delete(key: 'decoy_pin_hash')
+              .timeout(const Duration(seconds: 1));
+        }
+      }
     } catch (_) {}
   }
 
@@ -2122,7 +2248,13 @@ class AuthRepository {
         );
       } else {
         await _secureStorage.delete(key: _scopedKey('last_unlock_was_duress'));
-        await _secureStorage.delete(key: 'last_unlock_was_duress');
+        final uid = _supabaseService.currentUserId;
+        if (uid != null && uid.isNotEmpty) {
+          final prefs = await SharedPreferences.getInstance();
+          if (await _ownsUnscopedLegacyMaterial(prefs: prefs, userId: uid)) {
+            await _secureStorage.delete(key: 'last_unlock_was_duress');
+          }
+        }
       }
     } catch (_) {}
   }
@@ -2211,7 +2343,16 @@ class AuthRepository {
         await _secureStorage.write(key: key, value: 'true');
       } else {
         await _secureStorage.delete(key: key);
-        await _secureStorage.delete(key: '2fa_verified_session');
+        final effectiveUid = (userId ?? _supabaseService.currentUserId)?.trim();
+        if (effectiveUid != null && effectiveUid.isNotEmpty) {
+          final prefs = await SharedPreferences.getInstance();
+          if (await _ownsUnscopedLegacyMaterial(
+            prefs: prefs,
+            userId: effectiveUid,
+          )) {
+            await _secureStorage.delete(key: '2fa_verified_session');
+          }
+        }
       }
     } catch (_) {}
   }

@@ -180,6 +180,7 @@ class AppRoutes {
             email: args['email'] as String?,
             isGoogleOnly: args['isGoogleOnly'] as bool? ?? false,
             serverHasPin: args['serverHasPin'] as bool?,
+            serverHasPinIsFresh: args['serverHasPinIsFresh'] as bool? ?? false,
           ),
         );
       case AppRoutes.splash:

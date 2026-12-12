@@ -142,10 +142,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
 
       // PM-03: Pastikan pemeriksaan suspensi & 2FA memakai profil segar dari
       // server jika online (karena cache lokal sengaja melucuti two_fa_secret).
-      final freshProfile = await authRepo.getProfile().timeout(
-        const Duration(milliseconds: 2500),
-        onTimeout: () => null,
-      );
+      // T-7: allowCacheFallback: false menjamin freshProfile benar-benar segar dari server.
+      final freshProfile = await authRepo
+          .getProfile(allowCacheFallback: false)
+          .timeout(const Duration(milliseconds: 2500), onTimeout: () => null);
       if (!mounted) return;
       if (freshProfile != null) {
         authNotifier.setProfileSilently(freshProfile);
@@ -171,6 +171,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
             'email': authState.user?.email ?? effectiveProfile?.email,
             'isGoogleOnly': authNotifier.isGoogleOnlyAccount,
             'serverHasPin': effectiveProfile?.hasPin,
+            'serverHasPinIsFresh': freshProfile != null,
           },
         );
         return;
