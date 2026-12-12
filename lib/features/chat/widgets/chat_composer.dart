@@ -1545,7 +1545,9 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
 
         return Semantics(
           button: true,
+          excludeSemantics: true,
           label: 'Sisipkan stiker ${item.shortcode}',
+          onTap: insertCustomEmoji,
           child: MekaarFocusable(
             borderRadius: BorderRadius.circular(10),
             onActivate: insertCustomEmoji,
@@ -2273,7 +2275,9 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                       ),
                       Semantics(
                         button: true,
+                        excludeSemantics: true,
                         label: 'Batal edit',
+                        onTap: widget.onCancelEdit,
                         child: InkWell(
                           onTap: widget.onCancelEdit,
                           borderRadius: BorderRadius.circular(MekaarRadius.pill),
@@ -2396,9 +2400,11 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                         if (!_hasText && !_isEditMode && !_isVoiceSessionActive)
                           Semantics(
                             button: true,
+                            excludeSemantics: true,
                             label: _quickActionMode == QuickActionMode.mic
                                 ? 'Beralih ke kamera'
                                 : 'Beralih ke mikrofon',
+                            onTap: _toggleQuickActionMode,
                             child: MekaarFocusable(
                               borderRadius: BorderRadius.circular(10),
                               onActivate: _toggleQuickActionMode,
@@ -2462,6 +2468,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                           ),
                         Semantics(
                           button: true,
+                          excludeSemantics: true,
                           label: _isEditMode
                               ? 'Simpan edit'
                               : (_hasText
@@ -2469,6 +2476,13 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                                     : (_quickActionMode == QuickActionMode.mic
                                           ? 'Rekam suara'
                                           : 'Buka kamera')),
+                          onTap: !widget.enabled
+                              ? null
+                              : (_isEditMode || _hasText
+                                    ? _handleSend
+                                    : (_quickActionMode == QuickActionMode.mic
+                                          ? _startRecording
+                                          : _openUnifiedCamera)),
                           child: GestureDetector(
                             onVerticalDragStart:
                                 !widget.enabled || _hasText || _isEditMode

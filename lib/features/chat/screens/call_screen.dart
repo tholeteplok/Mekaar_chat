@@ -1644,8 +1644,16 @@ class _CallScreenState extends ConsumerState<CallScreen>
                                 Semantics(
                                   label: 'Minimalkan panggilan',
                                   button: true,
+                                  excludeSemantics: true,
+                                  onTap: () {
+                                    HapticService.trigger(
+                                      MekaarHapticIntent.selection,
+                                    );
+                                    widget.onMinimize!();
+                                  },
                                   child: Tooltip(
                                     message: 'Minimalkan panggilan',
+                                    excludeFromSemantics: true,
                                     child: Material(
                                       color: Colors.black.withValues(alpha: 0.45),
                                       shape: const CircleBorder(),
@@ -1937,8 +1945,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
                         child: Semantics(
                           label: 'Ganti kamera',
                           button: true,
+                          excludeSemantics: true,
+                          onTap: _switchCamera,
                           child: Tooltip(
                             message: 'Ganti kamera',
+                            excludeFromSemantics: true,
                             child: Material(
                               color: Colors.black.withValues(alpha: 0.38),
                               shape: const CircleBorder(),
@@ -2166,9 +2177,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
     return Semantics(
       label: tooltip ?? label,
       button: true,
+      excludeSemantics: true,
       enabled: onTap != null,
+      onTap: onTap,
       child: Tooltip(
         message: tooltip ?? label,
+        excludeFromSemantics: true,
         child: Opacity(
           opacity: onTap == null ? 0.4 : 1.0,
           child: InkWell(
@@ -2572,6 +2586,8 @@ class _CallFloatingPipViewState extends State<CallFloatingPipView> {
     return Semantics(
       label: 'Akhiri panggilan',
       button: true,
+      excludeSemantics: true,
+      onTap: widget.isEnding ? null : widget.onHangup,
       child: Material(
         color: MekaarColors.sosDeep,
         shape: const CircleBorder(),

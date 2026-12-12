@@ -359,7 +359,9 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
     if (onTap != null) {
       return Semantics(
         button: true,
+        excludeSemantics: true,
         label: '$label, $sublabel',
+        onTap: onTap,
         child: MekaarFocusable(
           borderRadius: BorderRadius.circular(16),
           onActivate: onTap,

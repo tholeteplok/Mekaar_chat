@@ -300,7 +300,9 @@ class _MainNavigationScreenState extends ConsumerState<MainNavigationScreen> {
 
                           return Semantics(
                             button: true,
+                            excludeSemantics: true,
                             label: 'Hentikan pengawasan hangout',
+                            onTap: handleCancelHangout,
                             child: MekaarFocusable(
                               borderRadius:
                                   BorderRadius.circular(MekaarRadius.pill),

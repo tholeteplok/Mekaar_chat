@@ -232,8 +232,10 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
 
                     return Semantics(
                       button: true,
+                      excludeSemantics: true,
                       selected: isActive,
                       label: 'Pilih pratinjau foto ${index + 1}',
+                      onTap: selectThumb,
                       child: MekaarFocusable(
                         borderRadius: BorderRadius.circular(10),
                         onActivate: selectThumb,
@@ -268,7 +270,9 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
                                 right: -4,
                                 child: Semantics(
                                   button: true,
+                                  excludeSemantics: true,
                                   label: 'Hapus foto ${index + 1}',
+                                  onTap: () => _removeAt(index),
                                   child: MekaarFocusable(
                                     borderRadius: BorderRadius.circular(999),
                                     onActivate: () => _removeAt(index),
@@ -377,8 +381,10 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
 
                       return Semantics(
                         button: true,
+                        excludeSemantics: true,
                         selected: _isViewOnce,
                         label: 'Kirim sebagai foto sekali lihat',
+                        onTap: toggleViewOnce,
                         child: MekaarFocusable(
                           borderRadius: BorderRadius.circular(999),
                           onActivate: toggleViewOnce,
@@ -462,7 +468,9 @@ class _ImageSendPreviewSheetState extends State<ImageSendPreviewSheet> {
                   // Tombol Kirim
                   Semantics(
                     button: true,
+                    excludeSemantics: true,
                     label: 'Kirim foto',
+                    onTap: _handleSend,
                     child: MekaarFocusable(
                       borderRadius: BorderRadius.circular(999),
                       onActivate: _handleSend,

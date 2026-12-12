@@ -83,9 +83,15 @@ class GuardianSOSAlertBanner extends ConsumerWidget {
               children: [
                 Semantics(
                   button: true,
+                  excludeSemantics: true,
                   label: 'Bisukan alarm darurat',
+                  onTap: () {
+                    HapticService.trigger(MekaarHapticIntent.selection);
+                    AlarmService.stopSOSAlarm();
+                  },
                   child: Tooltip(
                     message: 'Bisukan alarm',
+                    excludeFromSemantics: true,
                     child: InkWell(
                       onTap: () {
                         HapticService.trigger(MekaarHapticIntent.selection);
@@ -114,9 +120,25 @@ class GuardianSOSAlertBanner extends ConsumerWidget {
                 const SizedBox(width: 6),
                 Semantics(
                   button: true,
+                  excludeSemantics: true,
                   label: 'Lacak lokasi darurat $victimName',
+                  onTap: () {
+                    HapticService.trigger(MekaarHapticIntent.destructive);
+                    AlarmService.stopSOSAlarm();
+                    Navigator.pushNamed(
+                      context,
+                      AppRoutes.sosViewer,
+                      arguments: {
+                        'sessionId': sessionId,
+                        'userId': victimId,
+                        'userName': victimName,
+                        'message': victimMessage,
+                      },
+                    );
+                  },
                   child: Tooltip(
                     message: 'Lacak lokasi darurat',
+                    excludeFromSemantics: true,
                     child: InkWell(
                       onTap: () {
                         HapticService.trigger(MekaarHapticIntent.destructive);

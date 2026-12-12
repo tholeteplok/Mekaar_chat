@@ -217,7 +217,14 @@ class _NearbyOrbitalCanvasState extends State<NearbyOrbitalCanvas>
 
     return Semantics(
       button: item.onTap != null,
+      excludeSemantics: item.onTap != null,
       label: item.displayName,
+      onTap: item.onTap == null
+          ? null
+          : () {
+              HapticService.trigger(MekaarHapticIntent.selection);
+              item.onTap?.call();
+            },
       child: MekaarFocusable(
         enabled: item.onTap != null,
         borderRadius: BorderRadius.circular(20),

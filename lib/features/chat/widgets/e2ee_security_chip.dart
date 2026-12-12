@@ -275,7 +275,9 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
     );
     return Semantics(
       button: true,
+      excludeSemantics: true,
       label: label,
+      onTap: onPressed,
       child: InkWell(
         onTap: onPressed,
         borderRadius: BorderRadius.circular(MekaarRadius.pill),

@@ -610,8 +610,13 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                           child: Semantics(
                             label: 'Tolak panggilan dengan pesan cepat',
                             button: true,
+                            excludeSemantics: true,
+                            onTap: _isResponding
+                                ? null
+                                : _showDeclineWithMessageSheet,
                             child: Tooltip(
                               message: 'Tolak dengan pesan',
+                              excludeFromSemantics: true,
                               child: TextButton.icon(
                                 onPressed: _isResponding
                                     ? null

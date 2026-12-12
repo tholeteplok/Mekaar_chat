@@ -519,7 +519,9 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
   }) {
     return Semantics(
       button: true,
+      excludeSemantics: true,
       label: label,
+      onTap: onTap,
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(16),
         onActivate: onTap,

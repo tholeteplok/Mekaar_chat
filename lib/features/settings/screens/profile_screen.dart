@@ -499,7 +499,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                         children: [
                           Semantics(
                             button: !_isUploadingAvatar,
+                            excludeSemantics: !_isUploadingAvatar,
                             label: 'Lihat foto profil ukuran penuh',
+                            onTap: _isUploadingAvatar ? null : _openFullAvatar,
                             child: MekaarFocusable(
                               enabled: !_isUploadingAvatar,
                               borderRadius: BorderRadius.circular(999),

@@ -306,8 +306,10 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
       children: [
         Semantics(
           button: true,
+          excludeSemantics: true,
           label: _isPlaying ? 'Jeda pesan suara' : 'Putar pesan suara',
           value: _label(),
+          onTap: _togglePlay,
           child: Material(
             color: Colors.transparent,
             child: InkWell(

@@ -38,7 +38,9 @@ class ScrollToBottomButton extends StatelessWidget {
           curve: MekaarMotion.bounce,
           child: Semantics(
             button: true,
+            excludeSemantics: true,
             label: 'Ke pesan terbaru',
+            onTap: visible ? onTap : null,
             child: Tooltip(
               message: 'Ke pesan terbaru',
               excludeFromSemantics: true,

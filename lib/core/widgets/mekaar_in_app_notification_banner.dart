@@ -143,6 +143,12 @@ class _MekaarInAppNotificationBannerState
   @override
   Widget build(BuildContext context) {
     final topPadding = MediaQuery.of(context).padding.top;
+    final VoidCallback? handleBannerTap = widget.onTap == null
+        ? null
+        : () {
+            HapticService.trigger(MekaarHapticIntent.selection);
+            widget.onTap?.call();
+          };
 
     return Positioned(
       top: topPadding + 8,
@@ -161,23 +167,15 @@ class _MekaarInAppNotificationBannerState
               child: Semantics(
                 container: true,
                 button: widget.onTap != null,
+                excludeSemantics: true,
                 label: '${widget.title}: ${widget.body}',
+                onTap: handleBannerTap,
                 child: MekaarFocusable(
                   enabled: widget.onTap != null,
                   borderRadius: BorderRadius.circular(16),
-                  onActivate: widget.onTap == null
-                      ? null
-                      : () {
-                          HapticService.trigger(MekaarHapticIntent.selection);
-                          widget.onTap?.call();
-                        },
+                  onActivate: handleBannerTap,
                   child: GestureDetector(
-                    onTap: widget.onTap == null
-                        ? null
-                        : () {
-                            HapticService.trigger(MekaarHapticIntent.selection);
-                            widget.onTap?.call();
-                          },
+                    onTap: handleBannerTap,
                     child: Container(
                       decoration: BoxDecoration(
                         color: MekaarColors.surfaceOf(context),

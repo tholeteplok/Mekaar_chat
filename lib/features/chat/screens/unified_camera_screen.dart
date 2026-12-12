@@ -580,9 +580,14 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                           // Tombol Shutter Terpadu (Tengah)
                           Semantics(
                             button: true,
+                            excludeSemantics: true,
                             label: _isRecording
                                 ? 'Berhenti merekam video'
                                 : 'Ambil foto',
+                            onTap: _isRecording
+                                ? _stopVideoRecording
+                                : _takePhoto,
+                            onLongPress: _startVideoRecording,
                             child: MekaarFocusable(
                               borderRadius: BorderRadius.circular(999),
                               onActivate: _isRecording

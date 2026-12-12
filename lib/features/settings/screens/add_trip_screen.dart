@@ -350,7 +350,9 @@ class _AddTripScreenState extends ConsumerState<AddTripScreen> {
               if (isHistoryMode && items.isNotEmpty)
                 Semantics(
                   button: true,
+                  excludeSemantics: true,
                   label: 'Hapus riwayat pencarian lokasi',
+                  onTap: _clearHistory,
                   child: MekaarFocusable(
                     borderRadius: BorderRadius.circular(10),
                     onActivate: _clearHistory,

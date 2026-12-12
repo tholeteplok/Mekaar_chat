@@ -85,7 +85,12 @@ class EmergencyActiveBanner extends ConsumerWidget {
             // Tombol Buka Layar Penuh SOS
             Semantics(
               button: true,
+              excludeSemantics: true,
               label: 'Buka layar darurat SOS',
+              onTap: () {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                Navigator.pushNamed(context, AppRoutes.sosActive);
+              },
               child: InkWell(
                 onTap: () {
                   HapticService.trigger(MekaarHapticIntent.selection);
@@ -121,9 +126,33 @@ class EmergencyActiveBanner extends ConsumerWidget {
             // Tombol Nonaktifkan SOS (Solid White, BUKAN MERAH, dengan PIN)
             Semantics(
               button: true,
+              excludeSemantics: true,
               label: isQueued
                   ? 'Batalkan SOS tertunda'
                   : 'Akhiri mode darurat SOS',
+              onTap: () async {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                final pinVerified = await MekaarPinVerificationSheet.verify(
+                  context,
+                  title: isQueued
+                      ? 'Batalkan SOS Tertunda'
+                      : 'Nonaktifkan Mode Darurat',
+                  subtitle:
+                      'Masukkan 6 digit PIN untuk menghentikan pelacakan SOS',
+                );
+
+                if (pinVerified == true && context.mounted) {
+                  await ref.read(sosProvider.notifier).endSOS();
+                  HapticService.trigger(MekaarHapticIntent.success);
+                  if (!context.mounted) return;
+                  MekaarSnackbar.info(
+                    context,
+                    isQueued
+                        ? 'SOS tertunda berhasil dibatalkan'
+                        : 'Mode Darurat telah dinonaktifkan',
+                  );
+                }
+              },
               child: InkWell(
                 onTap: () async {
                   HapticService.trigger(MekaarHapticIntent.selection);

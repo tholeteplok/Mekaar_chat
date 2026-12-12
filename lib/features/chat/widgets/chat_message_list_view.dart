@@ -840,7 +840,9 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
                             ),
                             Semantics(
                               button: true,
+                              excludeSemantics: true,
                               label: 'Batalkan unggahan ${upload.fileName}',
+                              onTap: upload.cancelToken.cancel,
                               child: TextButton(
                                 onPressed: upload.cancelToken.cancel,
                                 child: const Text('Batal'),

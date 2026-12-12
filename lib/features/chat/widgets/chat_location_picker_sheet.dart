@@ -281,7 +281,9 @@ class _ChatLocationPickerSheetState
                     bottom: MekaarSpacing.md,
                     child: Semantics(
                       button: true,
+                      excludeSemantics: true,
                       label: 'Pusatkan ke lokasi GPS saya',
+                      onTap: _isLoadingGps ? null : _loadCurrentLocation,
                       child: Material(
                         color: MekaarColors.surfaceOf(context),
                         shape: const CircleBorder(),

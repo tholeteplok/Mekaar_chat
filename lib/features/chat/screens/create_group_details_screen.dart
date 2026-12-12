@@ -141,7 +141,9 @@ class _CreateGroupDetailsScreenState
             // Avatar Picker
             Semantics(
               button: true,
+              excludeSemantics: true,
               label: 'Pilih foto grup',
+              onTap: _pickAvatar,
               child: MekaarFocusable(
                 borderRadius: BorderRadius.circular(999),
                 onActivate: _pickAvatar,

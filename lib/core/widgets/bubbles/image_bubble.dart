@@ -275,7 +275,9 @@ class ImageBubble extends ConsumerWidget {
 
           return Semantics(
             button: isExpired,
+            excludeSemantics: isExpired,
             label: isExpired ? 'Media kedaluwarsa' : null,
+            onTap: isExpired ? handleExpiredTap : null,
             child: MekaarFocusable(
               enabled: isExpired,
               borderRadius: borderRadius,

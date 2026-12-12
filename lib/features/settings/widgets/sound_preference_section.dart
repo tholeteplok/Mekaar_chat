@@ -202,9 +202,11 @@ class _SoundTile extends StatelessWidget {
 
               return Semantics(
                 button: enabled,
+                excludeSemantics: enabled,
                 label: previewing
                     ? 'Hentikan pratinjau ${option.name}'
                     : 'Putar pratinjau ${option.name}',
+                onTap: enabled ? handlePreviewTap : null,
                 child: MekaarFocusable(
                   enabled: enabled,
                   borderRadius: BorderRadius.circular(999),

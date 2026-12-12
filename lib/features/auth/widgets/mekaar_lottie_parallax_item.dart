@@ -121,6 +121,8 @@ class _MekaarLottieParallaxItemState extends State<MekaarLottieParallaxItem>
     return Semantics(
       label: widget.semanticLabel ?? 'Maskot Mika',
       button: true,
+      excludeSemantics: true,
+      onTap: _onTapMascot,
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(16),
         onActivate: _onTapMascot,

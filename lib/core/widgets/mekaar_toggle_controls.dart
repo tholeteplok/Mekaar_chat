@@ -97,18 +97,22 @@ class MekaarSwitchTile extends StatelessWidget {
         ? '$title, $subtitle'
         : title;
 
+    final VoidCallback? handleToggleTap = onChanged == null
+        ? null
+        : () {
+            HapticService.trigger(MekaarHapticIntent.selection);
+            onChanged!(!value);
+          };
+
     return Semantics(
       toggled: value,
+      excludeSemantics: true,
       enabled: onChanged != null,
       label: combinedLabel,
+      onTap: handleToggleTap,
       child: InkWell(
         borderRadius: borderRadius ?? BorderRadius.circular(MekaarRadius.md),
-        onTap: onChanged == null
-            ? null
-            : () {
-                HapticService.trigger(MekaarHapticIntent.selection);
-                onChanged!(!value);
-              },
+        onTap: handleToggleTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(
             minHeight: MekaarSizes.touchTargetMin,

@@ -262,17 +262,21 @@ class SettingsSwitchTile extends StatelessWidget {
         ? '$title, $subtitle'
         : title;
 
+    final VoidCallback? handleToggleTap = onChanged == null
+        ? null
+        : () {
+            HapticService.trigger(MekaarHapticIntent.selection);
+            onChanged!(!value);
+          };
+
     return Semantics(
       toggled: value,
+      excludeSemantics: true,
       enabled: onChanged != null,
       label: semanticLabel,
+      onTap: handleToggleTap,
       child: InkWell(
-        onTap: onChanged == null
-            ? null
-            : () {
-                HapticService.trigger(MekaarHapticIntent.selection);
-                onChanged!(!value);
-              },
+        onTap: handleToggleTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
           child: Row(

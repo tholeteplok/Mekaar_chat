@@ -125,20 +125,24 @@ class MekaarBottomNav extends StatelessWidget {
                         final unreadLabel = (item.unreadCount != null && item.unreadCount! > 0)
                             ? ', ${item.unreadCount! > 99 ? 'lebih dari 99' : item.unreadCount} belum dibaca'
                             : '';
+                        void handleNavTap() {
+                          if (safeIndex != index) {
+                            HapticService.trigger(MekaarHapticIntent.selection);
+                            onTap(index);
+                          }
+                        }
+
                         return Expanded(
                           child: Semantics(
                             button: true,
+                            excludeSemantics: true,
                             selected: isActive,
                             label: '${item.label}$unreadLabel',
                             hint: 'Ketuk untuk membuka menu ${item.label}',
+                            onTap: handleNavTap,
                             child: PressableScale(
                               scale: 0.94,
-                              onTap: () {
-                                if (safeIndex != index) {
-                                  HapticService.trigger(MekaarHapticIntent.selection);
-                                  onTap(index);
-                                }
-                              },
+                              onTap: handleNavTap,
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
                                   minHeight: _barHeight,

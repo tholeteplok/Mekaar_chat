@@ -146,7 +146,9 @@ class _CreateGroupSelectMembersScreenState
                         right: 0,
                         child: Semantics(
                           button: true,
+                          excludeSemantics: true,
                           label: 'Hapus anggota terpilih',
+                          onTap: () => _toggleMember(userId, profile),
                           child: MekaarFocusable(
                             borderRadius: BorderRadius.circular(999),
                             onActivate: () => _toggleMember(userId, profile),

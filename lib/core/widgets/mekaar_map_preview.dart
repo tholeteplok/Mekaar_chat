@@ -116,7 +116,9 @@ class MekaarMapPreview extends StatelessWidget {
     if (!interactive && onTap != null) {
       map = Semantics(
         button: true,
+        excludeSemantics: true,
         label: 'Buka peta untuk memilih lokasi',
+        onTap: onTap,
         child: MekaarFocusable(
           borderRadius: borderRadius ?? BorderRadius.circular(24),
           onActivate: onTap,

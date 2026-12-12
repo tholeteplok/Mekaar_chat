@@ -77,15 +77,17 @@ class MekaarFrostedActionButton extends StatelessWidget {
       ),
     );
 
+    final VoidCallback? handleTap = onPressed == null
+        ? null
+        : () {
+            HapticService.trigger(MekaarHapticIntent.selection);
+            onPressed!();
+          };
+
     final interactiveButton = Material(
       color: Colors.transparent,
       child: InkResponse(
-        onTap: onPressed == null
-            ? null
-            : () {
-                HapticService.trigger(MekaarHapticIntent.selection);
-                onPressed!();
-              },
+        onTap: handleTap,
         radius: size / 2,
         customBorder: const CircleBorder(),
         child: buttonWidget,
@@ -94,14 +96,17 @@ class MekaarFrostedActionButton extends StatelessWidget {
 
     Widget result = Semantics(
       button: true,
+      excludeSemantics: true,
       enabled: onPressed != null,
       label: semanticLabel ?? tooltip ?? 'Tombol Aksi',
+      onTap: handleTap,
       child: interactiveButton,
     );
 
     if (tooltip != null) {
       result = Tooltip(
         message: tooltip!,
+        excludeFromSemantics: true,
         child: result,
       );
     }

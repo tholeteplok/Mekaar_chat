@@ -996,7 +996,9 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
                               right: 0,
                               child: Semantics(
                                 button: true,
+                                excludeSemantics: true,
                                 label: 'Ubah foto grup',
+                                onTap: _pickAndUploadAvatar,
                                 child: MekaarFocusable(
                                   borderRadius: BorderRadius.circular(999),
                                   onActivate: _pickAndUploadAvatar,
@@ -1596,8 +1598,10 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
 
     return Semantics(
       button: true,
+      excludeSemantics: true,
       selected: isSelected,
       label: '$label ($count)',
+      onTap: handleSelect,
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(20),
         onActivate: handleSelect,
@@ -1690,8 +1694,10 @@ class _GroupDetailsScreenState extends ConsumerState<GroupDetailsScreen> {
 
         return Semantics(
           button: file != null,
+          excludeSemantics: file != null,
           image: !isVideo,
           label: isVideo ? 'Buka video bersama' : 'Buka foto bersama',
+          onTap: file != null ? openItem : null,
           child: MekaarFocusable(
             enabled: file != null,
             borderRadius: BorderRadius.circular(MekaarRadius.md),

@@ -2769,7 +2769,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
                     keyChangedBanner = Semantics(
                       button: true,
+                      excludeSemantics: true,
                       label: 'Periksa perubahan kunci keamanan $_effectiveChatName',
+                      onTap: openContactKeyInfo,
                       child: MekaarFocusable(
                         borderRadius: BorderRadius.circular(14),
                         onActivate: openContactKeyInfo,
@@ -2843,7 +2845,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
                     keyChangedBanner = Semantics(
                       button: true,
+                      excludeSemantics: true,
                       label: bannerText,
+                      onTap: openGroupKeyInfo,
                       child: MekaarFocusable(
                         borderRadius: BorderRadius.circular(14),
                         onActivate: openGroupKeyInfo,

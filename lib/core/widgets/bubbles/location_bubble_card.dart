@@ -521,7 +521,12 @@ class _LocationBubbleCardState extends State<LocationBubbleCard>
           const SizedBox(height: MekaarSpacing.sm),
           Semantics(
             button: true,
+            excludeSemantics: true,
             label: 'Berhenti berbagi lokasi live',
+            onTap: () {
+              HapticService.trigger(MekaarHapticIntent.warning);
+              widget.onStopLive!();
+            },
             child: InkWell(
               onTap: () {
                 HapticService.trigger(MekaarHapticIntent.warning);

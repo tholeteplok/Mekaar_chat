@@ -78,7 +78,9 @@ class MessageContextMenu extends StatelessWidget {
 
                   return Semantics(
                     button: true,
+                    excludeSemantics: true,
                     label: 'Bereaksi dengan $emoji',
+                    onTap: handleReact,
                     child: MekaarFocusable(
                       borderRadius: BorderRadius.circular(12),
                       onActivate: handleReact,

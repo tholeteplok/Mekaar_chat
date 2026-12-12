@@ -331,8 +331,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
                         return Semantics(
                           button: true,
+                          excludeSemantics: true,
                           selected: _currentPage == index,
                           label: 'Halaman pengenalan ${index + 1} dari 5',
+                          onTap: goToPage,
                           child: MekaarFocusable(
                             borderRadius: BorderRadius.circular(8),
                             onActivate: goToPage,

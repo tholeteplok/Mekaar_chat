@@ -119,9 +119,11 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                     child: Semantics(
                       selected: isSelected,
                       button: true,
+                      excludeSemantics: true,
                       label: badgeCount > 0
                           ? '$label ($badgeCount baru)'
                           : label,
+                      onTap: handleSelect,
                       child: MekaarFocusable(
                         borderRadius: BorderRadius.circular(10),
                         onActivate: handleSelect,

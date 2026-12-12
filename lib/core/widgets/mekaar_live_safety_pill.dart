@@ -46,19 +46,23 @@ class MekaarLiveSafetyPill extends StatelessWidget {
     final bgColor = safeColor.withValues(alpha: 0.10);
     final borderColor = safeColor.withValues(alpha: 0.22);
 
+    final VoidCallback? handleTap = onTap != null
+        ? () {
+            HapticService.trigger(MekaarHapticIntent.selection);
+            onTap!();
+          }
+        : null;
+
     return Semantics(
       button: onTap != null,
+      excludeSemantics: onTap != null,
       label: 'Status keselamatan: ${_buildDisplayText()}',
+      onTap: handleTap,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
           borderRadius: BorderRadius.circular(MekaarRadius.pill),
-          onTap: onTap != null
-              ? () {
-                  HapticService.trigger(MekaarHapticIntent.selection);
-                  onTap!();
-                }
-              : null,
+          onTap: handleTap,
           child: Container(
             padding:
                 const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

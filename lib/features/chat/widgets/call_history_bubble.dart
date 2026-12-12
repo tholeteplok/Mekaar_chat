@@ -154,9 +154,17 @@ class CallHistoryBubble extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 3),
         child: Semantics(
           button: true,
+          excludeSemantics: true,
           label: isSelectionMode
               ? 'Pilih riwayat panggilan'
               : 'Riwayat panggilan, ketuk untuk memanggil balik',
+          onTap: handleTap,
+          onLongPress: onSelectionLongPress != null
+              ? () {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  onSelectionLongPress!();
+                }
+              : null,
           child: MekaarFocusable(
             borderRadius: BorderRadius.circular(16),
             onActivate: handleTap,
@@ -170,6 +178,7 @@ class CallHistoryBubble extends ConsumerWidget {
                   : null,
               child: Tooltip(
             message: isSelectionMode ? '' : 'Ketuk untuk memanggil balik',
+            excludeFromSemantics: true,
             child: ThemedBubbleContainer(
               spec: effectiveSpec,
               isMe: isMe,

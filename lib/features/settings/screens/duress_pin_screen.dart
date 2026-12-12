@@ -231,7 +231,9 @@ class _DuressPinScreenState extends ConsumerState<DuressPinScreen> {
         : (cancel ? 'Batal ubah PIN darurat' : 'Angka $k');
     return Semantics(
       button: true,
+      excludeSemantics: true,
       label: semanticLabel,
+      onTap: () => _onKey(k),
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(999),
         onActivate: () => _onKey(k),

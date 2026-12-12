@@ -14,9 +14,12 @@ import 'package:mekaar_chat/core/widgets/chat_bubble.dart';
 import 'package:mekaar_chat/core/widgets/comic_theme_widgets.dart';
 import 'package:mekaar_chat/core/widgets/custom_app_bar.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_banner.dart';
+import 'package:mekaar_chat/core/widgets/mekaar_bottom_nav.dart';
+import 'package:mekaar_chat/core/widgets/mekaar_frosted_action_button.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_sliding_segment_bar.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_tab_header.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_toggle_controls.dart';
+import 'package:mekaar_chat/core/widgets/scroll_to_bottom_button.dart';
 import 'package:mekaar_chat/data/models/message_model.dart';
 import 'package:mekaar_chat/features/chat/widgets/chat_app_bar.dart';
 import 'package:mekaar_chat/features/chat/widgets/chat_list_tile.dart';
@@ -688,45 +691,83 @@ void main() {
     });
   });
 
-  group('T-E3-1 — Aktivasi SemanticsAction.tap / longPress untuk TalkBack', () {
-    test('Guardrail struktural: setiap Semantics(button/toggled, excludeSemantics: true) interaktif di lib/ wajib memasang onTap:', () {
+  group('T-E3-1 & B-10 — Aktivasi SemanticsAction.tap / longPress & Penjaga Semua Semantics(button:)', () {
+    List<String> findInteractiveSemanticsViolations(String src, String path) {
+      final violations = <String>[];
+      final matches = RegExp(r'\bSemantics\s*\(').allMatches(src);
+      for (final m in matches) {
+        var depth = 0;
+        var k = m.end - 1;
+        final topArgs = StringBuffer();
+        var inStr = false;
+        var q = 0;
+        var esc = false;
+        while (k < src.length) {
+          final ch = src.codeUnitAt(k);
+          if (inStr) {
+            if (esc) {
+              esc = false;
+            } else if (ch == 92) {
+              esc = true;
+            } else if (ch == q) {
+              inStr = false;
+            }
+          } else {
+            if (ch == 39 || ch == 34) {
+              inStr = true;
+              q = ch;
+            } else if (ch == 40 || ch == 91 || ch == 123) {
+              depth++;
+            } else if (ch == 41 || ch == 93 || ch == 125) {
+              depth--;
+              if (depth == 0) break;
+            }
+          }
+          if (depth == 1) {
+            topArgs.writeCharCode(ch);
+          }
+          k++;
+        }
+        final header = topArgs.toString();
+        final hasButton = RegExp(r'button:\s*(?!false)').hasMatch(header);
+        final hasToggled = RegExp(r'toggled:\s*').hasMatch(header);
+        if (!hasButton && !hasToggled) continue;
+
+        final hasOnTap = RegExp(r'\bonTap\s*:').hasMatch(header);
+        if (!hasOnTap) {
+          final lineNo = '\n'.allMatches(src.substring(0, m.start)).length + 1;
+          violations.add('$path:$lineNo');
+        }
+      }
+      return violations;
+    }
+
+    test('Guardrail struktural B-10: SEMUA Semantics(button/toggled) di lib/ wajib memasang onTap: dan excludeSemantics (0 dari 60 tersisa) + contoh tandingan gagal', () {
       final violations = <String>[];
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        final src = entity.readAsStringSync();
-        final matches = RegExp(r'Semantics\s*\(').allMatches(src);
-        for (final m in matches) {
-          var depth = 0;
-          var k = m.end - 1;
-          while (k < src.length) {
-            final ch = src.codeUnitAt(k);
-            if (ch == 40) depth++;
-            if (ch == 41) {
-              depth--;
-              if (depth == 0) {
-                k++;
-                break;
-              }
-            }
-            k++;
-          }
-          final block = src.substring(m.start, k);
-          // Hanya cek header Semantics sebelum child:
-          final childIdx = block.indexOf('child:');
-          final header = childIdx == -1 ? block : block.substring(0, childIdx);
-          if (!header.contains('excludeSemantics: true')) continue;
-          final isInteractive = header.contains('button:') || header.contains('toggled:');
-          if (!isInteractive) continue;
-          if (!header.contains('onTap:')) {
-            final lineNo = '\n'.allMatches(src.substring(0, m.start)).length + 1;
-            violations.add('${entity.path.replaceAll('\\', '/')}:$lineNo');
-          }
-        }
+        final rel = entity.path.replaceAll('\\', '/');
+        violations.addAll(
+          findInteractiveSemanticsViolations(entity.readAsStringSync(), rel),
+        );
       }
       expect(
         violations,
         isEmpty,
-        reason: 'Semantics interaktif dg excludeSemantics: true tanpa onTap:\n${violations.join('\n')}',
+        reason: 'Semantics interaktif tanpa onTap:/excludeSemantics:\n${violations.join('\n')}',
+      );
+
+      // Contoh tandingan: Semantics(button: true, label: ...) tanpa onTap/excludeSemantics wajib tertangkap
+      const badSnippet = '''
+Widget buildSample() => Semantics(
+  button: true,
+  label: 'Tombol Lama',
+  child: GestureDetector(onTap: () {}),
+);
+''';
+      expect(
+        findInteractiveSemanticsViolations(badSnippet, 'counter_example.dart'),
+        equals(['counter_example.dart:1']),
       );
     });
 
@@ -887,5 +928,106 @@ void main() {
         handle.dispose();
       }
     });
+
+    testWidgets(
+      'B-10 matriks sub-keluarga: GD+Focusable, InkWell+Text, Tooltip+InkResponse, dan PressableScale teraktivasi 1x dg label tunggal',
+      (tester) async {
+        final handle = tester.ensureSemantics();
+        try {
+          var gdFocusableTaps = 0;
+          var inkWellTextTaps = 0;
+          var tooltipTaps = 0;
+          var pressableNavTaps = 0;
+
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: MekaarTheme.lightTheme(),
+              home: Scaffold(
+                bottomNavigationBar: MekaarBottomNav(
+                  currentIndex: 0,
+                  onTap: (_) => pressableNavTaps++,
+                  items: const [
+                    MekaarNavItem(
+                      label: 'Obrolan',
+                      inactiveIcon: Icons.chat_bubble_outline,
+                      activeIcon: Icons.chat_bubble,
+                    ),
+                    MekaarNavItem(
+                      label: 'Guardian',
+                      inactiveIcon: Icons.shield_outlined,
+                      activeIcon: Icons.shield,
+                    ),
+                  ],
+                ),
+                body: Column(
+                  children: [
+                    // 1. GD + MekaarFocusable + Tooltip (ScrollToBottomButton)
+                    ScrollToBottomButton(
+                      visible: true,
+                      newMessageCount: 2,
+                      onTap: () => gdFocusableTaps++,
+                    ),
+                    // 2. InkWell + Text dengan label tunggal
+                    Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: 'Buka layar darurat SOS',
+                      onTap: () => inkWellTextTaps++,
+                      child: InkWell(
+                        onTap: () => inkWellTextTaps++,
+                        child: const Text('Buka'),
+                      ),
+                    ),
+                    // 3. Tooltip + InkResponse (MekaarFrostedActionButton)
+                    MekaarFrostedActionButton(
+                      icon: const Icon(Icons.videocam),
+                      tooltip: 'Aktifkan kamera',
+                      onPressed: () => tooltipTaps++,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          void triggerOnceAndVerifySingleLabel(String exactLabel) {
+            final matchingSemantics = find.bySemanticsLabel(exactLabel);
+            expect(matchingSemantics, findsOneWidget);
+            final node = tester.getSemantics(matchingSemantics);
+            final data = node.getSemanticsData();
+            expect(data.hasAction(SemanticsAction.tap), isTrue);
+            expect(data.label, equals(exactLabel));
+            tester.semantics.performAction(
+              find.semantics.byLabel(exactLabel),
+              SemanticsAction.tap,
+            );
+          }
+
+          triggerOnceAndVerifySingleLabel('Ke pesan terbaru');
+          expect(gdFocusableTaps, equals(1));
+
+          triggerOnceAndVerifySingleLabel('Buka layar darurat SOS');
+          expect(inkWellTextTaps, equals(1));
+
+          triggerOnceAndVerifySingleLabel('Aktifkan kamera');
+          expect(tooltipTaps, equals(1));
+
+          final guardianFinder = find.bySemanticsLabel(RegExp(r'^Guardian'));
+          expect(guardianFinder, findsOneWidget);
+          expect(
+            tester.getSemantics(guardianFinder).getSemanticsData().hasAction(SemanticsAction.tap),
+            isTrue,
+          );
+          tester.semantics.performAction(
+            find.semantics.byLabel(RegExp(r'^Guardian')),
+            SemanticsAction.tap,
+          );
+          expect(pressableNavTaps, equals(1));
+        } finally {
+          handle.dispose();
+        }
+      },
+    );
   });
 }

@@ -634,7 +634,9 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
                       const SizedBox(width: 8),
                       Semantics(
                         button: true,
+                        excludeSemantics: true,
                         label: 'Kirim dokumen',
+                        onTap: _handleSend,
                         child: MekaarFocusable(
                           borderRadius: BorderRadius.circular(999),
                           onActivate: _handleSend,

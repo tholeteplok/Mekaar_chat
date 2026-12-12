@@ -141,6 +141,11 @@ class _ChatFloatingReactionPillState extends State<ChatFloatingReactionPill>
                     child: Semantics(
                       label: 'Reaksi $emoji',
                       button: true,
+                      excludeSemantics: true,
+                      onTap: () {
+                        HapticService.trigger(MekaarHapticIntent.selection);
+                        widget.onReact(emoji);
+                      },
                       child: Material(
                         color: Colors.transparent,
                         child: InkWell(

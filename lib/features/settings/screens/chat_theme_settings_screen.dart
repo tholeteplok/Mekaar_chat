@@ -1170,8 +1170,10 @@ class _ChatThemeSettingsScreenState
 
               return Semantics(
                 button: true,
+                excludeSemantics: true,
                 selected: isSelected,
                 label: 'Pilih warna gelembung $hex',
+                onTap: selectColor1,
                 child: MekaarFocusable(
                   borderRadius: BorderRadius.circular(999),
                   onActivate: selectColor1,
@@ -1249,8 +1251,10 @@ class _ChatThemeSettingsScreenState
 
                 return Semantics(
                   button: true,
+                  excludeSemantics: true,
                   selected: isSelected,
                   label: 'Pilih warna akhir gradasi $hex',
+                  onTap: selectColor2,
                   child: MekaarFocusable(
                     borderRadius: BorderRadius.circular(999),
                     onActivate: selectColor2,
