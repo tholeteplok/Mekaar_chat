@@ -29,6 +29,17 @@ class NewPasswordScreen extends ConsumerStatefulWidget {
     this.onPersistSecurityEvent,
   });
 
+  @visibleForTesting
+  static String requirePasswordResetUserId(String? uid) {
+    final clean = uid?.trim();
+    if (clean == null || clean.isEmpty) {
+      throw StateError(
+        'UID sesi pemulihan tidak tersedia untuk menulis penanda PASSWORD_CHANGED.',
+      );
+    }
+    return clean;
+  }
+
   /// T-4 (B-3): Pastikan penulisan penanda `PASSWORD_CHANGED` memverifikasi
   /// hasil baris & nilai (menolak 0-baris atau ketidakcocokan alih-alih menelan error).
   static Future<void> persistVerifiedPasswordChangedMarker({
@@ -116,31 +127,31 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
         await widget.onUpdatePassword!(trimmedPassword);
       } else {
         final client = Supabase.instance.client;
-        final uid = client.auth.currentUser?.id;
+        final uid = NewPasswordScreen.requirePasswordResetUserId(
+          client.auth.currentUser?.id,
+        );
         await client.auth.updateUser(
           UserAttributes(password: trimmedPassword),
         );
 
         // PM-08 & B-3 & T-4: Kirim sinyal peristiwa keamanan unik & verifikasi baris+nilai;
-        // kegagalan/0-baris tidak boleh ditelan.
-        if (uid != null && uid.isNotEmpty) {
-          final eventMarker =
-              'PASSWORD_CHANGED:${DateTime.now().toUtc().microsecondsSinceEpoch}';
-          final patchFn = widget.onPersistSecurityEvent ??
-              (String targetUid, String marker) async {
-                return await client
-                    .from('profiles')
-                    .update({'last_security_event': marker})
-                    .eq('id', targetUid)
-                    .select('last_security_event')
-                    .maybeSingle();
-              };
-          await NewPasswordScreen.persistVerifiedPasswordChangedMarker(
-            userId: uid,
-            eventMarker: eventMarker,
-            patchFn: patchFn,
-          );
-        }
+        // kegagalan/0-baris/uid kosong tidak boleh ditelan.
+        final eventMarker =
+            'PASSWORD_CHANGED:${DateTime.now().toUtc().microsecondsSinceEpoch}';
+        final patchFn = widget.onPersistSecurityEvent ??
+            (String targetUid, String marker) async {
+              return await client
+                  .from('profiles')
+                  .update({'last_security_event': marker})
+                  .eq('id', targetUid)
+                  .select('last_security_event')
+                  .maybeSingle();
+            };
+        await NewPasswordScreen.persistVerifiedPasswordChangedMarker(
+          userId: uid,
+          eventMarker: eventMarker,
+          patchFn: patchFn,
+        );
       }
 
       await _performSignOut();

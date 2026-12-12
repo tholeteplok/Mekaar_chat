@@ -80,10 +80,9 @@ class PasswordChangeAlertListener {
     } catch (_) {}
   }
 
-  /// Pemeriksaan startup offline-safe (B-3): membandingkan `last_security_event`
-  /// remote saat profil dimuat terhadap penanda terakhir yang dipersist per [userId].
-  /// Memicu alert tepat satu kali untuk event remote baru dan 0 kali pada restart
-  /// maupun untuk event yang berasal dari sesi perangkat ini sendiri.
+  /// Pemeriksaan startup offline-safe (B-3 & T-4): mendelegasikan klasifikasi
+  /// & penguncian `_inFlightSecurityEventMarkers` secara sinkron sebelum `await`
+  /// pertama sehingga event realtime yang tiba bersamaan tidak pernah race.
   Future<void> checkPersistedSecurityEventOnStartup({
     required String userId,
     required String? remoteEvent,
@@ -95,32 +94,9 @@ class PasswordChangeAlertListener {
       return;
     }
 
-    List<String> localMarkers = const <String>[];
-    String? lastSeen;
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      localMarkers =
-          prefs.getStringList('$_kLocalSecurityEventsPrefix$userId') ??
-              const <String>[];
-      lastSeen = prefs.getString('$_kLastSeenSecurityEventPrefix$userId');
-    } catch (_) {}
-
-    if (_localSecurityEventMarkers.contains(remoteEvent) ||
-        localMarkers.contains(remoteEvent)) {
-      await _persistLastSeenSecurityEvent(userId, remoteEvent);
-      return;
-    }
-
-    if (lastSeen == remoteEvent) {
-      _handledSecurityEventMarkers.add(remoteEvent);
-      _lastHandledSecurityEventMarker = remoteEvent;
-      return;
-    }
-
     final handledSet = <String>{
       ..._handledSecurityEventMarkers,
       ..._inFlightSecurityEventMarkers,
-      if (lastSeen != null && lastSeen.isNotEmpty) lastSeen,
       ?_lastHandledSecurityEventMarker,
     };
 
@@ -146,14 +122,45 @@ class PasswordChangeAlertListener {
     required String marker,
   }) async {
     if (_disposed ||
+        marker.isEmpty ||
+        _localSecurityEventMarkers.contains(marker) ||
         _inFlightSecurityEventMarkers.contains(marker) ||
         _handledSecurityEventMarkers.contains(marker) ||
         _lastHandledSecurityEventMarker == marker) {
       return;
     }
 
+    // Kunci in-flight SECARA SINKRON sebelum `await` apa pun untuk menutup race
+    // startup <-> realtime saat membaca SharedPreferences / menampilkan alert.
     _inFlightSecurityEventMarkers.add(marker);
     try {
+      if (userId != null && userId.isNotEmpty) {
+        List<String> localMarkers = const <String>[];
+        String? lastSeen;
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          localMarkers =
+              prefs.getStringList('$_kLocalSecurityEventsPrefix$userId') ??
+                  const <String>[];
+          lastSeen = prefs.getString('$_kLastSeenSecurityEventPrefix$userId');
+        } catch (_) {}
+        if (_disposed) return;
+
+        if (_localSecurityEventMarkers.contains(marker) ||
+            localMarkers.contains(marker)) {
+          _lastHandledSecurityEventMarker = marker;
+          _handledSecurityEventMarkers.add(marker);
+          await _persistLastSeenSecurityEvent(userId, marker);
+          return;
+        }
+
+        if (lastSeen == marker) {
+          _lastHandledSecurityEventMarker = marker;
+          _handledSecurityEventMarkers.add(marker);
+          return;
+        }
+      }
+
       // T-4 (c): Tampilkan alert TERLEBIH DAHULU; hanya persist last-seen & tandai handled
       // setelah penyajian alert berhasil agar kegagalan pra-tampil tidak menghilangkan alert permanen.
       if (kind == SecurityAlertKind.passwordChanged) {

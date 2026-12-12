@@ -350,6 +350,48 @@ void main() {
           ),
         ]);
         expect(pwAlerts, 1);
+
+        // T-4 celah lanjutan: realtime pasca-restart atas marker lastSeen atau lokal => 0 alert
+        var postRestartRealtimeAlerts = 0;
+        final restartedListener = PasswordChangeAlertListener.forTest(
+          triggerSecurityAlertOverride: () async {
+            postRestartRealtimeAlerts++;
+          },
+          triggerE2eeResetAlertOverride: (_) async {
+            postRestartRealtimeAlerts++;
+          },
+        );
+        await prefs.setString(
+          'last_seen_security_event_$uid',
+          'PASSWORD_CHANGED:already-seen',
+        );
+        await prefs.setStringList(
+          'local_security_event_markers_$uid',
+          ['E2EE_IDENTITY_RESET:local-self'],
+        );
+        await restartedListener.processProfileUpdate(
+          oldRecord: {'id': uid, 'last_security_event': 'old'},
+          newRecord: {'id': uid, 'last_security_event': 'PASSWORD_CHANGED:already-seen'},
+        );
+        await restartedListener.processProfileUpdate(
+          oldRecord: {'id': uid, 'last_security_event': 'PASSWORD_CHANGED:already-seen'},
+          newRecord: {'id': uid, 'last_security_event': 'E2EE_IDENTITY_RESET:local-self'},
+        );
+        expect(postRestartRealtimeAlerts, 0);
+
+        // NewPasswordScreen menolak uid kosong (gagal-tutup, bukan menelan)
+        expect(
+          () => NewPasswordScreen.requirePasswordResetUserId(null),
+          throwsStateError,
+        );
+        expect(
+          () => NewPasswordScreen.requirePasswordResetUserId('   '),
+          throwsStateError,
+        );
+        expect(
+          NewPasswordScreen.requirePasswordResetUserId('uid-ok'),
+          equals('uid-ok'),
+        );
       },
     );
   });
