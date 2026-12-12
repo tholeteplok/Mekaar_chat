@@ -380,20 +380,6 @@ class MekaarColors {
   ]) =>
       pickContrastingInk(bubbleBg, bubbleBg2, Colors.white, darkInk);
 
-  /// Mengembalikan warna latar pengguna [rawColor] apa adanya tanpa pergeseran
-  /// lightness, sambil mengevaluasi kontrasnya setelah dikompositkan ke [canvasBg] (AK-06).
-  static Color ensureContrastBackground(
-    Color rawColor, {
-    required Color canvasBg,
-    double minContrast = 4.5,
-    Color lightInk = Colors.white,
-    Color darkInk = nearBlackInk,
-  }) {
-    // Tetap pertahankan warna asli pilihan pengguna (zero color shifting).
-    // Evaluasi alpha blending terhadap canvasBg dipakai saat memilih tinta.
-    return rawColor;
-  }
-
   /// Menilai warna/gradien bubble kustom tanpa menggeser warna pilihan pengguna.
   /// - Untuk warna solid sRGB, putih vs [nearBlackInk] (`#060606`) selalu ≥ 4.5013:1.
   /// - Untuk gradien ekstrem yang melintasi zona terang-gelap dan gagal mencapai
