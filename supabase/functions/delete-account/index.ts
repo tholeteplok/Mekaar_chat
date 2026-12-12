@@ -569,29 +569,85 @@ Deno.serve(async (req: Request) => {
       console.warn("delete-account avatar cleanup warning:", storageErr);
     }
 
-    const purgeMediaPaths = Array.isArray(
+    const decodeStoragePathOnce = (rawPath: string): string => {
+      const trimmed = rawPath.trim();
+      if (!trimmed) return "";
+      try {
+        return decodeURIComponent(trimmed);
+      } catch {
+        return trimmed;
+      }
+    };
+
+    const rawPurgeMediaPaths = Array.isArray(
       (rpcData as Record<string, unknown> | null)?.purge_media_paths,
     )
       ? ((rpcData as Record<string, unknown>).purge_media_paths as unknown[])
           .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
       : [];
 
-    if (purgeMediaPaths.length > 0) {
-      for (let i = 0; i < purgeMediaPaths.length; i += STORAGE_BATCH_SIZE) {
-        const batch = purgeMediaPaths.slice(i, i + STORAGE_BATCH_SIZE);
+    const normalizedMediaPaths = Array.from(
+      new Set(
+        rawPurgeMediaPaths
+          .map(decodeStoragePathOnce)
+          .filter((p) => p.length > 0),
+      ),
+    );
+
+    let safeMediaPaths: string[] = [];
+    let skippedLegalHoldCount = 0;
+    let removedMediaCount = 0;
+    let failedMediaBatches = 0;
+    const failedMediaPaths: string[] = [];
+    let recheckFailed = false;
+
+    if (normalizedMediaPaths.length > 0) {
+      const { data: verifiedPaths, error: filterErr } = await adminClient.rpc(
+        "filter_unheld_chat_media_paths",
+        { p_paths: normalizedMediaPaths },
+      );
+
+      if (filterErr || !Array.isArray(verifiedPaths)) {
+        recheckFailed = true;
+        failedMediaBatches += 1;
+        failedMediaPaths.push(...normalizedMediaPaths);
+        console.error("delete-account filter_unheld_chat_media_paths failed:", {
+          requested: normalizedMediaPaths.length,
+          error: filterErr?.message ?? "invalid_rpc_payload",
+        });
+      } else {
+        safeMediaPaths = Array.from(
+          new Set(
+            verifiedPaths
+              .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+              .map(decodeStoragePathOnce),
+          ),
+        );
+        const safeSet = new Set(safeMediaPaths);
+        skippedLegalHoldCount = normalizedMediaPaths.filter((p) => !safeSet.has(p)).length;
+      }
+
+      for (let i = 0; i < safeMediaPaths.length; i += STORAGE_BATCH_SIZE) {
+        const batch = safeMediaPaths.slice(i, i + STORAGE_BATCH_SIZE);
         try {
           const { error: mediaRemoveErr } = await adminClient.storage
             .from("chat-media")
             .remove(batch);
           if (mediaRemoveErr) {
-            console.warn("delete-account chat-media batch cleanup warning:", {
+            failedMediaBatches += 1;
+            failedMediaPaths.push(...batch);
+            console.error("delete-account chat-media batch cleanup error:", {
               batchStart: i,
               batchLength: batch.length,
               error: mediaRemoveErr.message,
             });
+          } else {
+            removedMediaCount += batch.length;
           }
         } catch (mediaErr) {
-          console.warn("delete-account chat-media batch cleanup exception:", {
+          failedMediaBatches += 1;
+          failedMediaPaths.push(...batch);
+          console.error("delete-account chat-media batch cleanup exception:", {
             batchStart: i,
             batchLength: batch.length,
             error: String(mediaErr),
@@ -600,7 +656,20 @@ Deno.serve(async (req: Request) => {
       }
     }
 
-    return jsonResponse({ deleted: true }, 200);
+    return jsonResponse(
+      {
+        deleted: true,
+        media_cleanup: {
+          status: failedMediaBatches > 0 || recheckFailed ? "partial_failure" : "complete",
+          requested: normalizedMediaPaths.length,
+          removed: removedMediaCount,
+          skipped_legal_hold: skippedLegalHoldCount,
+          failed_batches: failedMediaBatches,
+          failed_paths: failedMediaPaths,
+        },
+      },
+      200,
+    );
   } catch (err) {
     console.error("delete-account unhandled error:", err);
     return jsonResponse(

@@ -275,5 +275,76 @@ void main() {
         expect(probeSql, contains('dua pengguna aktif >12 bulan selamat'));
       },
     );
+
+    test(
+      'B-1 & B-9: Migrasi 152, Probe Bagian B, & EF delete-account menerapkan kunci deterministik hold, scrub reaksi global, decode media, & pelaporan terstruktur',
+      () {
+        final sql152 = File(
+          'supabase/migrations/152_harden_legal_hold_locks_reactions_and_media_paths.sql',
+        ).readAsStringSync();
+        expect(
+          sql152,
+          contains('CREATE OR REPLACE FUNCTION public.decode_uri_component_once'),
+        );
+        expect(
+          sql152,
+          contains('CREATE OR REPLACE FUNCTION public.admin_set_legal_hold('),
+        );
+        expect(
+          sql152,
+          contains('CREATE OR REPLACE FUNCTION public.delete_account_atomic('),
+        );
+        expect(
+          sql152,
+          contains('CREATE OR REPLACE FUNCTION public.filter_unheld_chat_media_paths('),
+        );
+        expect(sql152, contains('ORDER BY id ASC'));
+        expect(sql152, contains('ORDER BY p_lock.id ASC'));
+        expect(sql152, contains('FOR UPDATE'));
+        // Reaksi tidak mensyaratkan room_participants lagi pada WHERE scrub reaksi
+        expect(
+          sql152,
+          isNot(
+            contains(
+              'WHERE rp.room_id = m.room_id\n        AND rp.profile_id = p_user_id',
+            ),
+          ),
+        );
+        expect(
+          sql152,
+          contains(
+            'REVOKE ALL ON FUNCTION public.filter_unheld_chat_media_paths(TEXT[]) FROM PUBLIC, anon, authenticated;',
+          ),
+        );
+        expect(
+          sql152,
+          contains(
+            'GRANT EXECUTE ON FUNCTION public.filter_unheld_chat_media_paths(TEXT[]) TO service_role;',
+          ),
+        );
+        expect(sql152.contains('current_user'), isFalse);
+
+        final ts = File(
+          'supabase/functions/delete-account/index.ts',
+        ).readAsStringSync();
+        for (final line in ts.split('\n')) {
+          expect(line.trimLeft().startsWith('#'), isFalse);
+        }
+        expect(ts, contains('filter_unheld_chat_media_paths'));
+        expect(ts, contains('decodeURIComponent'));
+        expect(ts, contains('media_cleanup'));
+        expect(ts, contains('skipped_legal_hold'));
+        expect(ts, contains('failed_batches'));
+        expect(ts, contains('failed_paths'));
+
+        final probeB = File(
+          'supabase/probes/probe_bagian_b_server_2026-12-12.sql',
+        ).readAsStringSync();
+        expect(probeB, contains('BEGIN;'));
+        expect(probeB, contains('ROLLBACK;'));
+        expect(probeB, contains('reaksi pada pesan ber-legal-hold dipertahankan utuh'));
+        expect(probeB, contains('filter_unheld_chat_media_paths'));
+      },
+    );
   });
 }
