@@ -57,7 +57,10 @@ void main() {
     });
 
     test('isPINSet mendeteksi pin_hash dari FlutterSecureStorage dan mem-backfill fast cache (K-04 Fase 2)', () async {
-      SharedPreferences.setMockInitialValues({});
+      // PM-09 / T-8 (#1): Materi unscoped hanya sah dipercaya untuk UID pemilik tercatat.
+      SharedPreferences.setMockInitialValues({
+        'last_local_auth_user_id': 'test_user_id',
+      });
       FlutterSecureStorage.setMockInitialValues({
         'pin_hash': 'salt123:argon2id_hash_dummy',
       });

@@ -222,6 +222,8 @@ class LocalVaultDatabase {
       return _db!;
     } catch (e, stack) {
       _logger.e('Gagal menginisialisasi database brankas SQLCipher: $e', error: e, stackTrace: stack);
+      // T-8 (#2): Hindari unhandled async error di zone bila tidak ada waiter lain.
+      _dbInitCompleter?.future.ignore();
       _dbInitCompleter?.completeError(e, stack);
       _dbInitCompleter = null;
       rethrow;

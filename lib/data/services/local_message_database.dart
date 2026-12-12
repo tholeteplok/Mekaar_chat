@@ -70,8 +70,6 @@ class LocalMessageDatabase {
 
     final completer = Completer<Database>();
     _dbInitCompleter = completer;
-    // Cegah unhandled asynchronous error bila init gagal dan belum ada listener kedua
-    completer.future.catchError((_) => Completer<Database>().future);
     try {
       final dbPath = await getDatabasesPath();
       final fileName = _isDecoy ? _decoyDbFileName : _masterDbFileName;
@@ -182,6 +180,8 @@ class LocalMessageDatabase {
           stackTrace: st,
         );
       }
+      // T-8 (#2): Hindari unhandled async error di zone bila tidak ada waiter lain.
+      _dbInitCompleter?.future.ignore();
       _dbInitCompleter?.completeError(e, st);
       rethrow;
     } finally {
