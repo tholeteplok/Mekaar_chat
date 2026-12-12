@@ -236,5 +236,44 @@ void main() {
         lessThan(fnBody.indexOf('x-forwarded-for')),
       );
     });
+
+    test(
+      'B-13 (Keputusan 3A): Migrasi 151 & Probe E1 memperluas purge laporan 12 bulan ke anonim parsial',
+      () {
+        final sql151 = File(
+          'supabase/migrations/151_purge_partial_anonymized_reports.sql',
+        ).readAsStringSync();
+        expect(
+          sql151,
+          contains(
+            'CREATE OR REPLACE FUNCTION public.purge_anonymized_user_reports()',
+          ),
+        );
+        expect(
+          sql151,
+          contains('reporter_id IS NULL OR reported_user_id IS NULL'),
+        );
+        expect(sql151, contains("INTERVAL '12 months'"));
+        expect(
+          sql151,
+          contains(
+            'REVOKE ALL ON FUNCTION public.purge_anonymized_user_reports() FROM PUBLIC, anon, authenticated;',
+          ),
+        );
+        expect(
+          sql151,
+          contains(
+            'GRANT EXECUTE ON FUNCTION public.purge_anonymized_user_reports() TO service_role;',
+          ),
+        );
+        expect(sql151.contains('current_user'), isFalse);
+
+        final probeSql = File(
+          'supabase/probes/probe_eksekusi_gelombang5_e1_2026-12-11.sql',
+        ).readAsStringSync();
+        expect(probeSql, contains('anonim parsial >12 bulan terhapus'));
+        expect(probeSql, contains('dua pengguna aktif >12 bulan selamat'));
+      },
+    );
   });
 }

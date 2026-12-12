@@ -62,6 +62,9 @@ DECLARE
   v_rpt_old UUID := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1'::uuid;
   v_rpt_boundary UUID := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa4'::uuid;
   v_rpt_active UUID := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa2'::uuid;
+  v_rpt_partial_reporter_null UUID := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa5'::uuid;
+  v_rpt_partial_reported_null UUID := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa6'::uuid;
+  v_rpt_partial_boundary UUID := 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa7'::uuid;
   v_purge_1 INTEGER := -1;
   v_purge_2 INTEGER := -1;
   v_audit_before INTEGER := 0;
@@ -331,16 +334,19 @@ BEGIN
   END;
 
   -- --------------------------------------------------------------------------
-  -- Bagian 5: Purge laporan & admin_audit_logs (definisi live 149: kedua FK NULL)
+  -- Bagian 5: Purge laporan & admin_audit_logs (definisi B-13: salah satu FK NULL)
   -- --------------------------------------------------------------------------
   BEGIN
     SELECT COUNT(*)::INTEGER INTO v_audit_before FROM public.admin_audit_logs;
 
     INSERT INTO public.user_reports (id, reporter_id, reported_user_id, category, reason, status, created_at)
     VALUES
-      (v_rpt_old,      NULL, NULL,     'other', 'Teranonimkan > 12 bln',           'resolved', now() - INTERVAL '13 months'),
-      (v_rpt_boundary, NULL, NULL,     'other', 'Teranonimkan 12 bln kurang 1 hr', 'resolved', now() - INTERVAL '12 months' + INTERVAL '1 day'),
-      (v_rpt_active,   NULL, v_u_peer, 'other', 'Terlapor masih aktif',            'pending',  now() - INTERVAL '14 months');
+      (v_rpt_old,                   NULL,     NULL,     'other', 'Teranonimkan > 12 bln',           'resolved', now() - INTERVAL '13 months'),
+      (v_rpt_boundary,              NULL,     NULL,     'other', 'Teranonimkan 12 bln kurang 1 hr', 'resolved', now() - INTERVAL '12 months' + INTERVAL '1 day'),
+      (v_rpt_partial_reporter_null, NULL,     v_u_peer, 'other', 'Parsial pelapor NULL > 12 bln',    'pending',  now() - INTERVAL '13 months'),
+      (v_rpt_partial_reported_null, v_u_peer, NULL,     'other', 'Parsial terlapor NULL > 12 bln',   'pending',  now() - INTERVAL '13 months'),
+      (v_rpt_partial_boundary,      NULL,     v_u_peer, 'other', 'Parsial 12 bln kurang 1 hr',       'pending',  now() - INTERVAL '12 months' + INTERVAL '1 day'),
+      (v_rpt_active,                v_u_peer, v_u_hold, 'other', 'Dua pengguna aktif > 12 bln',      'pending',  now() - INTERVAL '14 months');
 
     v_purge_1 := public.purge_anonymized_user_reports();
     v_purge_2 := public.purge_anonymized_user_reports();
@@ -363,8 +369,20 @@ BEGIN
   END IF;
 
   BEGIN
-    IF EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_boundary) THEN
-      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: teranonimkan 12 bulan kurang satu hari selamat', 'PASS', 'Laporan 12 bulan kurang 1 hari dipertahankan');
+    IF NOT EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_partial_reporter_null)
+       AND NOT EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_partial_reported_null) THEN
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: anonim parsial >12 bulan terhapus', 'PASS', 'Kedua arah anonim parsial (pelapor NULL & terlapor NULL) ter-purge');
+    ELSE
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: anonim parsial >12 bulan terhapus', 'FAIL', 'Salah satu atau kedua laporan anonim parsial >12 bln masih tersisa');
+    END IF;
+  EXCEPTION WHEN OTHERS THEN
+    INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: anonim parsial >12 bulan terhapus', 'FAIL', SQLERRM);
+  END;
+
+  BEGIN
+    IF EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_boundary)
+       AND EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_partial_boundary) THEN
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: teranonimkan 12 bulan kurang satu hari selamat', 'PASS', 'Laporan penuh & parsial 12 bulan kurang 1 hari dipertahankan');
     ELSE
       INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: teranonimkan 12 bulan kurang satu hari selamat', 'FAIL', 'Laporan 12 bulan kurang 1 hari ikut terhapus');
     END IF;
@@ -374,19 +392,25 @@ BEGIN
 
   BEGIN
     IF EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_active) THEN
-      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: belum teranonimkan >12 bulan selamat', 'PASS', 'Laporan dengan reported_user_id aktif dipertahankan');
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: belum teranonimkan >12 bulan selamat', 'PASS', 'Laporan dua pengguna aktif >12 bln dipertahankan');
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: dua pengguna aktif >12 bulan selamat', 'PASS', 'Laporan dua pengguna aktif 14 bln selamat');
     ELSE
-      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: belum teranonimkan >12 bulan selamat', 'FAIL', 'Laporan dengan terlapor aktif ikut terhapus');
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: belum teranonimkan >12 bulan selamat', 'FAIL', 'Laporan dua pengguna aktif ikut terhapus');
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: dua pengguna aktif >12 bulan selamat', 'FAIL', 'Laporan dua pengguna aktif 14 bln ikut terhapus');
     END IF;
   EXCEPTION WHEN OTHERS THEN
     INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: belum teranonimkan >12 bulan selamat', 'FAIL', SQLERRM);
+    INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan: dua pengguna aktif >12 bulan selamat', 'FAIL', SQLERRM);
   END;
 
   BEGIN
-    IF v_purge_1 >= 1 AND v_purge_2 = 0
+    IF v_purge_1 >= 3 AND v_purge_2 = 0
        AND EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_boundary)
+       AND EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_partial_boundary)
        AND EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_active)
-       AND NOT EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_old) THEN
+       AND NOT EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_old)
+       AND NOT EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_partial_reporter_null)
+       AND NOT EXISTS (SELECT 1 FROM public.user_reports WHERE id = v_rpt_partial_reported_null) THEN
       INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan dua kali: hasil akhir sama', 'PASS', format('putaran1=%s, putaran2=%s (idempoten)', v_purge_1, v_purge_2));
     ELSE
       INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Purge Laporan', 'purge laporan dua kali: hasil akhir sama', 'FAIL', format('putaran1=%s, putaran2=%s tidak idempoten', v_purge_1, v_purge_2));
