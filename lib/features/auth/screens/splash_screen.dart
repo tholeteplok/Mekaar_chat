@@ -159,6 +159,9 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
           arguments: {
             'reason': effectiveProfile?.suspensionReason,
             'suspendedAt': effectiveProfile?.suspendedAt?.toIso8601String(),
+            'userId': authState.user?.id ?? effectiveProfile?.id,
+            'email': authState.user?.email ?? effectiveProfile?.email,
+            'isGoogleOnly': authNotifier.isGoogleOnlyAccount,
           },
         );
         return;

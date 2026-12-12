@@ -8,6 +8,7 @@ import '../../core/storage/mekaar_secure_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:logger/logger.dart';
 import 'aegis_memory_guard_service.dart';
+import 'supabase_service.dart';
 
 /// Isolasi 3 jalur ruang Brankas Berkas berbasis mode PIN yang sedang aktif.
 enum VaultSpace {
@@ -64,20 +65,47 @@ class DatabaseKeyService {
   }) =>
       space ?? (isDuress ? VaultSpace.duress : VaultSpace.master);
 
-  String _saltStorageKeyFor(VaultSpace space) => switch (space) {
-        VaultSpace.master => _masterVaultSaltStorageKey,
-        VaultSpace.guest => _guestVaultSaltStorageKey,
-        VaultSpace.duress => _decoyVaultSaltStorageKey,
-      };
+  String? _resolveEffectiveUserId(String? explicitUserId) {
+    final clean = explicitUserId?.trim();
+    if (clean != null && clean.isNotEmpty) return clean;
+    if (SupabaseService.isInitialized) {
+      return SupabaseService().currentUserId;
+    }
+    return null;
+  }
 
-  /// Mendapatkan salt acak 32-byte unik per perangkat dari Hardware Keystore.
-  /// Mencegah serangan pre-computed rainbow table lintas perangkat.
+  static String? _sanitizeUid(String? userId) {
+    final clean = userId?.trim();
+    if (clean == null || clean.isEmpty) return null;
+    return clean.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+  }
+
+  String _saltStorageKeyFor(VaultSpace space, {String? userId}) {
+    final base = switch (space) {
+      VaultSpace.master => _masterVaultSaltStorageKey,
+      VaultSpace.guest => _guestVaultSaltStorageKey,
+      VaultSpace.duress => _decoyVaultSaltStorageKey,
+    };
+    final safeUid = _sanitizeUid(_resolveEffectiveUserId(userId));
+    return safeUid == null ? base : '${base}_$safeUid';
+  }
+
+  String _pinlessStorageKeyFor({String? userId}) {
+    final safeUid = _sanitizeUid(_resolveEffectiveUserId(userId));
+    return safeUid == null
+        ? _pinlessMasterVaultPinKey
+        : '${_pinlessMasterVaultPinKey}_$safeUid';
+  }
+
+  /// Mendapatkan salt acak 32-byte unik per perangkat & per-UID dari Hardware Keystore.
+  /// Mencegah serangan pre-computed rainbow table lintas perangkat & isolasi antar akun.
   Future<List<int>> getOrCreateVaultSalt({
     bool isDuress = false,
     VaultSpace? space,
+    String? userId,
   }) async {
     final resolvedSpace = resolveVaultSpace(space: space, isDuress: isDuress);
-    final storageKey = _saltStorageKeyFor(resolvedSpace);
+    final storageKey = _saltStorageKeyFor(resolvedSpace, userId: userId);
     try {
       final existingB64 = await _secureStorage.read(key: storageKey);
       if (existingB64 != null && existingB64.isNotEmpty) {
@@ -161,6 +189,7 @@ class DatabaseKeyService {
     VaultSpace? space,
     bool forceLegacy = false,
     bool updateActiveSlot = true,
+    String? userId,
   }) async {
     final resolvedSpace = resolveVaultSpace(space: space, isDuress: isDuress);
     if (forceLegacy) {
@@ -171,6 +200,7 @@ class DatabaseKeyService {
       pin,
       space: resolvedSpace,
       assignActiveSlot: updateActiveSlot,
+      userId: userId,
     );
     return derived.key;
   }
@@ -180,19 +210,22 @@ class DatabaseKeyService {
   Future<({String key, BigInt? slotId})> deriveVaultKeyForRekey(
     String pin, {
     required VaultSpace space,
+    String? userId,
   }) =>
       _deriveArgon2KeyAndSlot(
         pin,
         space: space,
         assignActiveSlot: false,
+        userId: userId,
       );
 
   Future<({String key, BigInt? slotId})> _deriveArgon2KeyAndSlot(
     String pin, {
     required VaultSpace space,
     required bool assignActiveSlot,
+    String? userId,
   }) async {
-    final salt = await getOrCreateVaultSalt(space: space);
+    final salt = await getOrCreateVaultSalt(space: space, userId: userId);
     BigInt? slotId;
     try {
       slotId = await AegisMemoryGuardService.instance.deriveVaultKey(
@@ -332,11 +365,16 @@ class DatabaseKeyService {
   }
 
   /// Menyimpan KUNCI TURUNAN Brankas Master (bukan PIN Master) di Hardware Keystore
-  /// agar Brankas Berkas dapat dibuka tanpa prompt PIN saat kunci PIN Brankas
-  /// dinonaktifkan. Jika Keystore bocor, hanya Brankas Master yang terdampak
-  /// (PIN akar, ruang Tamu/Duress, dan backup E2EE tetap aman).
-  Future<void> storePinlessMasterVaultUnlock(String masterPin) async {
-    final salt = await getOrCreateVaultSalt(space: VaultSpace.master);
+  /// terisolasi per-UID agar Brankas Berkas dapat dibuka tanpa prompt PIN saat
+  /// kunci PIN Brankas dinonaktifkan.
+  Future<void> storePinlessMasterVaultUnlock(
+    String masterPin, {
+    String? userId,
+  }) async {
+    final salt = await getOrCreateVaultSalt(
+      space: VaultSpace.master,
+      userId: userId,
+    );
     final dbKey = await Isolate.run(
       () => _deriveArgon2idHexSync(masterPin, salt),
     );
@@ -349,15 +387,17 @@ class DatabaseKeyService {
       'aegis_key_b64': aegisKeyB64,
     });
     await _secureStorage.write(
-      key: _pinlessMasterVaultPinKey,
+      key: _pinlessStorageKeyFor(userId: userId),
       value: payload,
     );
   }
 
   /// Memeriksa apakah material buka-otomatis Brankas Master tersedia di Keystore.
-  Future<bool> hasPinlessMasterVaultUnlock() async {
+  Future<bool> hasPinlessMasterVaultUnlock({String? userId}) async {
     try {
-      final val = await _secureStorage.read(key: _pinlessMasterVaultPinKey);
+      final val = await _secureStorage.read(
+        key: _pinlessStorageKeyFor(userId: userId),
+      );
       return val != null && val.isNotEmpty;
     } catch (_) {
       return false;
@@ -365,24 +405,95 @@ class DatabaseKeyService {
   }
 
   /// Menghapus material buka-otomatis Brankas Master dari Hardware Keystore.
-  Future<void> clearPinlessMasterVaultUnlock() async {
+  Future<void> clearPinlessMasterVaultUnlock({String? userId}) async {
     try {
-      await _secureStorage.delete(key: _pinlessMasterVaultPinKey);
+      await _secureStorage.delete(key: _pinlessStorageKeyFor(userId: userId));
     } catch (_) {}
+  }
+
+  /// Memigrasikan salt brankas & material pinless legacy (unscoped) ke namespace
+  /// [userId] HANYA setelah kepemilikan tunggal [userId] terbukti.
+  Future<void> migrateLegacyVaultSecretsToUser(String userId) async {
+    final safeUid = _sanitizeUid(userId);
+    if (safeUid == null) return;
+
+    for (final space in VaultSpace.values) {
+      final legacyKey = switch (space) {
+        VaultSpace.master => _masterVaultSaltStorageKey,
+        VaultSpace.guest => _guestVaultSaltStorageKey,
+        VaultSpace.duress => _decoyVaultSaltStorageKey,
+      };
+      final scopedKey = '${legacyKey}_$safeUid';
+      try {
+        final legacyVal = await _secureStorage.read(key: legacyKey);
+        if (legacyVal != null && legacyVal.isNotEmpty) {
+          final existingScoped = await _secureStorage.read(key: scopedKey);
+          if (existingScoped == null || existingScoped.isEmpty) {
+            await _secureStorage.write(key: scopedKey, value: legacyVal);
+          }
+          await _secureStorage.delete(key: legacyKey);
+        }
+      } catch (_) {}
+    }
+
+    final scopedPinless = '${_pinlessMasterVaultPinKey}_$safeUid';
+    try {
+      final legacyPinless = await _secureStorage.read(
+        key: _pinlessMasterVaultPinKey,
+      );
+      if (legacyPinless != null && legacyPinless.isNotEmpty) {
+        final existingScoped = await _secureStorage.read(key: scopedPinless);
+        if (existingScoped == null || existingScoped.isEmpty) {
+          await _secureStorage.write(key: scopedPinless, value: legacyPinless);
+        }
+        await _secureStorage.delete(key: _pinlessMasterVaultPinKey);
+      }
+    } catch (_) {}
+  }
+
+  /// Membersihkan material legacy unscoped (pinless & salt) bila kepemilikan tidak terbukti.
+  Future<void> clearUnscopedLegacyVaultSecrets() async {
+    for (final key in const [
+      _pinlessMasterVaultPinKey,
+      _masterVaultSaltStorageKey,
+      _guestVaultSaltStorageKey,
+      _decoyVaultSaltStorageKey,
+    ]) {
+      try {
+        await _secureStorage.delete(key: key);
+      } catch (_) {}
+    }
+  }
+
+  /// Menghapus seluruh salt & pinless secret milik [userId] saat penghapusan akun (T-E3-4).
+  Future<void> wipeScopedSecretsForUser(String userId) async {
+    final safeUid = _sanitizeUid(userId);
+    if (safeUid == null) return;
+    for (final base in const [
+      _pinlessMasterVaultPinKey,
+      _masterVaultSaltStorageKey,
+      _guestVaultSaltStorageKey,
+      _decoyVaultSaltStorageKey,
+    ]) {
+      try {
+        await _secureStorage.delete(key: '${base}_$safeUid');
+      } catch (_) {}
+    }
   }
 
   /// Memulihkan kunci SQLCipher & slot memori Aegis Brankas Master langsung dari
   /// kunci turunan di Keystore tanpa perjalanan-balik lewat PIN.
-  Future<String?> unlockMasterVaultFromKeystore() async {
+  Future<String?> unlockMasterVaultFromKeystore({String? userId}) async {
+    final storageKey = _pinlessStorageKeyFor(userId: userId);
     try {
-      var raw = await _secureStorage.read(key: _pinlessMasterVaultPinKey);
+      var raw = await _secureStorage.read(key: storageKey);
       if (raw == null || raw.isEmpty) return null;
 
       // Self-healing: jika masih ada format PIN mentah legacy dari versi awal,
       // turunkan menjadi kunci turunan dan timpa Keystore seketika.
       if (!raw.trim().startsWith('{')) {
-        await storePinlessMasterVaultUnlock(raw);
-        raw = await _secureStorage.read(key: _pinlessMasterVaultPinKey);
+        await storePinlessMasterVaultUnlock(raw, userId: userId);
+        raw = await _secureStorage.read(key: storageKey);
         if (raw == null || !raw.trim().startsWith('{')) return null;
       }
 

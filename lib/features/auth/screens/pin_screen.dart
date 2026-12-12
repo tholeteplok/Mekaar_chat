@@ -960,8 +960,19 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     pinController.dispose();
 
     if (result == 'reset' && mounted) {
-      await E2eeService.instance.forceResetIdentity();
-      ref.read(authProvider.notifier).setE2eeNeedsRestore(false);
+      try {
+        await E2eeService.instance.forceResetIdentity();
+        if (mounted) {
+          ref.read(authProvider.notifier).setE2eeNeedsRestore(false);
+        }
+      } catch (e) {
+        if (mounted) {
+          MekaarSnackbar.error(
+            context,
+            'Gagal mereset kunci enkripsi. Periksa koneksi Anda lalu coba lagi.',
+          );
+        }
+      }
     } else if (result == 'restored' && mounted) {
       ref.read(authProvider.notifier).setE2eeNeedsRestore(false);
     }

@@ -410,6 +410,7 @@ class _VideoBubbleState extends State<VideoBubble> {
       label: hasCaption
           ? 'Video: ${widget.caption.trim()}, ketuk untuk memutar'
           : 'Video, ketuk untuk memutar',
+      onTap: _handleTap,
       child: MekaarFocusable(
         borderRadius: widget.borderRadius,
         onActivate: _handleTap,

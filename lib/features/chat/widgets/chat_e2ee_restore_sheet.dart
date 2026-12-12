@@ -189,41 +189,42 @@ class _ChatE2eeRestoreSheetBodyState extends State<_ChatE2eeRestoreSheetBody> {
                             ? null
                             : () async {
                                 final confirmed =
-                                    await MekaarDialog.showConfirmation<bool>(
+                                    await MekaarDialog.showTypedConfirmation(
                                   context: ctx,
                                   title: 'Reset Kunci E2EE?',
                                   message:
                                       'Kunci enkripsi lama akan dihapus dan dibuatkan kunci baru. Riwayat pesan terenkripsi lama mungkin tidak dapat didekripsi.',
+                                  requiredPhrase: 'RESET ENKRIPSI',
+                                  confirmLabel: 'Ya, Reset',
                                   isDestructive: true,
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(ctx, false),
-                                      child: const Text('Batal'),
-                                    ),
-                                    FilledButton(
-                                      onPressed: () => Navigator.pop(ctx, true),
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: MekaarColors.sosCoral,
-                                      ),
-                                      child: const Text('Ya, Reset'),
-                                    ),
-                                  ],
                                 );
-                                if (confirmed == true && context.mounted) {
+                                if (confirmed && context.mounted) {
                                   setSheetState(() => _isLoading = true);
-                                  await E2eeService.instance.forceResetIdentity();
-                                  ref
-                                      .read(authProvider.notifier)
-                                      .setE2eeNeedsRestore(false);
-                                  ref
-                                      .read(e2eeRoomStatusProvider(roomId).notifier)
-                                      .retry(isGroup: isGroup);
-                                  if (ctx.mounted) Navigator.pop(ctx);
-                                  if (context.mounted) {
-                                    MekaarSnackbar.success(
-                                      context,
-                                      'Kunci enkripsi baru berhasil dibuat.',
-                                    );
+                                  try {
+                                    await E2eeService.instance
+                                        .forceResetIdentity();
+                                    ref
+                                        .read(authProvider.notifier)
+                                        .setE2eeNeedsRestore(false);
+                                    ref
+                                        .read(e2eeRoomStatusProvider(roomId)
+                                            .notifier)
+                                        .retry(isGroup: isGroup);
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                    if (context.mounted) {
+                                      MekaarSnackbar.success(
+                                        context,
+                                        'Kunci enkripsi baru berhasil dibuat.',
+                                      );
+                                    }
+                                  } catch (_) {
+                                    if (ctx.mounted) {
+                                      setSheetState(() => _isLoading = false);
+                                      MekaarSnackbar.error(
+                                        ctx,
+                                        'Gagal mereset kunci enkripsi. Periksa koneksi Anda lalu coba lagi.',
+                                      );
+                                    }
                                   }
                                 }
                               },

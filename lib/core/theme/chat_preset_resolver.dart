@@ -107,6 +107,7 @@ class ChatBubbleSpec {
   final Color? debossLightColor;
   final EdgeInsets bubbleMargin;
   final EdgeInsets contentPadding;
+  final Color? contentScrimColor;
 
   const ChatBubbleSpec({
     required this.backgroundColor,
@@ -128,6 +129,7 @@ class ChatBubbleSpec {
     this.debossLightColor,
     this.bubbleMargin = EdgeInsets.zero,
     this.contentPadding = const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+    this.contentScrimColor,
   });
 
   ChatBubbleSpec copyWith({
@@ -150,6 +152,7 @@ class ChatBubbleSpec {
     Color? debossLightColor,
     EdgeInsets? bubbleMargin,
     EdgeInsets? contentPadding,
+    Color? contentScrimColor,
   }) {
     return ChatBubbleSpec(
       backgroundColor: backgroundColor ?? this.backgroundColor,
@@ -173,6 +176,7 @@ class ChatBubbleSpec {
       debossLightColor: debossLightColor ?? this.debossLightColor,
       bubbleMargin: bubbleMargin ?? this.bubbleMargin,
       contentPadding: contentPadding ?? this.contentPadding,
+      contentScrimColor: contentScrimColor ?? this.contentScrimColor,
     );
   }
 
@@ -200,10 +204,11 @@ class ChatBubbleSpec {
           debossDarkColor == other.debossDarkColor &&
           debossLightColor == other.debossLightColor &&
           bubbleMargin == other.bubbleMargin &&
-          contentPadding == other.contentPadding;
+          contentPadding == other.contentPadding &&
+          contentScrimColor == other.contentScrimColor;
 
   @override
-  int get hashCode => Object.hash(
+  int get hashCode => Object.hashAll([
         backgroundColor,
         gradient,
         border,
@@ -224,7 +229,8 @@ class ChatBubbleSpec {
         debossLightColor,
         bubbleMargin,
         contentPadding,
-      );
+        contentScrimColor,
+      ]);
 }
 
 /// Spec styling lengkap untuk seluruh komponen UI Chat Room (AppBar, Composer, Buttons, Dividers, Badges).
@@ -378,10 +384,8 @@ class ChatPresetResolver {
       final color2 = parseHex(hex2);
 
       if (color1 != null) {
-        final isDark = Theme.of(context).brightness == Brightness.dark;
-        final canvasBg = isDark
-            ? MekaarColors.backgroundDark
-            : MekaarColors.background;
+        final isDark = MekaarColors.isDarkContext(context);
+        final canvasBg = MekaarColors.backgroundOf(context);
         final resolved = MekaarColors.ensureContrastGradient(
           color1,
           color2,
@@ -406,6 +410,7 @@ class ChatPresetResolver {
           gradient: gradient,
           textColor: txtColor,
           textStyle: baseSpec.textStyle.copyWith(color: txtColor),
+          contentScrimColor: resolved.contentScrim,
           boxShadow: isComicPanel
               ? baseSpec.boxShadow
               : [

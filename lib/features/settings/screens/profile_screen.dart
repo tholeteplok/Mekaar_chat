@@ -322,6 +322,52 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       return;
     }
 
+    final authNotifier = ref.read(authProvider.notifier);
+    if (authNotifier.isGoogleOnlyAccount) {
+      final confirmGoogle = await MekaarDialog.showConfirmation<bool>(
+        context: context,
+        title: MekaarCopy.deleteAccountGoogleTitle,
+        message: MekaarCopy.deleteAccountGoogleMessage,
+        isDestructive: true,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: MekaarColors.sosDeep,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(MekaarCopy.deleteAccountGoogleAction),
+          ),
+        ],
+      );
+
+      if (confirmGoogle != true || !mounted) return;
+
+      try {
+        final googleIdToken = await authNotifier.reauthenticateWithGoogle();
+        if (googleIdToken == null || googleIdToken.isEmpty || !mounted) {
+          return;
+        }
+        final nav = Navigator.of(context);
+        await authNotifier.deleteAccountWithVerification(
+          googleIdToken: googleIdToken,
+        );
+        nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+      } catch (e) {
+        if (mounted) {
+          MekaarSnackbar.error(
+            context,
+            'Gagal menghapus akun: ${ErrorResolver.resolve(e)}',
+          );
+        }
+      }
+      return;
+    }
+
     final password = await MekaarDialog.showPasswordPrompt(
       context: context,
       title: MekaarCopy.deleteAccountPasswordTitle,
@@ -335,7 +381,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
 
     try {
       final nav = Navigator.of(context);
-      await ref.read(authProvider.notifier).deleteAccount(password: password);
+      await authNotifier.deleteAccount(password: password);
       nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
     } catch (e) {
       if (mounted) {

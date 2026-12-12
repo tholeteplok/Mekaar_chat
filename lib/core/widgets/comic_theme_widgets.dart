@@ -102,6 +102,7 @@ class ComicPortraitFrame extends StatelessWidget {
       button: true,
       excludeSemantics: true,
       label: initial != null ? 'Buka profil $initial' : 'Buka profil',
+      onTap: onTap,
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(10),
         onActivate: onTap,
@@ -293,6 +294,7 @@ class ComicFlashbackQuote extends StatelessWidget {
       button: true,
       excludeSemantics: true,
       label: 'Lihat pesan yang dibalas dari $senderName',
+      onTap: onTap,
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(MekaarComicMetrics.narrationRadius),
         onActivate: onTap,
@@ -402,6 +404,8 @@ class _ComicStarburstBadgeState extends State<ComicStarburstBadge>
       button: true,
       excludeSemantics: true,
       label: 'Reaksi ${widget.emoji}, ${widget.count}',
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       child: MekaarFocusable(
         enabled: widget.onTap != null || widget.onLongPress != null,
         borderRadius: BorderRadius.circular(14),
@@ -642,6 +646,7 @@ class ComicNameplate extends StatelessWidget {
       button: true,
       excludeSemantics: true,
       label: 'Lihat profil $senderName',
+      onTap: onTap,
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(8),
         onActivate: onTap,

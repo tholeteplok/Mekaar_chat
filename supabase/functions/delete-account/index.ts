@@ -1,12 +1,13 @@
-// delete-account — MEKAAR 3.0 (HA-03, HA-04)
+// delete-account — MEKAAR 3.0 (HA-03, HA-04, Gelombang 5 E1)
 //
 // Supabase Edge Function untuk penghapusan akun permanen dengan:
-// 1. Verifikasi JWT sesi aktif (auth.getUser).
-// 2. Re-autentikasi kata sandi di server (signInWithPassword) agar JWT curian
-//    tidak bisa menghapus akun tanpa mengetahui kata sandi pemilik.
+// 1. Verifikasi JWT sesi aktif (auth.getUser) ATAU jalur terproteksi khusus
+//    akun tersuspensi tanpa sesi aktif (rate-limited + anti-enumerasi).
+// 2. Re-autentikasi server via kata sandi (signInWithPassword atau crypt()
+//    khusus tersuspensi) ATAU Google ID Token (verifikasi OIDC JWKS ketat).
 // 3. Eksekusi delete_account_atomic(p_user_id) via service_role.
-// 4. Penghapusan objek avatar profil di bucket Storage 'avatars' via Storage API
-//    tanpa menghapus avatar grup aktif (group_*) milik anggota lain.
+// 4. Penghapusan objek avatar pribadi di bucket 'avatars' & batching objek
+//    chat-media non-hold dari purge_media_paths (batch 100).
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -17,9 +18,45 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
+const DEFAULT_GOOGLE_WEB_CLIENT_ID =
+  "5478970655-cc7ai5bm7370leogup4pkv32rkrs1lae.apps.googleusercontent.com";
+const GOOGLE_TOKEN_MAX_AGE_SECONDS = 300;
+const SUSPENDED_RATE_LIMIT_MAX = 5;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const STORAGE_BATCH_SIZE = 100;
+
 interface DeleteAccountPayload {
   password?: string;
+  googleIdToken?: string;
+  suspendedDeletion?: boolean;
+  identifier?: string;
 }
+
+interface GoogleJwk extends JsonWebKey {
+  kid?: string;
+  alg?: string;
+  use?: string;
+}
+
+interface GoogleIdClaims {
+  iss?: string;
+  aud?: string | string[];
+  sub?: string;
+  email?: string;
+  email_verified?: boolean | string;
+  exp?: number;
+  iat?: number;
+}
+
+interface UserIdentityLike {
+  id?: string;
+  provider?: string;
+  identity_data?: Record<string, unknown> | null;
+}
+
+const suspendedAttempts = new Map<string, { count: number; resetAt: number }>();
+let jwksCache: { keys: GoogleJwk[]; fetchedAt: number } | null = null;
 
 function jsonResponse(
   body: Record<string, unknown>,
@@ -29,6 +66,172 @@ function jsonResponse(
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
+}
+
+function getClientIp(req: Request): string {
+  const forwardedFor = req.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    const first = forwardedFor.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return req.headers.get("cf-connecting-ip")?.trim() || "unknown";
+}
+
+function checkRateLimit(key: string, maxAttempts: number): boolean {
+  const now = Date.now();
+  const entry = suspendedAttempts.get(key);
+  if (!entry || now >= entry.resetAt) {
+    suspendedAttempts.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= maxAttempts) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
+
+async function applyTimingJitter(): Promise<void> {
+  await new Promise((r) => setTimeout(r, 100 + Math.random() * 80));
+}
+
+function decodeBase64UrlToBytes(input: string): Uint8Array {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/") +
+    "=".repeat((4 - (input.length % 4)) % 4);
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return bytes;
+}
+
+async function fetchGoogleJwks(forceRefresh = false): Promise<GoogleJwk[]> {
+  const now = Date.now();
+  if (!forceRefresh && jwksCache && (now - jwksCache.fetchedAt) < 300_000) {
+    return jwksCache.keys;
+  }
+  const res = await fetch(GOOGLE_JWKS_URL);
+  if (!res.ok) {
+    throw new Error(`JWKS fetch failed (${res.status})`);
+  }
+  const data = await res.json();
+  const keys = Array.isArray(data?.keys) ? (data.keys as GoogleJwk[]) : [];
+  if (keys.length === 0) {
+    throw new Error("JWKS empty");
+  }
+  jwksCache = { keys, fetchedAt: now };
+  return keys;
+}
+
+async function verifyGoogleIdTokenStrict(
+  idToken: string,
+  expectedAud: string,
+): Promise<GoogleIdClaims | null> {
+  const parts = idToken.split(".");
+  if (parts.length !== 3) return null;
+
+  const [headerB64, payloadB64, sigB64] = parts;
+  let header: { alg?: string; kid?: string };
+  let claims: GoogleIdClaims;
+  try {
+    header = JSON.parse(new TextDecoder().decode(decodeBase64UrlToBytes(headerB64)));
+    claims = JSON.parse(new TextDecoder().decode(decodeBase64UrlToBytes(payloadB64)));
+  } catch {
+    return null;
+  }
+
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+    return null;
+  }
+
+  let keys: GoogleJwk[];
+  try {
+    keys = await fetchGoogleJwks(false);
+  } catch {
+    return null;
+  }
+
+  let jwk = keys.find((k) => k.kid === header.kid && k.kty === "RSA");
+  if (!jwk) {
+    try {
+      keys = await fetchGoogleJwks(true);
+      jwk = keys.find((k) => k.kid === header.kid && k.kty === "RSA");
+    } catch {
+      return null;
+    }
+  }
+  if (!jwk) return null;
+
+  try {
+    const cryptoKey = await crypto.subtle.importKey(
+      "jwk",
+      jwk,
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    const signingInput = new TextEncoder().encode(`${headerB64}.${payloadB64}`);
+    const signature = decodeBase64UrlToBytes(sigB64);
+    const verified = await crypto.subtle.verify(
+      "RSASSA-PKCS1-v1_5",
+      cryptoKey,
+      signature,
+      signingInput,
+    );
+    if (!verified) return null;
+  } catch {
+    return null;
+  }
+
+  const iss = claims.iss ?? "";
+  if (iss !== "accounts.google.com" && iss !== "https://accounts.google.com") {
+    return null;
+  }
+
+  const audMatch = Array.isArray(claims.aud)
+    ? claims.aud.includes(expectedAud)
+    : claims.aud === expectedAud;
+  if (!audMatch) return null;
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (typeof claims.exp !== "number" || claims.exp <= nowSec) {
+    return null;
+  }
+  if (
+    typeof claims.iat !== "number" ||
+    (nowSec - claims.iat) > GOOGLE_TOKEN_MAX_AGE_SECONDS ||
+    claims.iat > (nowSec + 60)
+  ) {
+    return null;
+  }
+
+  const emailVerified =
+    claims.email_verified === true || claims.email_verified === "true";
+  if (!emailVerified) return null;
+
+  if (typeof claims.sub !== "string" || !claims.sub.trim()) return null;
+  if (typeof claims.email !== "string" || !claims.email.trim()) return null;
+
+  return claims;
+}
+
+function hasMatchingGoogleIdentity(
+  identities: unknown,
+  expectedSub: string,
+): boolean {
+  if (!Array.isArray(identities)) return false;
+  for (const raw of identities) {
+    const item = raw as UserIdentityLike;
+    if (item?.provider !== "google") continue;
+    const identitySub = typeof item.identity_data?.sub === "string"
+      ? item.identity_data.sub
+      : item.id;
+    if (identitySub === expectedSub) {
+      return true;
+    }
+  }
+  return false;
 }
 
 Deno.serve(async (req: Request) => {
@@ -44,16 +247,12 @@ Deno.serve(async (req: Request) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const supabaseAnonKey = Deno.env.get("SUPABASE_ANON_KEY");
     const supabaseServiceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    const googleWebClientId =
+      Deno.env.get("GOOGLE_WEB_CLIENT_ID") || DEFAULT_GOOGLE_WEB_CLIENT_ID;
 
     if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
       console.error("delete-account env tidak lengkap");
       return jsonResponse({ code: "INTERNAL_ERROR", error: "Kesalahan internal server" }, 500);
-    }
-
-    const authHeader = req.headers.get("Authorization") ?? "";
-    const jwt = authHeader.replace(/^Bearer\s+/i, "").trim();
-    if (!jwt) {
-      return jsonResponse({ code: "UNAUTHORIZED", error: "Sesi autentikasi tidak ditemukan" }, 401);
     }
 
     let payload: DeleteAccountPayload;
@@ -64,57 +263,219 @@ Deno.serve(async (req: Request) => {
     }
 
     const password = typeof payload.password === "string" ? payload.password : "";
-    if (!password) {
+    const googleIdToken =
+      typeof payload.googleIdToken === "string" ? payload.googleIdToken.trim() : "";
+    const suspendedDeletion = payload.suspendedDeletion === true;
+    const identifier =
+      typeof payload.identifier === "string" ? payload.identifier.trim() : "";
+
+    if (!password && !googleIdToken) {
       return jsonResponse(
         {
-          code: "PASSWORD_REQUIRED",
-          error: "Kata sandi wajib diisi untuk menghapus akun secara permanen.",
+          code: "VERIFICATION_REQUIRED",
+          error: "Verifikasi kata sandi atau akun Google wajib dilakukan untuk menghapus akun.",
         },
         400,
       );
     }
 
-    const userClient = createClient(supabaseUrl, supabaseAnonKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-      global: { headers: { Authorization: `Bearer ${jwt}` } },
-    });
-
-    const { data: userData, error: userErr } = await userClient.auth.getUser(jwt);
-    if (userErr || !userData?.user || !userData.user.email) {
-      return jsonResponse({ code: "UNAUTHORIZED", error: "Sesi autentikasi tidak valid" }, 401);
-    }
-
-    const targetUser = userData.user;
-
-    // HA-03: Verifikasi ulang kata sandi di server menggunakan klien terisolasi
-    const reauthClient = createClient(supabaseUrl, supabaseAnonKey, {
+    const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const { data: reauthData, error: reauthErr } =
-      await reauthClient.auth.signInWithPassword({
-        email: targetUser.email!,
-        password,
+    const authHeader = req.headers.get("Authorization") ?? "";
+    const jwt = authHeader.replace(/^Bearer\s+/i, "").trim();
+
+    let targetUserId: string | null = null;
+
+    if (jwt && !suspendedDeletion) {
+      const userClient = createClient(supabaseUrl, supabaseAnonKey, {
+        auth: { autoRefreshToken: false, persistSession: false },
+        global: { headers: { Authorization: `Bearer ${jwt}` } },
       });
 
-    if (reauthErr || !reauthData?.user || reauthData.user.id !== targetUser.id) {
+      const { data: userData, error: userErr } = await userClient.auth.getUser(jwt);
+      if (userErr || !userData?.user || !userData.user.email) {
+        return jsonResponse({ code: "UNAUTHORIZED", error: "Sesi autentikasi tidak valid" }, 401);
+      }
+
+      const targetUser = userData.user;
+
+      if (password) {
+        const reauthClient = createClient(supabaseUrl, supabaseAnonKey, {
+          auth: { autoRefreshToken: false, persistSession: false },
+        });
+
+        const { data: reauthData, error: reauthErr } =
+          await reauthClient.auth.signInWithPassword({
+            email: targetUser.email!,
+            password,
+          });
+
+        if (reauthErr || !reauthData?.user || reauthData.user.id !== targetUser.id) {
+          return jsonResponse(
+            {
+              code: "INVALID_PASSWORD",
+              error: "Kata sandi salah. Verifikasi gagal.",
+            },
+            403,
+          );
+        }
+        targetUserId = targetUser.id;
+      } else if (googleIdToken) {
+        const claims = await verifyGoogleIdTokenStrict(googleIdToken, googleWebClientId);
+        const emailMatches =
+          claims?.email?.toLowerCase() === targetUser.email!.toLowerCase();
+        const subMatches = claims?.sub
+          ? hasMatchingGoogleIdentity(targetUser.identities, claims.sub)
+          : false;
+
+        if (!claims || !emailMatches || !subMatches) {
+          await applyTimingJitter();
+          return jsonResponse(
+            {
+              code: "VERIFICATION_FAILED",
+              error: "Verifikasi identitas Google gagal. Penghapusan akun dibatalkan.",
+            },
+            403,
+          );
+        }
+        targetUserId = targetUser.id;
+      }
+    } else {
+      if (!suspendedDeletion) {
+        return jsonResponse({ code: "UNAUTHORIZED", error: "Sesi autentikasi tidak ditemukan" }, 401);
+      }
+
+      const clientIp = getClientIp(req);
+      const rateSubject = identifier.toLowerCase() || "google-oidc";
+      if (
+        !checkRateLimit(`ip:${clientIp}`, SUSPENDED_RATE_LIMIT_MAX) ||
+        !checkRateLimit(`subj:${clientIp}:${rateSubject}`, SUSPENDED_RATE_LIMIT_MAX)
+      ) {
+        return jsonResponse(
+          {
+            code: "RATE_LIMITED",
+            error: "Terlalu banyak percobaan verifikasi. Coba lagi sebentar.",
+          },
+          429,
+        );
+      }
+
+      if (password) {
+        if (!identifier) {
+          await applyTimingJitter();
+          return jsonResponse(
+            {
+              code: "VERIFICATION_FAILED",
+              error: "Verifikasi akun gagal. Periksa kembali identitas dan kata sandi Anda.",
+            },
+            403,
+          );
+        }
+
+        const { data: verifyRes, error: verifyErr } = await adminClient.rpc(
+          "verify_suspended_user_password",
+          {
+            p_identifier: identifier,
+            p_password: password,
+          },
+        );
+
+        const verified =
+          !verifyErr &&
+          verifyRes &&
+          typeof verifyRes === "object" &&
+          (verifyRes as Record<string, unknown>).valid === true &&
+          typeof (verifyRes as Record<string, unknown>).user_id === "string";
+
+        if (!verified) {
+          await applyTimingJitter();
+          return jsonResponse(
+            {
+              code: "VERIFICATION_FAILED",
+              error: "Verifikasi akun gagal. Periksa kembali identitas dan kata sandi Anda.",
+            },
+            403,
+          );
+        }
+
+        targetUserId = (verifyRes as Record<string, unknown>).user_id as string;
+      } else if (googleIdToken) {
+        const claims = await verifyGoogleIdTokenStrict(googleIdToken, googleWebClientId);
+        if (!claims || !claims.email || !claims.sub) {
+          await applyTimingJitter();
+          return jsonResponse(
+            {
+              code: "VERIFICATION_FAILED",
+              error: "Verifikasi identitas Google gagal. Penghapusan akun dibatalkan.",
+            },
+            403,
+          );
+        }
+
+        const { data: resolved, error: resolveErr } = await adminClient.rpc(
+          "resolve_suspended_user_by_email",
+          { p_email: claims.email },
+        );
+
+        const rec = (resolved && typeof resolved === "object")
+          ? (resolved as Record<string, unknown>)
+          : null;
+
+        if (
+          resolveErr ||
+          !rec ||
+          rec.found !== true ||
+          rec.is_suspended !== true ||
+          typeof rec.user_id !== "string"
+        ) {
+          await applyTimingJitter();
+          return jsonResponse(
+            {
+              code: "VERIFICATION_FAILED",
+              error: "Verifikasi identitas Google gagal. Penghapusan akun dibatalkan.",
+            },
+            403,
+          );
+        }
+
+        const { data: adminUserData, error: adminUserErr } =
+          await adminClient.auth.admin.getUserById(rec.user_id);
+
+        if (
+          adminUserErr ||
+          !adminUserData?.user ||
+          !hasMatchingGoogleIdentity(adminUserData.user.identities, claims.sub)
+        ) {
+          await applyTimingJitter();
+          return jsonResponse(
+            {
+              code: "VERIFICATION_FAILED",
+              error: "Verifikasi identitas Google gagal. Penghapusan akun dibatalkan.",
+            },
+            403,
+          );
+        }
+
+        targetUserId = rec.user_id;
+      }
+    }
+
+    if (!targetUserId) {
       return jsonResponse(
         {
-          code: "INVALID_PASSWORD",
-          error: "Kata sandi salah. Verifikasi gagal.",
+          code: "VERIFICATION_FAILED",
+          error: "Verifikasi identitas gagal.",
         },
         403,
       );
     }
 
-    // Eksekusi penghapusan atomik dengan privilege service_role
-    const adminClient = createClient(supabaseUrl, supabaseServiceRoleKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-
-    const { error: rpcErr } = await adminClient.rpc("delete_account_atomic", {
-      p_user_id: targetUser.id,
-    });
+    const { data: rpcData, error: rpcErr } = await adminClient.rpc(
+      "delete_account_atomic",
+      { p_user_id: targetUserId },
+    );
 
     if (rpcErr) {
       const msg = (rpcErr.message || "").toUpperCase();
@@ -123,15 +484,6 @@ Deno.serve(async (req: Request) => {
           {
             code: "LEGAL_HOLD_BLOCKED",
             error: "Akun sedang dalam penahanan bukti hukum. Penghapusan akun diblokir.",
-          },
-          403,
-        );
-      }
-      if (msg.includes("ACCOUNT_SUSPENDED")) {
-        return jsonResponse(
-          {
-            code: "ACCOUNT_SUSPENDED",
-            error: "Akun yang sedang disuspend tidak dapat dihapus langsung. Hubungi tim dukungan.",
           },
           403,
         );
@@ -156,19 +508,16 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // HA-04: Bersihkan avatar profil pribadi di bucket publik 'avatars' via Storage API
-    // setelah transaksi database commit sukses. Avatar grup ('group_*') dipertahankan
-    // bila grup tetap berjalan dengan pemilik penerus.
     try {
       const { data: listed } = await adminClient.storage
         .from("avatars")
-        .list(targetUser.id, { limit: 100 });
+        .list(targetUserId, { limit: 100 });
 
       if (listed && listed.length > 0) {
         const pathsToRemove = listed
           .map((obj) => obj.name)
           .filter((name) => Boolean(name) && !name.startsWith("group_"))
-          .map((name) => `${targetUser.id}/${name}`);
+          .map((name) => `${targetUserId}/${name}`);
 
         if (pathsToRemove.length > 0) {
           await adminClient.storage.from("avatars").remove(pathsToRemove);
@@ -176,6 +525,37 @@ Deno.serve(async (req: Request) => {
       }
     } catch (storageErr) {
       console.warn("delete-account avatar cleanup warning:", storageErr);
+    }
+
+    const purgeMediaPaths = Array.isArray(
+      (rpcData as Record<string, unknown> | null)?.purge_media_paths,
+    )
+      ? ((rpcData as Record<string, unknown>).purge_media_paths as unknown[])
+          .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+      : [];
+
+    if (purgeMediaPaths.length > 0) {
+      for (let i = 0; i < purgeMediaPaths.length; i += STORAGE_BATCH_SIZE) {
+        const batch = purgeMediaPaths.slice(i, i + STORAGE_BATCH_SIZE);
+        try {
+          const { error: mediaRemoveErr } = await adminClient.storage
+            .from("chat-media")
+            .remove(batch);
+          if (mediaRemoveErr) {
+            console.warn("delete-account chat-media batch cleanup warning:", {
+              batchStart: i,
+              batchLength: batch.length,
+              error: mediaRemoveErr.message,
+            });
+          }
+        } catch (mediaErr) {
+          console.warn("delete-account chat-media batch cleanup exception:", {
+            batchStart: i,
+            batchLength: batch.length,
+            error: String(mediaErr),
+          });
+        }
+      }
     }
 
     return jsonResponse({ deleted: true }, 200);

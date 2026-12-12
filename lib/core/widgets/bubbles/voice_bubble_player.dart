@@ -407,6 +407,7 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
           button: true,
           excludeSemantics: true,
           label: 'Kecepatan putar ${formatVoicePlaybackRate(_playbackRate)}',
+          onTap: _cyclePlaybackRate,
           child: InkWell(
             onTap: _cyclePlaybackRate,
             borderRadius: BorderRadius.circular(MekaarRadius.pill),

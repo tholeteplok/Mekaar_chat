@@ -2428,6 +2428,7 @@ class _CallFloatingPipViewState extends State<CallFloatingPipView> {
     return Semantics(
       label: 'Panggilan video diminimalkan, ketuk untuk memperbesar',
       button: true,
+      onTap: widget.onMaximize,
       child: Material(
         color: MekaarColors.surfaceDark,
         elevation: 10,
@@ -2504,6 +2505,7 @@ class _CallFloatingPipViewState extends State<CallFloatingPipView> {
     return Semantics(
       label: 'Panggilan suara diminimalkan, ketuk untuk memperbesar',
       button: true,
+      onTap: widget.onMaximize,
       child: Material(
         color: MekaarColors.surfaceDark,
         elevation: 10,

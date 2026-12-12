@@ -22,6 +22,7 @@ class MekaarPinVerificationSheet extends ConsumerStatefulWidget {
   final bool allowDecoy;
   final bool bindToActiveSession;
   final bool returnVerifiedPin;
+  final String? targetUserId;
 
   const MekaarPinVerificationSheet({
     super.key,
@@ -31,6 +32,7 @@ class MekaarPinVerificationSheet extends ConsumerStatefulWidget {
     this.allowDecoy = false,
     this.bindToActiveSession = false,
     this.returnVerifiedPin = false,
+    this.targetUserId,
   });
 
   /// Menampilkan sheet verifikasi PIN modal.
@@ -42,6 +44,7 @@ class MekaarPinVerificationSheet extends ConsumerStatefulWidget {
     bool allowDuress = true,
     bool allowDecoy = false,
     bool bindToActiveSession = false,
+    String? targetUserId,
   }) async {
     final result = await MekaarBottomSheet.show<bool>(
       context: context,
@@ -52,6 +55,7 @@ class MekaarPinVerificationSheet extends ConsumerStatefulWidget {
         allowDuress: allowDuress,
         allowDecoy: allowDecoy,
         bindToActiveSession: bindToActiveSession,
+        targetUserId: targetUserId,
       ),
     );
     return result ?? false;
@@ -125,7 +129,10 @@ class _MekaarPinVerificationSheetState
     try {
       final notifier = ref.read(authProvider.notifier);
       final isValid = widget.bindToActiveSession
-          ? await notifier.verifyActiveSessionPin(_pin)
+          ? await notifier.verifyActiveSessionPin(
+              _pin,
+              userId: widget.targetUserId,
+            )
           : await notifier.validatePIN(
               _pin,
               allowDuress: widget.allowDuress,
@@ -191,7 +198,7 @@ class _MekaarPinVerificationSheetState
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
-    final isPinSet = authState.isPinSet;
+    final isPinSet = authState.isPinSet || widget.targetUserId != null;
     final isLocked = authState.isPinLocked;
 
     if (!isPinSet) {

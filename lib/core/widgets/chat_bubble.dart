@@ -344,8 +344,14 @@ class ChatBubble extends ConsumerWidget {
                 final gradColors = activeSpec.gradient is LinearGradient
                     ? (activeSpec.gradient! as LinearGradient).colors
                     : const <Color>[];
-                final bg1 = activeSpec.backgroundColor;
-                final bg2 = gradColors.length >= 2 ? gradColors.last : null;
+                final canvasBg = MekaarColors.backgroundOf(context);
+                final bg1 = MekaarColors.compositeOver(
+                  activeSpec.backgroundColor,
+                  canvasBg,
+                );
+                final bg2 = gradColors.length >= 2
+                    ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+                    : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
                     : MekaarColors.metaInkFor(bg1, bg2);
@@ -472,6 +478,7 @@ class ChatBubble extends ConsumerWidget {
                           button: handleSenderTap != null,
                           excludeSemantics: true,
                           label: 'Lihat profil ${senderName!}',
+                          onTap: handleSenderTap,
                           child: MekaarFocusable(
                             enabled: handleSenderTap != null,
                             borderRadius: BorderRadius.circular(8),
@@ -551,8 +558,14 @@ class ChatBubble extends ConsumerWidget {
                 final gradColors = activeSpec.gradient is LinearGradient
                     ? (activeSpec.gradient! as LinearGradient).colors
                     : const <Color>[];
-                final bg1 = activeSpec.backgroundColor;
-                final bg2 = gradColors.length >= 2 ? gradColors.last : null;
+                final canvasBg = MekaarColors.backgroundOf(context);
+                final bg1 = MekaarColors.compositeOver(
+                  activeSpec.backgroundColor,
+                  canvasBg,
+                );
+                final bg2 = gradColors.length >= 2
+                    ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+                    : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
                     : MekaarColors.metaInkFor(bg1, bg2);
@@ -650,6 +663,7 @@ class ChatBubble extends ConsumerWidget {
                             button: handleSenderTap != null,
                             excludeSemantics: true,
                             label: 'Lihat profil ${senderName!}',
+                            onTap: handleSenderTap,
                             child: MekaarFocusable(
                               enabled: handleSenderTap != null,
                               borderRadius: BorderRadius.circular(8),
@@ -691,28 +705,66 @@ class ChatBubble extends ConsumerWidget {
                         fontFamily,
                         isComic: isComic,
                       ),
-                    _buildContentWidget(
-                      context,
-                      textColor,
-                      fontFamily,
-                      spec.textStyle,
-                      isSticker: isSticker,
-                      isComic: isComic,
-                      borderRadius: radius,
-                      isPureFrameless: isPureFramelessImage,
-                      isSelected: isSelected,
-                      receiptStatus: receiptStatus,
-                      caption: mediaPayload.caption,
-                      metaWidget: metaWidget,
-                      emojiCount: emojiCount,
-                      singleCustom: singleCustom,
-                    ),
-                    if (!isPureFramelessImage &&
-                        !hasMediaCaption &&
-                        !isVideo) ...[
-                      const SizedBox(height: 2),
-                      metaWidget,
-                    ],
+                    () {
+                      final contentBody = _buildContentWidget(
+                        context,
+                        textColor,
+                        fontFamily,
+                        spec.textStyle,
+                        isSticker: isSticker,
+                        isComic: isComic,
+                        borderRadius: radius,
+                        isPureFrameless: isPureFramelessImage,
+                        isSelected: isSelected,
+                        receiptStatus: receiptStatus,
+                        caption: mediaPayload.caption,
+                        metaWidget: metaWidget,
+                        emojiCount: emojiCount,
+                        singleCustom: singleCustom,
+                      );
+                      if (activeSpec.contentScrimColor != null &&
+                          !isPureFramelessImage &&
+                          !hasMediaCaption &&
+                          !isVideo) {
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: activeSpec.contentScrimColor,
+                            borderRadius: BorderRadius.circular(
+                              MekaarRadius.sm,
+                            ),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              contentBody,
+                              const SizedBox(height: 2),
+                              metaWidget,
+                            ],
+                          ),
+                        );
+                      }
+                      if (!isPureFramelessImage &&
+                          !hasMediaCaption &&
+                          !isVideo) {
+                        return Column(
+                          crossAxisAlignment: isMe
+                              ? CrossAxisAlignment.end
+                              : CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            contentBody,
+                            const SizedBox(height: 2),
+                            metaWidget,
+                          ],
+                        );
+                      }
+                      return contentBody;
+                    }(),
                   ],
                 );
               },
@@ -1348,6 +1400,7 @@ class ChatBubble extends ConsumerWidget {
       button: true,
       excludeSemantics: true,
       label: 'Lihat pesan yang dibalas dari $senderTitle',
+      onTap: () => onReplyTap!(replyId),
       child: MekaarFocusable(
         borderRadius: BorderRadius.circular(10),
         onActivate: () => onReplyTap!(replyId),

@@ -6,6 +6,7 @@ import 'package:solar_icons/solar_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/constants/colors.dart';
+import '../../../core/constants/icons.dart';
 import '../../../core/navigation/app_navigator.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
@@ -14,12 +15,32 @@ import '../../../data/services/notification_service.dart';
 import '../../sos/providers/sos_provider.dart';
 import 'auth_provider.dart';
 
-/// Listener Realtime untuk mendeteksi perubahan Kata Sandi (Password) dan
+enum SecurityAlertKind { passwordChanged, e2eeIdentityReset }
+
+/// Listener Realtime untuk mendeteksi perubahan Kata Sandi (Password),
+/// reset identitas E2EE dari sesi lain (`E2EE_IDENTITY_RESET:`), dan
 /// penegakan pembekuan akun (AP-04) dari perangkat/sesi lain.
 ///
 /// Channel `postgres_changes` dikelola bersama oleh `AppRealtimeListener`
 /// (satu channel global terpadu, bukan per-listener).
 class PasswordChangeAlertListener {
+  static final Set<String> _localSecurityEventMarkers = <String>{};
+
+  /// Mendaftarkan penanda peristiwa keamanan yang dipicu oleh sesi lokal ini
+  /// agar tidak memicu peringatan diri sendiri saat Realtime memantul kembali.
+  static void registerLocalSecurityEvent(String marker) {
+    if (marker.isEmpty) return;
+    if (_localSecurityEventMarkers.length >= 64) {
+      _localSecurityEventMarkers.remove(_localSecurityEventMarkers.first);
+    }
+    _localSecurityEventMarkers.add(marker);
+  }
+
+  @visibleForTesting
+  static void clearLocalSecurityEventsForTest() {
+    _localSecurityEventMarkers.clear();
+  }
+
   final Ref? _ref;
   final Logger _log = Logger();
   final Future<SOSSession?> Function()? _getActiveSosOverride;
@@ -28,6 +49,7 @@ class PasswordChangeAlertListener {
   final void Function(String? reason, String? suspendedAt)?
       _navigateSuspendedOverride;
   final Future<void> Function()? _triggerSecurityAlertOverride;
+  final Future<void> Function(String marker)? _triggerE2eeResetAlertOverride;
   final Duration _sosRetryDelay;
   final Duration _sosRecheckInterval;
 
@@ -35,6 +57,7 @@ class PasswordChangeAlertListener {
   bool _suspensionLockInProgress = false;
   bool _suspensionEnforced = false;
   String? _lastHandledSecurityEventMarker;
+  final Set<String> _handledSecurityEventMarkers = <String>{};
   Timer? _sosRecheckTimer;
   String? _pendingSuspensionReason;
   String? _pendingSuspensionAt;
@@ -47,6 +70,7 @@ class PasswordChangeAlertListener {
     void Function(String? reason, String? suspendedAt)?
         navigateSuspendedOverride,
     Future<void> Function()? triggerSecurityAlertOverride,
+    Future<void> Function(String marker)? triggerE2eeResetAlertOverride,
     Duration sosRetryDelay = const Duration(milliseconds: 400),
     Duration sosRecheckInterval = const Duration(seconds: 15),
   })  : _ref = ref,
@@ -55,6 +79,7 @@ class PasswordChangeAlertListener {
         _localSignOutOverride = localSignOutOverride,
         _navigateSuspendedOverride = navigateSuspendedOverride,
         _triggerSecurityAlertOverride = triggerSecurityAlertOverride,
+        _triggerE2eeResetAlertOverride = triggerE2eeResetAlertOverride,
         _sosRetryDelay = sosRetryDelay,
         _sosRecheckInterval = sosRecheckInterval;
 
@@ -66,6 +91,7 @@ class PasswordChangeAlertListener {
     void Function(String? reason, String? suspendedAt)?
         navigateSuspendedOverride,
     Future<void> Function()? triggerSecurityAlertOverride,
+    Future<void> Function(String marker)? triggerE2eeResetAlertOverride,
     Duration sosRetryDelay = Duration.zero,
     Duration sosRecheckInterval = const Duration(milliseconds: 50),
   })  : _ref = null,
@@ -74,25 +100,51 @@ class PasswordChangeAlertListener {
         _localSignOutOverride = localSignOutOverride,
         _navigateSuspendedOverride = navigateSuspendedOverride,
         _triggerSecurityAlertOverride = triggerSecurityAlertOverride,
+        _triggerE2eeResetAlertOverride = triggerE2eeResetAlertOverride,
         _sosRetryDelay = sosRetryDelay,
         _sosRecheckInterval = sosRecheckInterval;
 
+  /// Mengklasifikasikan payload perubahan `profiles.last_security_event` yang
+  /// valid dan belum pernah ditangani atau berasal dari sesi lokal (PM-08, T-E1-5).
+  static SecurityAlertKind? classifySecurityEvent({
+    required bool hasOldEventField,
+    required String? oldEvent,
+    required String? newEvent,
+    required Set<String> handledMarkers,
+  }) {
+    if (newEvent == null || newEvent.isEmpty) return null;
+    if (_localSecurityEventMarkers.contains(newEvent)) return null;
+    if (hasOldEventField && oldEvent == newEvent) return null;
+    if (handledMarkers.contains(newEvent)) return null;
+
+    if (newEvent == 'PASSWORD_CHANGED' ||
+        newEvent == 'PASSWORD_UPDATE' ||
+        newEvent.startsWith('PASSWORD_CHANGED:')) {
+      return SecurityAlertKind.passwordChanged;
+    }
+    if (newEvent == 'E2EE_IDENTITY_RESET' ||
+        newEvent.startsWith('E2EE_IDENTITY_RESET:')) {
+      return SecurityAlertKind.e2eeIdentityReset;
+    }
+    return null;
+  }
+
   /// Menentukan apakah payload perubahan `profiles.last_security_event`
-  /// harus memicu alert keamanan tepat satu kali per peristiwa (PM-08).
+  /// harus memicu alert perubahan sandi tepat satu kali per peristiwa (PM-08).
   static bool shouldTriggerPasswordChangeAlert({
     required bool hasOldEventField,
     required String? oldEvent,
     required String? newEvent,
     required String? lastHandledMarker,
   }) {
-    if (newEvent == null || newEvent.isEmpty) return false;
-    final isPasswordEvent = newEvent == 'PASSWORD_CHANGED' ||
-        newEvent == 'PASSWORD_UPDATE' ||
-        newEvent.startsWith('PASSWORD_CHANGED:');
-    if (!isPasswordEvent) return false;
-    if (hasOldEventField && oldEvent == newEvent) return false;
-    if (lastHandledMarker == newEvent) return false;
-    return true;
+    final handled = lastHandledMarker != null ? {lastHandledMarker} : <String>{};
+    return classifySecurityEvent(
+          hasOldEventField: hasOldEventField,
+          oldEvent: oldEvent,
+          newEvent: newEvent,
+          handledMarkers: handled,
+        ) ==
+        SecurityAlertKind.passwordChanged;
   }
 
   /// Berlangganan perubahan Auth State lokal (bukan Realtime DB).
@@ -147,17 +199,34 @@ class PasswordChangeAlertListener {
     final oldEvent = oldRecord['last_security_event'] as String?;
     final newEvent = newRecord['last_security_event'] as String?;
 
-    if (shouldTriggerPasswordChangeAlert(
+    final handledSet = <String>{
+      ..._handledSecurityEventMarkers,
+      ?_lastHandledSecurityEventMarker,
+    };
+
+    final kind = classifySecurityEvent(
       hasOldEventField: hasOldEventField,
       oldEvent: oldEvent,
       newEvent: newEvent,
-      lastHandledMarker: _lastHandledSecurityEventMarker,
-    )) {
+      handledMarkers: handledSet,
+    );
+
+    if (kind == SecurityAlertKind.passwordChanged && newEvent != null) {
       _lastHandledSecurityEventMarker = newEvent;
+      _handledSecurityEventMarkers.add(newEvent);
       if (_triggerSecurityAlertOverride != null) {
         await _triggerSecurityAlertOverride();
       } else {
         await _triggerSecurityAlert();
+      }
+    } else if (kind == SecurityAlertKind.e2eeIdentityReset &&
+        newEvent != null) {
+      _lastHandledSecurityEventMarker = newEvent;
+      _handledSecurityEventMarkers.add(newEvent);
+      if (_triggerE2eeResetAlertOverride != null) {
+        await _triggerE2eeResetAlertOverride(newEvent);
+      } else {
+        await _triggerE2eeResetAlert();
       }
     }
   }
@@ -252,6 +321,13 @@ class PasswordChangeAlertListener {
     _sosRecheckTimer?.cancel();
     _sosRecheckTimer = null;
 
+    final currentUser = _ref?.read(supabaseServiceProvider).currentUser;
+    final suspendedUserId = currentUser?.id;
+    final suspendedEmail = currentUser?.email;
+    final isGoogleOnly =
+        _ref?.read(authRepositoryProvider).isGoogleOnlyAccount(currentUser) ??
+            false;
+
     try {
       if (_localSignOutOverride != null) {
         await _localSignOutOverride();
@@ -279,6 +355,9 @@ class PasswordChangeAlertListener {
       arguments: {
         'reason': reason,
         'suspendedAt': suspendedAt,
+        'userId': suspendedUserId,
+        'email': suspendedEmail,
+        'isGoogleOnly': isGoogleOnly,
       },
     );
   }
@@ -331,6 +410,51 @@ class PasswordChangeAlertListener {
             backgroundColor: MekaarColors.accentOf(context),
           ),
           child: const Text('Verifikasi PIN'),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _triggerE2eeResetAlert() async {
+    _log.w('⚠️ E2EE IDENTITY RESET DETECTED FROM OTHER SESSION!');
+    const message =
+        'Kunci enkripsi akun Anda telah direset dari sesi lain. '
+        'Riwayat terenkripsi lama mungkin tidak dapat dibaca lagi. '
+        'Jika ini bukan Anda, segera amankan akun Anda.';
+
+    await NotificationService.showNormalNotification(
+      title: 'Peringatan Kunci Enkripsi Direset',
+      body: message,
+    );
+
+    final context = AppNavigator.currentContext;
+    if (context == null || !context.mounted) return;
+
+    MekaarDialog.showConfirmation(
+      context: context,
+      title: 'Kunci Enkripsi Direset',
+      message: message,
+      icon: Icon(
+        MekaarIcons.warning,
+        color: MekaarColors.errorTextOf(context),
+        size: 28,
+      ),
+      barrierDismissible: false,
+      isDestructive: true,
+      actions: [
+        TextButton(
+          onPressed: () async {
+            Navigator.of(context).pop();
+            await _ref?.read(authProvider.notifier).logout();
+          },
+          child: Text(
+            'Keluar Sekarang',
+            style: TextStyle(color: MekaarColors.errorTextOf(context)),
+          ),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Mengerti'),
         ),
       ],
     );

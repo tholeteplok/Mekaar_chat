@@ -154,8 +154,11 @@ class MediaAlbumBubble extends ConsumerWidget {
     final gradColors = spec.gradient is LinearGradient
         ? (spec.gradient! as LinearGradient).colors
         : const <Color>[];
-    final bg1 = spec.backgroundColor;
-    final bg2 = gradColors.length >= 2 ? gradColors.last : null;
+    final canvasBg = MekaarColors.backgroundOf(context);
+    final bg1 = MekaarColors.compositeOver(spec.backgroundColor, canvasBg);
+    final bg2 = gradColors.length >= 2
+        ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+        : null;
     final metaColor = MekaarColors.metaInkFor(bg1, bg2);
     final albumWidth = (MediaQuery.sizeOf(context).width * 0.72).clamp(
       210.0,
@@ -302,6 +305,7 @@ class MediaAlbumBubble extends ConsumerWidget {
                 button: onSenderTap != null,
                 excludeSemantics: true,
                 label: 'Lihat profil ${senderName ?? 'pengirim'}',
+                onTap: onSenderTap,
                 child: MekaarFocusable(
                   enabled: onSenderTap != null,
                   borderRadius: BorderRadius.circular(999),
@@ -485,6 +489,9 @@ class MediaAlbumBubble extends ConsumerWidget {
         label: extraCount != null && extraCount > 0
             ? 'Foto ${index + 1} dari ${messages.length}, dan $extraCount foto lainnya'
             : 'Foto ${index + 1} dari ${messages.length}${tileCaption.isNotEmpty ? ': $tileCaption' : ''}',
+        onTap: isSelectionMode
+            ? onSelectionTap
+            : () => _openAlbumViewer(context, index, allowHero),
         child: MekaarFocusable(
           borderRadius: BorderRadius.circular(10),
           onActivate: isSelectionMode

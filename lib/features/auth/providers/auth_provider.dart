@@ -191,6 +191,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final session = Supabase.instance.client.auth.currentSession;
       if (session != null) {
         state = state.copyWith(user: session.user);
+        await _authRepository.clearStaleLocalStateIfUserChanged(
+          session.user.id,
+          isExistingColdSession: true,
+        );
       }
 
       // 2. Baca seluruh data lokal (lockout, unlockMode, isPinSet, cachedProfile) secara paralel (<50ms).
@@ -546,12 +550,48 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = AuthState(isLoading: false);
   }
 
+  /// Apakah akun aktif terdeteksi sebagai Google-only (tanpa identitas email/sandi).
+  bool get isGoogleOnlyAccount => _authRepository.isGoogleOnlyAccount(state.user);
+
+  /// Mengambil ID Token Google segar tanpa menukar sesi Supabase aktif (T-E1-4).
+  Future<String?> reauthenticateWithGoogle() =>
+      _authRepository.reauthenticateWithGoogle();
+
+  /// Memeriksa apakah PIN lokal telah disetel untuk [userId] tertentu (mendukung
+  /// verifikasi penghapusan akun pada layar suspensi pasca-signOut).
+  Future<bool> isPinSetForUser(String? userId) =>
+      _authRepository.isPinSetForUser(userId: userId);
+
   /// Menghapus akun secara permanen di server dan membersihkan seluruh status memori lokal.
-  Future<void> deleteAccount({required String password}) async {
+  Future<void> deleteAccount({required String password}) =>
+      deleteAccountWithVerification(password: password);
+
+  /// Menghapus akun secara permanen dengan re-autentikasi kata sandi atau Google ID Token
+  /// segar (mendukung jalur akun tersuspensi).
+  Future<void> deleteAccountWithVerification({
+    String? password,
+    String? googleIdToken,
+    bool suspendedDeletion = false,
+    String? identifier,
+    String? userId,
+  }) async {
     if (state.isDecoyActive || state.unlockMode != AuthUnlockMode.master) {
       throw StateError('Hapus akun hanya dari sesi master');
     }
-    await _authRepository.deleteAccount(password: password);
+    if (password != null &&
+        password.isNotEmpty &&
+        (googleIdToken == null || googleIdToken.isEmpty) &&
+        !suspendedDeletion) {
+      await _authRepository.deleteAccount(password: password);
+    } else {
+      await _authRepository.deleteAccountWithVerification(
+        password: password,
+        googleIdToken: googleIdToken,
+        suspendedDeletion: suspendedDeletion,
+        identifier: identifier,
+        userId: userId ?? state.user?.id,
+      );
+    }
     unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
     unawaited(DatabaseKeyService.instance.clearPinlessMasterVaultUnlock());
     unawaited(DatabaseKeyService.instance.lockVault());
@@ -785,7 +825,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Memverifikasi PIN yang terikat eksklusif ke mode sesi aktif saat ini
   /// tanpa mengubah global `unlockMode` (mencegah eskalasi/downgrade sesi diam-diam).
-  Future<bool> verifyActiveSessionPin(String pin) async {
+  Future<bool> verifyActiveSessionPin(String pin, {String? userId}) async {
     if (state.isPinLocked) return false;
 
     state = state.copyWith(isLoading: true);
@@ -796,7 +836,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } else if (state.isGuestActive) {
       isValid = await _authRepository.validateDecoyPIN(pin);
     } else {
-      isValid = await _authRepository.validatePIN(pin);
+      isValid = userId != null && userId.isNotEmpty
+          ? await _authRepository.validatePinForUser(pin, userId: userId)
+          : await _authRepository.validatePIN(pin);
     }
 
     if (isValid) {

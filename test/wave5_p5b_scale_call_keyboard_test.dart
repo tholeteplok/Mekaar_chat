@@ -474,35 +474,303 @@ void main() {
       }
     });
 
-    test('docs/GESTURE_DETECTOR_ACCESSIBILITY_AUDIT.md cocok 100% dengan seluruh GestureDetector di lib/', () {
-      final actualCounts = <String, int>{};
+    test('docs/GESTURE_DETECTOR_ACCESSIBILITY_AUDIT.md cocok 1:1 (file, baris, kategori, ringkasan) + uji 3 counter-example', () {
+      const catFocus = 'Fokusabel Interaktif';
+      const catNonTap = 'Gestur Khusus Non-Tap + Alternatif';
+
+      List<({int line, String category, String file})> scanGestureDetectorsInSource(
+        String src,
+        String path,
+      ) {
+        final hits = <({int line, String category, String file})>[];
+        var i = 0;
+        var line = 1;
+        int? lastNonWsChar;
+
+        void advance(int count) {
+          for (var k = 0; k < count && i < src.length; k++, i++) {
+            if (src.codeUnitAt(i) == 10) line++;
+          }
+        }
+
+        bool isIdentStart(int c) =>
+            (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 || c == 36;
+        bool isIdentPart(int c) => isIdentStart(c) || (c >= 48 && c <= 57);
+
+        void skipString() {
+          var isRaw = false;
+          var qIdx = i;
+          if (src.codeUnitAt(i) == 114 &&
+              i + 1 < src.length &&
+              (src.codeUnitAt(i + 1) == 39 || src.codeUnitAt(i + 1) == 34)) {
+            isRaw = true;
+            qIdx = i + 1;
+          }
+          final q = src.codeUnitAt(qIdx);
+          final isTriple = qIdx + 2 < src.length &&
+              src.codeUnitAt(qIdx + 1) == q &&
+              src.codeUnitAt(qIdx + 2) == q;
+          advance((qIdx - i) + (isTriple ? 3 : 1));
+          while (i < src.length) {
+            final ch = src.codeUnitAt(i);
+            if (!isRaw && ch == 92) {
+              advance(2);
+              continue;
+            }
+            if (ch == q) {
+              if (isTriple) {
+                if (i + 2 < src.length &&
+                    src.codeUnitAt(i + 1) == q &&
+                    src.codeUnitAt(i + 2) == q) {
+                  advance(3);
+                  return;
+                }
+                advance(1);
+                continue;
+              } else {
+                advance(1);
+                return;
+              }
+            }
+            if (!isTriple && (ch == 10 || ch == 13)) return;
+            advance(1);
+          }
+        }
+
+        while (i < src.length) {
+          final c = src.codeUnitAt(i);
+          if (c <= 32) {
+            advance(1);
+            continue;
+          }
+          if (c == 47 && i + 1 < src.length) {
+            final next = src.codeUnitAt(i + 1);
+            if (next == 47) {
+              while (i < src.length && src.codeUnitAt(i) != 10) {
+                advance(1);
+              }
+              continue;
+            }
+            if (next == 42) {
+              advance(2);
+              var depth = 1;
+              while (i < src.length && depth > 0) {
+                if (src.codeUnitAt(i) == 47 &&
+                    i + 1 < src.length &&
+                    src.codeUnitAt(i + 1) == 42) {
+                  depth++;
+                  advance(2);
+                } else if (src.codeUnitAt(i) == 42 &&
+                    i + 1 < src.length &&
+                    src.codeUnitAt(i + 1) == 47) {
+                  depth--;
+                  advance(2);
+                } else {
+                  advance(1);
+                }
+              }
+              continue;
+            }
+          }
+          if (c == 39 ||
+              c == 34 ||
+              (c == 114 &&
+                  i + 1 < src.length &&
+                  (src.codeUnitAt(i + 1) == 39 ||
+                      src.codeUnitAt(i + 1) == 34))) {
+            skipString();
+            lastNonWsChar = 34;
+            continue;
+          }
+          if (isIdentStart(c)) {
+            final start = i;
+            final startLine = line;
+            while (i < src.length && isIdentPart(src.codeUnitAt(i))) {
+              advance(1);
+            }
+            final ident = src.substring(start, i);
+            var j = i;
+            while (j < src.length && src.codeUnitAt(j) <= 32) {
+              j++;
+            }
+            if (ident == 'GestureDetector' &&
+                lastNonWsChar != 46 &&
+                j < src.length &&
+                src.codeUnitAt(j) == 40) {
+              // Ekstrak blok argumen GestureDetector(...) untuk klasifikasi aktual
+              var depth = 0;
+              var k = j;
+              while (k < src.length) {
+                final ch = src.codeUnitAt(k);
+                if (ch == 40) depth++;
+                if (ch == 41) {
+                  depth--;
+                  if (depth == 0) {
+                    k++;
+                    break;
+                  }
+                }
+                k++;
+              }
+              final argsSlice = src.substring(j, k);
+              final rawPrefixStart = start > 650 ? start - 650 : 0;
+              final fnBoundaryBefore = src.lastIndexOf('Widget ', start);
+              final prefixStart = fnBoundaryBefore > rawPrefixStart
+                  ? fnBoundaryBefore
+                  : rawPrefixStart;
+              final prefixSlice = src.substring(prefixStart, start);
+
+              final rawSuffixEnd =
+                  (k + 450) < src.length ? k + 450 : src.length;
+              final fnBoundaryAfter = src.indexOf('Widget ', k);
+              final suffixEnd =
+                  (fnBoundaryAfter != -1 && fnBoundaryAfter < rawSuffixEnd)
+                      ? fnBoundaryAfter
+                      : rawSuffixEnd;
+              final suffixSlice = src.substring(k, suffixEnd);
+
+              final isWrappedInMekaarFocusable =
+                  prefixSlice.contains('MekaarFocusable(') ||
+                  suffixSlice.contains('MekaarFocusable(');
+
+              final isSpecializedNonTap = RegExp(
+                r'\b(onPan\w*|onHorizontalDrag\w*|onVerticalDrag\w*|onScale\w*|onTapUp|onLongPressStart|onDoubleTap)\s*:',
+              ).hasMatch(argsSlice);
+
+              final category = isWrappedInMekaarFocusable
+                  ? catFocus
+                  : (isSpecializedNonTap ? catNonTap : 'UNCLASSIFIED');
+              hits.add((line: startLine, category: category, file: path));
+            }
+            lastNonWsChar = src.codeUnitAt(i - 1);
+            continue;
+          }
+          lastNonWsChar = c;
+          advance(1);
+        }
+        return hits;
+      }
+
+      List<String> verifyAuditAgainstSources(
+        Map<String, String> sourceFiles,
+        String docContent,
+      ) {
+        final errors = <String>[];
+        final actualSet = <String>{};
+        for (final entry in sourceFiles.entries) {
+          for (final hit in scanGestureDetectorsInSource(entry.value, entry.key)) {
+            if (hit.category == 'UNCLASSIFIED') {
+              errors.add('GestureDetector tanpa MekaarFocusable/Semantics: ${hit.file}:${hit.line}');
+            }
+            actualSet.add('${hit.file}:${hit.line}|${hit.category}');
+          }
+        }
+
+        // Parse ringkasan dokumen
+        final totalMatch = RegExp(r'seluruh\s+\*\*(\d+)\*\*\s+kemunculan').firstMatch(docContent);
+        final focusMatch = RegExp(r'\|\s*\*\*Fokusabel Interaktif\*\*\s*\|\s*(\d+)\s*\|').firstMatch(docContent);
+        final nonTapMatch = RegExp(r'\|\s*\*\*Gestur Khusus Non-Tap \+ Alternatif\*\*\s*\|\s*(\d+)\s*\|').firstMatch(docContent);
+
+        if (totalMatch == null || focusMatch == null || nonTapMatch == null) {
+          errors.add('Ringkasan kategori dokumen tidak lengkap');
+        }
+
+        final docSet = <String>{};
+        var docFocusCount = 0;
+        var docNonTapCount = 0;
+        final rowRegex = RegExp(
+          r'^\|\s*`(lib/[^`]+)`\s*\|\s*(\d+)\s*\|\s*[^|]+\|\s*(Fokusabel Interaktif|Gestur Khusus Non-Tap \+ Alternatif)\s*\|',
+        );
+        for (final rawLine in docContent.split('\n')) {
+          final m = rowRegex.firstMatch(rawLine);
+          if (m != null) {
+            final file = m.group(1)!;
+            final ln = int.parse(m.group(2)!);
+            final cat = m.group(3)!;
+            if (cat == catFocus) docFocusCount++;
+            if (cat == catNonTap) docNonTapCount++;
+            docSet.add('$file:$ln|$cat');
+          }
+        }
+
+        if (totalMatch != null && focusMatch != null && nonTapMatch != null) {
+          final declaredTotal = int.parse(totalMatch.group(1)!);
+          final declaredFocus = int.parse(focusMatch.group(1)!);
+          final declaredNonTap = int.parse(nonTapMatch.group(1)!);
+          if (declaredFocus != docFocusCount) {
+            errors.add('Ringkasan Fokusabel=$declaredFocus != baris=$docFocusCount');
+          }
+          if (declaredNonTap != docNonTapCount) {
+            errors.add('Ringkasan NonTap=$declaredNonTap != baris=$docNonTapCount');
+          }
+          if (declaredTotal != docFocusCount + docNonTapCount) {
+            errors.add('Total=$declaredTotal != jumlah kategori=${docFocusCount + docNonTapCount}');
+          }
+        }
+
+        final missingInDoc = actualSet.difference(docSet);
+        final extraInDoc = docSet.difference(actualSet);
+        for (final m in missingInDoc) {
+          errors.add('Hilang/tidak cocok di dokumen: $m');
+        }
+        for (final e in extraInDoc) {
+          errors.add('Baris berlebih/salah di dokumen: $e');
+        }
+        return errors;
+      }
+
+      // 1. Verifikasi repo nyata lib/ vs docs/GESTURE_DETECTOR_ACCESSIBILITY_AUDIT.md
+      final repoSources = <String, String>{};
       for (final entity in Directory('lib').listSync(recursive: true)) {
         if (entity is! File || !entity.path.endsWith('.dart')) continue;
-        final count = 'GestureDetector('.allMatches(entity.readAsStringSync()).length;
-        if (count > 0) {
-          actualCounts[entity.path.replaceAll('\\', '/')] = count;
-        }
+        repoSources[entity.path.replaceAll('\\', '/')] = entity.readAsStringSync();
       }
+      final docText = File('docs/GESTURE_DETECTOR_ACCESSIBILITY_AUDIT.md').readAsStringSync();
+      expect(verifyAuditAgainstSources(repoSources, docText), isEmpty);
 
-      final docFile = File('docs/GESTURE_DETECTOR_ACCESSIBILITY_AUDIT.md');
-      expect(docFile.existsSync(), isTrue);
+      // 2. Uji 3 counter-example wajib-gagal
+      final padLines = List.filled(20, '// separator').join('\n');
+      final baseSrc = '''
+Widget buildA() => MekaarFocusable(child: GestureDetector(onTap: () {}));
+$padLines
+Widget buildB() => Semantics(button: true, child: GestureDetector(onPanUpdate: (_) {}));
+''';
+      const validDoc = '''
+Dokumen ini mencatat seluruh **2** kemunculan `GestureDetector(`
+| **Fokusabel Interaktif** | 1 |
+| **Gestur Khusus Non-Tap + Alternatif** | 1 |
+| `lib/sample.dart` | 1 | Aksi A | Fokusabel Interaktif | OK |
+| `lib/sample.dart` | 22 | Aksi B | Gestur Khusus Non-Tap + Alternatif | OK |
+''';
+      expect(verifyAuditAgainstSources({'lib/sample.dart': baseSrc}, validDoc), isEmpty);
 
-      final docCounts = <String, int>{};
-      final rowRegex = RegExp(r'^\|\s*`(lib/[^`]+)`\s*\|\s*(\d+)\s*\|');
-      for (final line in docFile.readAsLinesSync()) {
-        final m = rowRegex.firstMatch(line);
-        if (m != null) {
-          final path = m.group(1)!;
-          docCounts[path] = (docCounts[path] ?? 0) + 1;
-        }
-      }
-
+      // Counter-example 1: Tukar dua nomor baris dalam berkas sama -> GAGAL
+      final swappedDoc = validDoc
+          .replaceFirst('| `lib/sample.dart` | 1 |', '| `lib/sample.dart` | 22 |')
+          .replaceFirst('| `lib/sample.dart` | 22 | Aksi B', '| `lib/sample.dart` | 1 | Aksi B');
       expect(
-        docCounts,
-        equals(actualCounts),
-        reason:
-            'Jumlah & daftar file GestureDetector di docs/GESTURE_DETECTOR_ACCESSIBILITY_AUDIT.md '
-            'harus selalu sinkron dengan direktori lib/.',
+        verifyAuditAgainstSources({'lib/sample.dart': baseSrc}, swappedDoc),
+        isNotEmpty,
+      );
+
+      // Counter-example 2: Ubah kategori satu baris -> GAGAL
+      final wrongCatDoc = validDoc
+          .replaceFirst('| 1 | Aksi A | Fokusabel Interaktif |', '| 1 | Aksi A | Gestur Khusus Non-Tap + Alternatif |')
+          .replaceFirst('| **Fokusabel Interaktif** | 1 |', '| **Fokusabel Interaktif** | 0 |')
+          .replaceFirst('| **Gestur Khusus Non-Tap + Alternatif** | 1 |', '| **Gestur Khusus Non-Tap + Alternatif** | 2 |');
+      expect(
+        verifyAuditAgainstSources({'lib/sample.dart': baseSrc}, wrongCatDoc),
+        isNotEmpty,
+      );
+
+      // Counter-example 3: Sisipkan GestureDetector( baru tanpa baris di dokumen -> GAGAL
+      final extraSrc = '''
+$baseSrc
+Widget buildC() => MekaarFocusable(child: GestureDetector(onTap: () {}));
+''';
+      expect(
+        verifyAuditAgainstSources({'lib/sample.dart': extraSrc}, validDoc),
+        isNotEmpty,
       );
     });
   });

@@ -267,6 +267,12 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
     required Color color,
     required VoidCallback onPressed,
   }) {
+    final fgInk = MekaarColors.pickContrastingInk(
+      color,
+      null,
+      Colors.white,
+      MekaarColors.nearBlackInk,
+    );
     return Semantics(
       button: true,
       label: label,
@@ -281,13 +287,13 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.14),
+                color: color,
                 borderRadius: BorderRadius.circular(MekaarRadius.pill),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 14, color: color),
+                  Icon(icon, size: 14, color: fgInk),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
@@ -297,7 +303,7 @@ class _E2eeSecurityChipState extends State<E2eeSecurityChip>
                       style: MekaarTypography.caption.copyWith(
                         fontSize: 11.5,
                         fontWeight: FontWeight.bold,
-                        color: color,
+                        color: fgInk,
                       ),
                     ),
                   ),

@@ -1227,6 +1227,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         selected: selected,
         excludeSemantics: true,
         label: label,
+        onTap: onTap,
         child: MekaarFocusable(
           borderRadius: BorderRadius.circular(MekaarRadius.pill),
           onActivate: onTap,
@@ -1382,6 +1383,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                       button: true,
                       excludeSemantics: true,
                       label: 'Sisipkan emoji $emoji',
+                      onTap: insertEmoji,
                       child: MekaarFocusable(
                         borderRadius: BorderRadius.circular(10),
                         onActivate: insertEmoji,
@@ -1446,6 +1448,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                       button: true,
                       excludeSemantics: true,
                       label: 'Sisipkan emoji $emoji',
+                      onTap: insertEmoji,
                       child: MekaarFocusable(
                         borderRadius: BorderRadius.circular(10),
                         onActivate: insertEmoji,

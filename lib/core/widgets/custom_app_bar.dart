@@ -150,6 +150,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                   button: onAvatarTap != null,
                   excludeSemantics: true,
                   label: 'Buka info $title',
+                  onTap: onAvatarTap,
                   child: MekaarFocusable(
                     enabled: onAvatarTap != null,
                     borderRadius: BorderRadius.circular(999),
@@ -480,9 +481,11 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
           if (avatarInitial != null || avatarUrl != null) ...[
             const SizedBox(width: 8),
             Semantics(
+              container: true,
               button: onAvatarTap != null,
               excludeSemantics: true,
               label: 'Buka info $title',
+              onTap: onAvatarTap,
               child: MekaarFocusable(
                 enabled: onAvatarTap != null,
                 borderRadius: BorderRadius.circular(999),

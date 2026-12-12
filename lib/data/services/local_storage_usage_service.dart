@@ -7,6 +7,8 @@ import 'package:sqflite_sqlcipher/sqflite.dart';
 import '../../core/widgets/bubbles/bubble_media_helper.dart';
 import 'aegis_shredder_service.dart';
 import 'database_key_service.dart';
+import 'local_vault_database.dart';
+import 'supabase_service.dart';
 
 /// Kategori media cache berdasarkan ekstensi berkas `decrypted_<id>.<ext>`.
 enum MediaCacheCategory {
@@ -116,17 +118,20 @@ class LocalStorageUsageService {
   final Future<String> Function() _databasesDirProvider;
   final Future<Directory> Function() _appDocsDirProvider;
   final Future<bool> Function(String path) _shredFile;
+  final String? _userId;
 
   LocalStorageUsageService({
     Future<Directory> Function()? tempDirProvider,
     Future<String> Function()? databasesDirProvider,
     Future<Directory> Function()? appDocsDirProvider,
     Future<bool> Function(String path)? shredFile,
+    String? userId,
   }) : _tempDirProvider = tempDirProvider ?? getTemporaryDirectory,
        _databasesDirProvider = databasesDirProvider ?? getDatabasesPath,
        _appDocsDirProvider =
            appDocsDirProvider ?? getApplicationDocumentsDirectory,
-       _shredFile = shredFile ?? AegisShredderService.instance.shredFile;
+       _shredFile = shredFile ?? AegisShredderService.instance.shredFile,
+       _userId = userId;
 
   static const String decryptedCachePrefix = 'decrypted_';
   static const String _masterDbFileName = 'mekaar_local_messages.db';
@@ -316,8 +321,16 @@ class LocalStorageUsageService {
   Future<int?> _measureVaultDirectoryBytes(VaultSpace space) async {
     try {
       final appDocDir = await _appDocsDirProvider();
+      final effectiveUserId = (_userId != null && _userId.trim().isNotEmpty)
+          ? _userId.trim()
+          : (SupabaseService.isInitialized
+                ? SupabaseService().currentUserId
+                : null);
+      final safeUid = LocalVaultDatabase.sanitizeUserId(effectiveUserId);
       final vaultDir = Directory(
-        '${appDocDir.path}${Platform.pathSeparator}$_vaultFolderName${Platform.pathSeparator}${space.folderName}',
+        safeUid != null
+            ? '${appDocDir.path}${Platform.pathSeparator}$_vaultFolderName${Platform.pathSeparator}$safeUid${Platform.pathSeparator}${space.folderName}'
+            : '${appDocDir.path}${Platform.pathSeparator}$_vaultFolderName${Platform.pathSeparator}${space.folderName}',
       );
       if (!await vaultDir.exists()) return 0;
 

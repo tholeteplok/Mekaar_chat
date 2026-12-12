@@ -165,6 +165,7 @@ class _MekaarTabHeaderState extends State<MekaarTabHeader> {
                   button: hasSearchText,
                   excludeSemantics: true,
                   label: 'Hapus kata kunci pencarian',
+                  onTap: hasSearchText ? handleClear : null,
                   child: MekaarFocusable(
                     enabled: hasSearchText,
                     borderRadius: BorderRadius.circular(999),
@@ -205,6 +206,7 @@ class _MekaarTabHeaderState extends State<MekaarTabHeader> {
               button: true,
               excludeSemantics: true,
               label: 'Tutup pencarian',
+              onTap: handleCancel,
               child: MekaarFocusable(
                 borderRadius: BorderRadius.circular(12),
                 onActivate: handleCancel,

@@ -96,6 +96,8 @@ class _PopReactionState extends State<PopReaction>
       button: true,
       excludeSemantics: true,
       label: 'Reaksi ${widget.emoji}, ${widget.count}',
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       child: MekaarFocusable(
         enabled: widget.onTap != null || widget.onLongPress != null,
         borderRadius: BorderRadius.circular(14),

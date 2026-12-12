@@ -30,6 +30,12 @@ class MekaarSwitchControl extends StatelessWidget {
       enabled: onChanged != null,
       label: semanticLabel,
       excludeSemantics: true,
+      onTap: onChanged == null
+          ? null
+          : () {
+              HapticService.trigger(MekaarHapticIntent.selection);
+              onChanged!(!value);
+            },
       child: ConstrainedBox(
         constraints: const BoxConstraints(
           minWidth: MekaarSizes.touchTargetMin,

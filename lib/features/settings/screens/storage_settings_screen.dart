@@ -46,7 +46,8 @@ class _StorageSettingsScreenState
   @override
   void initState() {
     super.initState();
-    _service = widget.storageService ?? LocalStorageUsageService();
+    final uid = ref.read(authProvider).user?.id;
+    _service = widget.storageService ?? LocalStorageUsageService(userId: uid);
     _loadUsage();
   }
 

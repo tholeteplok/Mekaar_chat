@@ -229,6 +229,8 @@ class ChatListTile extends StatelessWidget {
           excludeSemantics: true,
           button: true,
           label: semanticParts.join(', '),
+          onTap: onTap,
+          onLongPress: onLongPress,
           child: Material(
             color: MekaarSelectionColors.rowHighlight(
               context,

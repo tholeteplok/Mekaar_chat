@@ -331,34 +331,43 @@ void main() {
     });
   });
 
-  group('T-P4-3 — Custom Bubble Dead-Zone Lightness Guard & Alpha Hex Blending', () {
-    testWidgets('Warna custom dead-zone (#FF7A7A, #FF8A00, #7C7C7C, #807A7A7A) mencapai >= 4.5:1 di light & dark', (
+  group('T-P4-3 / T-E2-1 / T-E2-2 — Tinta #060606, Nol Pergeseran Warna & Interior Gradien', () {
+    double independent1000StepWorstContrast(Color ink, Color bg1, Color? bg2) {
+      if (bg2 == null) return MekaarColors.contrastRatio(ink, bg1);
+      var worst = double.infinity;
+      for (var i = 0; i <= 1000; i++) {
+        final t = i / 1000.0;
+        final c = Color.lerp(bg1, bg2, t)!;
+        final r = MekaarColors.contrastRatio(ink, c);
+        if (r < worst) worst = r;
+      }
+      return worst;
+    }
+
+    testWidgets('Warna solid kustom (#FF7A7A, #FF8A00, #7C7C7C) menjaga warna asli & >= 4.5:1 dengan #FFFFFF/#060606', (
       tester,
     ) async {
-      const testPairs = <(String, String?)>[
-        ('FFFF7A7A', null),
-        ('FFFF8A00', null),
-        ('FF7C7C7C', null),
-        ('807A7A7A', '80FF7A7A'),
-        ('FFFF7A7A', 'FF38BDF8'),
+      const solidPairs = <(String, Color)>[
+        ('FFFF7A7A', Color(0xFFFF7A7A)),
+        ('FFFF8A00', Color(0xFFFF8A00)),
+        ('FF7C7C7C', Color(0xFF7C7C7C)),
+        ('FF38BDF8', Color(0xFF38BDF8)),
       ];
 
       for (final isDark in [false, true]) {
         await tester.pumpWidget(
           MaterialApp(
-            key: ValueKey('p4_custom_$isDark'),
+            key: ValueKey('e2_solid_$isDark'),
             theme: isDark ? MekaarTheme.darkTheme() : MekaarTheme.lightTheme(),
             home: Builder(
               builder: (context) {
                 final canvasBg = MekaarColors.backgroundOf(context);
-                for (final pair in testPairs) {
+                for (final entry in solidPairs) {
                   final pref = ChatThemePreference(
                     preset: ChatThemePreset.custom,
                     useCustomBubbleColors: true,
-                    outgoingColor1: pair.$1,
-                    outgoingColor2: pair.$2,
-                    incomingColor1: pair.$1,
-                    incomingColor2: pair.$2,
+                    outgoingColor1: entry.$1,
+                    incomingColor1: entry.$1,
                   );
 
                   final roomSpec = ChatPresetResolver.getRoomThemeSpec(pref, context);
@@ -369,36 +378,108 @@ void main() {
                   expect(
                     MekaarColors.contrastRatioComposited(roomSpec.iconColor, headerSurface),
                     greaterThanOrEqualTo(4.5),
-                    reason: 'Custom iconColor gagal kontras untuk ${pair.$1}/${pair.$2} (${isDark ? 'dark' : 'light'})',
                   );
 
                   for (final isMe in [true, false]) {
                     final spec = ChatPresetResolver.getBubbleSpec(pref, context, isMe: isMe);
-                    Color raw1 = spec.backgroundColor;
-                    Color raw2 = raw1;
-                    final grad = spec.gradient;
-                    if (grad is LinearGradient && grad.colors.isNotEmpty) {
-                      raw1 = grad.colors.first;
-                      raw2 = grad.colors.last;
-                    }
-                    final bg1 = MekaarColors.compositeOver(raw1, canvasBg);
-                    final bg2 = MekaarColors.compositeOver(raw2, canvasBg);
-                    final mid = Color.lerp(bg1, bg2, 0.5)!;
-                    final metaInk = MekaarColors.metaInkFor(bg1, bg2);
+                    // Nol pergeseran warna pengguna
+                    expect(spec.backgroundColor, equals(entry.$2));
+                    expect(spec.contentScrimColor, isNull);
+                    expect(
+                      spec.textColor == Colors.white ||
+                          spec.textColor == MekaarColors.nearBlackInk,
+                      isTrue,
+                    );
 
-                    for (final stop in [bg1, mid, bg2]) {
-                      expect(
-                        MekaarColors.contrastRatioComposited(spec.textColor, stop),
-                        greaterThanOrEqualTo(4.5),
-                        reason: 'textColor gagal untuk ${pair.$1}/${pair.$2} isMe=$isMe (${isDark ? 'dark' : 'light'})',
-                      );
-                      expect(
-                        MekaarColors.contrastRatioComposited(metaInk, stop),
-                        greaterThanOrEqualTo(4.5),
-                        reason: 'metaInk gagal untuk ${pair.$1}/${pair.$2} isMe=$isMe (${isDark ? 'dark' : 'light'})',
-                      );
-                    }
+                    final bg = MekaarColors.compositeOver(spec.backgroundColor, canvasBg);
+                    final metaInk = MekaarColors.metaInkFor(bg);
+                    expect(MekaarColors.contrastRatio(spec.textColor, bg), greaterThanOrEqualTo(4.5));
+                    expect(MekaarColors.contrastRatio(metaInk, bg), greaterThanOrEqualTo(4.5));
                   }
+                }
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        );
+      }
+    });
+
+    test('T-E2-2: Gradien tandingan (#FF00FF->#00FF00, #FF0000->#00FFFF) terdeteksi gagal interior & menghasilkan scrim aman', () {
+      const counterExamples = <(Color, Color)>[
+        (Color(0xFFFF00FF), Color(0xFF00FF00)),
+        (Color(0xFFFF0000), Color(0xFF00FFFF)),
+      ];
+
+      for (final pair in counterExamples) {
+        final resolved = MekaarColors.ensureContrastGradient(
+          pair.$1,
+          pair.$2,
+          canvasBg: MekaarColors.background,
+          minContrast: 4.5,
+        );
+
+        // Warna asli pengguna tidak digeser
+        expect(resolved.color1, equals(pair.$1));
+        expect(resolved.color2, equals(pair.$2));
+
+        // Evaluasi interior jujur mendeteksi gagal < 4.5:1 (sinkron dg 1000-step kalkulator)
+        final independentWorst = independent1000StepWorstContrast(
+          resolved.ink,
+          pair.$1,
+          pair.$2,
+        );
+        expect(independentWorst, lessThan(4.5));
+        expect(resolved.worstContrast, lessThan(4.5));
+        expect(resolved.meetsContrast, isFalse);
+        expect((resolved.worstContrast - independentWorst).abs(), lessThan(0.02));
+
+        // Opsi A: Scrim konten menjamin >= 4.5:1 di seluruh 1000 langkah tanpa geser warna bubble
+        expect(resolved.contentScrim, isNotNull);
+        for (var i = 0; i <= 1000; i++) {
+          final stop = Color.lerp(pair.$1, pair.$2, i / 1000.0)!;
+          final composited = MekaarColors.compositeOver(resolved.contentScrim!, stop);
+          expect(
+            MekaarColors.contrastRatio(resolved.ink, composited),
+            greaterThanOrEqualTo(4.5),
+          );
+        }
+      }
+    });
+
+    testWidgets('Alpha-8-digit (#807A7A7A -> #80FF7A7A) mempertahankan alpha asli & tetap >= 4.5:1 dengan scrim jika perlu', (
+      tester,
+    ) async {
+      for (final isDark in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            key: ValueKey('e2_alpha_$isDark'),
+            theme: isDark ? MekaarTheme.darkTheme() : MekaarTheme.lightTheme(),
+            home: Builder(
+              builder: (context) {
+                final canvasBg = MekaarColors.backgroundOf(context);
+                const pref = ChatThemePreference(
+                  preset: ChatThemePreset.custom,
+                  useCustomBubbleColors: true,
+                  outgoingColor1: '807A7A7A',
+                  outgoingColor2: '80FF7A7A',
+                );
+                final spec = ChatPresetResolver.getBubbleSpec(pref, context, isMe: true);
+                expect(spec.backgroundColor, equals(const Color(0x807A7A7A)));
+                final grad = spec.gradient! as LinearGradient;
+                expect(grad.colors.last, equals(const Color(0x80FF7A7A)));
+
+                final bg1 = MekaarColors.compositeOver(grad.colors.first, canvasBg);
+                final bg2 = MekaarColors.compositeOver(grad.colors.last, canvasBg);
+                for (var i = 0; i <= 200; i++) {
+                  final stop = Color.lerp(bg1, bg2, i / 200.0)!;
+                  final effectiveStop = spec.contentScrimColor != null
+                      ? MekaarColors.compositeOver(spec.contentScrimColor!, stop)
+                      : stop;
+                  expect(
+                    MekaarColors.contrastRatio(spec.textColor, effectiveStop),
+                    greaterThanOrEqualTo(4.5),
+                  );
                 }
                 return const SizedBox.shrink();
               },
@@ -613,8 +694,27 @@ void main() {
 
           if (status == E2eeRoomStatus.peerMissingKey || status == E2eeRoomStatus.needsRestore) {
             final actionLabel = status == E2eeRoomStatus.peerMissingKey ? 'Coba Lagi' : 'Pulihkan';
+            final actionTextFinder = find.text(actionLabel);
+            final actionTextWidget = tester.widget<Text>(actionTextFinder);
+            final pillContainerFinder = find.ancestor(
+              of: actionTextFinder,
+              matching: find.byWidgetPredicate(
+                (w) => w is Container && w.decoration is BoxDecoration,
+              ),
+            ).first;
+            final pillDecoration =
+                tester.widget<Container>(pillContainerFinder).decoration! as BoxDecoration;
+            final buttonBg = pillDecoration.color!;
+            final compositedButtonBg = MekaarColors.compositeOver(buttonBg, containerBg);
+            final actionTextColor = actionTextWidget.style!.color!;
+            expect(
+              MekaarColors.contrastRatio(actionTextColor, compositedButtonBg),
+              greaterThanOrEqualTo(4.5),
+              reason: 'Tombol $actionLabel ($status, ${isDark ? 'dark' : 'light'}) gagal kontras >= 4.5:1',
+            );
+
             final actionInkWell = find.ancestor(
-              of: find.text(actionLabel),
+              of: actionTextFinder,
               matching: find.byType(InkWell),
             ).first;
             expect(actionInkWell, findsOneWidget);

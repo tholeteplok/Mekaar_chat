@@ -152,6 +152,7 @@ class ImageBubble extends ConsumerWidget {
                 image: true,
                 excludeSemantics: true,
                 label: 'Foto sekali lihat, ketuk untuk membuka',
+                onTap: handleViewOnceTap,
                 child: MekaarFocusable(
                   borderRadius: BorderRadius.circular(MekaarRadius.sub),
                   onActivate: handleViewOnceTap,
@@ -446,6 +447,7 @@ class ImageBubble extends ConsumerWidget {
           image: true,
           excludeSemantics: true,
           label: 'Foto obrolan',
+          onTap: () => _openViewer(context, file, heroTag: heroTag),
           child: MekaarFocusable(
             borderRadius: BorderRadius.circular(MekaarComicMetrics.panelRadius),
             onActivate: () => _openViewer(context, file, heroTag: heroTag),
@@ -479,6 +481,7 @@ class ImageBubble extends ConsumerWidget {
         image: true,
         excludeSemantics: true,
         label: 'Foto obrolan',
+        onTap: () => _openViewer(context, file, heroTag: heroTag),
         child: MekaarFocusable(
           borderRadius: borderRadius,
           onActivate: () => _openViewer(context, file, heroTag: heroTag),
@@ -547,6 +550,7 @@ class ImageBubble extends ConsumerWidget {
       image: true,
       excludeSemantics: true,
       label: hasCaption ? 'Foto: $caption' : 'Foto obrolan',
+      onTap: () => _openViewer(context, file, heroTag: heroTag),
       child: MekaarFocusable(
         borderRadius: borderRadius,
         onActivate: () => _openViewer(context, file, heroTag: heroTag),

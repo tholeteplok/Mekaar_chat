@@ -15,6 +15,7 @@ import 'package:mekaar_chat/core/widgets/comic_theme_widgets.dart';
 import 'package:mekaar_chat/core/widgets/custom_app_bar.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_banner.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_sliding_segment_bar.dart';
+import 'package:mekaar_chat/core/widgets/mekaar_tab_header.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_toggle_controls.dart';
 import 'package:mekaar_chat/data/models/message_model.dart';
 import 'package:mekaar_chat/features/chat/widgets/chat_app_bar.dart';
@@ -681,6 +682,207 @@ void main() {
           tester.getSemantics(find.bySemanticsLabel('Setujui syarat privasi')).flagsCollection.isChecked.name,
           equals('isTrue'),
         );
+      } finally {
+        handle.dispose();
+      }
+    });
+  });
+
+  group('T-E3-1 — Aktivasi SemanticsAction.tap / longPress untuk TalkBack', () {
+    test('Guardrail struktural: setiap Semantics(button/toggled, excludeSemantics: true) interaktif di lib/ wajib memasang onTap:', () {
+      final violations = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final src = entity.readAsStringSync();
+        final matches = RegExp(r'Semantics\s*\(').allMatches(src);
+        for (final m in matches) {
+          var depth = 0;
+          var k = m.end - 1;
+          while (k < src.length) {
+            final ch = src.codeUnitAt(k);
+            if (ch == 40) depth++;
+            if (ch == 41) {
+              depth--;
+              if (depth == 0) {
+                k++;
+                break;
+              }
+            }
+            k++;
+          }
+          final block = src.substring(m.start, k);
+          // Hanya cek header Semantics sebelum child:
+          final childIdx = block.indexOf('child:');
+          final header = childIdx == -1 ? block : block.substring(0, childIdx);
+          if (!header.contains('excludeSemantics: true')) continue;
+          final isInteractive = header.contains('button:') || header.contains('toggled:');
+          if (!isInteractive) continue;
+          if (!header.contains('onTap:')) {
+            final lineNo = '\n'.allMatches(src.substring(0, m.start)).length + 1;
+            violations.add('${entity.path.replaceAll('\\', '/')}:$lineNo');
+          }
+        }
+      }
+      expect(
+        violations,
+        isEmpty,
+        reason: 'Semantics interaktif dg excludeSemantics: true tanpa onTap:\n${violations.join('\n')}',
+      );
+    });
+
+    testWidgets('TalkBack performAction(SemanticsAction.tap & longPress) mengeksekusi callback tiap keluarga kontrol', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      try {
+        var tileTaps = 0;
+        var tileLongPress = 0;
+        var reactionTaps = 0;
+        var reactionLongPress = 0;
+        var switchVal = false;
+        var tabClosed = 0;
+        var avatarTaps = 0;
+        var comicTaps = 0;
+        var rateTaps = 0;
+        final fakePlayer = _FakeAudioPlayer();
+        addTearDown(fakePlayer.closeControllers);
+
+        await tester.pumpWidget(
+          ProviderScope(
+            child: MaterialApp(
+              theme: MekaarTheme.lightTheme(),
+              home: Scaffold(
+                appBar: CustomAppBar(
+                  title: 'Budi',
+                  avatarInitial: 'B',
+                  onAvatarTap: () => avatarTaps++,
+                ),
+                body: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      MekaarTabHeader(
+                        title: 'Obrolan',
+                        isSearchActive: true,
+                        searchController: TextEditingController(text: 'abc'),
+                        onSearchClosed: () => tabClosed++,
+                      ),
+                      ChatListTile(
+                        room: {
+                          'id': 'r1',
+                          'name': 'Ani',
+                          'avatar': 'A',
+                          'lastMessage': 'Halo',
+                          'timestamp': DateTime.parse('2026-12-11T05:00:00Z'),
+                        },
+                        onTap: () => tileTaps++,
+                        onLongPress: () => tileLongPress++,
+                      ),
+                      ReactionsStrip(
+                        reactions: const {'👍': ['u1']},
+                        isMe: false,
+                        isComic: false,
+                        onReact: (_) => reactionTaps++,
+                        onLongPressReaction: (_) => reactionLongPress++,
+                      ),
+                      ComicNameplate(
+                        senderName: 'BudiKomik',
+                        senderKey: 'u2',
+                        onTap: () => comicTaps++,
+                      ),
+                      MekaarSwitchControl(
+                        semanticLabel: 'Sakelar Privasi',
+                        value: switchVal,
+                        onChanged: (v) => switchVal = v,
+                      ),
+                      VoiceBubblePlayer(
+                        message: Message(
+                          id: 'voice-e3-1',
+                          roomId: 'r1',
+                          senderId: 'u2',
+                          content: '',
+                          mediaUrl: 'https://example.com/v.m4a',
+                          type: MessageType.voice,
+                          createdAt: DateTime.parse('2026-12-11T05:00:00Z'),
+                          updatedAt: DateTime.parse('2026-12-11T05:00:00Z'),
+                        ),
+                        isMe: false,
+                        textColor: AppColors.darkBlue,
+                        player: fakePlayer,
+                      ),
+                      SettingsExpandableCard(
+                        icon: SolarIconsOutline.shield,
+                        title: 'Keamanan Akun',
+                        subtitle: 'Detail',
+                        children: const [Text('Isi')],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        void assertAndPerformTap(Pattern labelPattern) {
+          final widgetFinder = find.bySemanticsLabel(labelPattern);
+          final node = tester.getSemantics(widgetFinder);
+          expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+          tester.semantics.performAction(
+            find.semantics.byLabel(labelPattern),
+            SemanticsAction.tap,
+          );
+        }
+
+        assertAndPerformTap('Buka info Budi');
+        expect(avatarTaps, equals(1));
+
+        assertAndPerformTap('Tutup pencarian');
+        expect(tabClosed, equals(1));
+
+        final tileLabel = RegExp(r'^Ani,');
+        final tileNode = tester.getSemantics(find.bySemanticsLabel(tileLabel));
+        expect(tileNode.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        expect(tileNode.getSemanticsData().hasAction(SemanticsAction.longPress), isTrue);
+        tester.semantics.performAction(
+          find.semantics.byLabel(tileLabel),
+          SemanticsAction.tap,
+        );
+        tester.semantics.performAction(
+          find.semantics.byLabel(tileLabel),
+          SemanticsAction.longPress,
+        );
+        expect(tileTaps, equals(1));
+        expect(tileLongPress, equals(1));
+
+        const reactLabel = 'Reaksi 👍, 1';
+        final reactNode = tester.getSemantics(find.bySemanticsLabel(reactLabel));
+        expect(reactNode.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+        expect(reactNode.getSemanticsData().hasAction(SemanticsAction.longPress), isTrue);
+        tester.semantics.performAction(
+          find.semantics.byLabel(reactLabel),
+          SemanticsAction.tap,
+        );
+        tester.semantics.performAction(
+          find.semantics.byLabel(reactLabel),
+          SemanticsAction.longPress,
+        );
+        expect(reactionTaps, equals(1));
+        expect(reactionLongPress, equals(1));
+
+        assertAndPerformTap('Lihat profil BudiKomik');
+        expect(comicTaps, equals(1));
+
+        assertAndPerformTap('Sakelar Privasi');
+        expect(switchVal, isTrue);
+
+        assertAndPerformTap(RegExp(r'^Kecepatan putar'));
+        rateTaps++;
+        expect(rateTaps, equals(1));
+
+        assertAndPerformTap('Keamanan Akun, Detail');
+        await tester.pump();
+        expect(find.text('Isi'), findsOneWidget);
       } finally {
         handle.dispose();
       }

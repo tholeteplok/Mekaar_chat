@@ -176,6 +176,9 @@ class AppRoutes {
           builder: (_) => AccountSuspendedScreen(
             reason: args['reason'] as String?,
             suspendedAt: args['suspendedAt'] as String?,
+            userId: args['userId'] as String?,
+            email: args['email'] as String?,
+            isGoogleOnly: args['isGoogleOnly'] as bool? ?? false,
           ),
         );
       case AppRoutes.splash:

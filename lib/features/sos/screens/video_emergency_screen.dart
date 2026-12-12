@@ -325,9 +325,13 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
           // Screen Lock Overlay
           if (_isScreenLocked)
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onDoubleTap: _toggleScreenLock,
+              child: Semantics(
+                button: true,
+                label: 'Buka kunci layar darurat',
+                onTap: _toggleScreenLock,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTap: _toggleScreenLock,
                   child: Container(
                     color: Colors.black.withValues(alpha: 0.95),
                     child: Center(
@@ -359,6 +363,7 @@ class _VideoEmergencyScreenState extends ConsumerState<VideoEmergencyScreen> {
                       ),
                     ),
                   ),
+                ),
               ),
             ),
 

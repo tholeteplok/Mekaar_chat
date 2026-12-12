@@ -132,7 +132,7 @@ void main() {
       expect(ts, contains('.remove(pathsToRemove)'));
       expect(ts, contains('INVALID_PASSWORD'));
       expect(ts, contains('LEGAL_HOLD_BLOCKED'));
-      expect(ts, contains('ACCOUNT_SUSPENDED'));
+      expect(ts, isNot(contains('ACCOUNT_SUSPENDED')));
       expect(ts, contains('ACTIVE_SOS_BLOCKED'));
     });
   });
@@ -258,9 +258,19 @@ void main() {
       expect(prefs.getString('cached_profile_user_wave2_1'), isNotNull);
     });
 
-    testWidgets('HA-03 & HA-05 UI: MekaarDialog.showPasswordPrompt memvalidasi kata sandi & copy konfirmasi jujur', (tester) async {
-      expect(MekaarCopy.deleteAccountConfirmMessage, contains('Pengguna Terhapus'));
-      expect(MekaarCopy.deleteAccountConfirmMessage, contains('dialihkan'));
+    testWidgets('HA-03 & T-E1-1 UI: MekaarDialog.showPasswordPrompt memvalidasi kata sandi & copy privasi konfirmasi jujur', (tester) async {
+      expect(
+        MekaarCopy.deleteAccountConfirmMessage,
+        contains('Pesan yang Anda kirim akan dihapus dari server Mekaar'),
+      );
+      expect(
+        MekaarCopy.deleteAccountConfirmMessage,
+        contains('keperluan hukum'),
+      );
+      expect(
+        MekaarCopy.deleteAccountConfirmMessage,
+        isNot(contains('Pengguna Terhapus')),
+      );
 
       String? capturedPassword;
 

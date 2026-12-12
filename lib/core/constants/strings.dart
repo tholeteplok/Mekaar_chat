@@ -264,13 +264,15 @@ abstract final class MekaarCopy {
   static const String logoutConfirmAction = 'Keluar';
   static const String myQrTooltip = 'Kode QR Saya';
 
-  // Hapus Akun Permanen (L6-5, HA-03, HA-05)
+  // Hapus Akun Permanen (L6-5, HA-03, HA-05, Gelombang 5 E1)
   static const String deleteAccountTitle = 'Hapus Akun Permanen';
   static const String deleteAccountSubtitle =
       'Hapus akun di server, kunci enkripsi, brankas, dan seluruh data lokal';
   static const String deleteAccountConfirmTitle = 'Hapus Akun Permanen?';
   static const String deleteAccountConfirmMessage =
-      'Tindakan ini tidak dapat dibatalkan. Akun Anda, profil, daftar perangkat, kunci enkripsi, brankas, dan seluruh riwayat lokal akan dihapus permanen. Pesan yang sudah terkirim tetap tersimpan di sisi lawan bicara sebagai "Pengguna Terhapus", dan grup yang Anda miliki otomatis dialihkan ke admin/anggota terlama (atau dibubarkan jika tidak ada anggota lain).';
+      'Pesan yang Anda kirim akan dihapus dari server Mekaar, kecuali pesan '
+      'yang sedang ditahan untuk keperluan hukum. Salinan yang sudah diterima '
+      'di perangkat lawan bicara tidak dapat ditarik.';
   static const String deleteAccountPinTitle = 'Verifikasi PIN Utama';
   static const String deleteAccountPinSubtitle =
       'Masukkan PIN Utama Anda untuk menghapus akun secara permanen.';
@@ -279,6 +281,11 @@ abstract final class MekaarCopy {
       'Demi keamanan, masukkan kata sandi akun Anda untuk mengonfirmasi penghapusan akun permanen.';
   static const String deleteAccountPasswordHint = 'Kata sandi akun';
   static const String deleteAccountPasswordAction = 'Hapus Akun';
+  static const String deleteAccountGoogleTitle = 'Verifikasi Akun Google';
+  static const String deleteAccountGoogleMessage =
+      'Akun ini masuk menggunakan Google. Silakan verifikasi ulang akun Google '
+      'Anda secara segar untuk mengonfirmasi penghapusan akun permanen.';
+  static const String deleteAccountGoogleAction = 'Verifikasi & Hapus';
 
   // Paket 3 Higiene Pengaturan (L6-1, L6-2, L6-3, L6-4)
   static const String avatarPrivacyTitle = 'Foto Profil';

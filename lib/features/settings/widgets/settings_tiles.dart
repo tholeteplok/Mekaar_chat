@@ -80,6 +80,10 @@ class _SettingsExpandableCardState extends State<SettingsExpandableCard> {
             excludeSemantics: true,
             label:
                 '${widget.title}, ${widget.subtitle ?? (_isExpanded ? 'terbuka, ketuk untuk menutup' : 'tertutup, ketuk untuk melihat detail')}',
+            onTap: () {
+              HapticService.trigger(MekaarHapticIntent.selection);
+              setState(() => _isExpanded = !_isExpanded);
+            },
             child: InkWell(
               onTap: () {
                 HapticService.trigger(MekaarHapticIntent.selection);
