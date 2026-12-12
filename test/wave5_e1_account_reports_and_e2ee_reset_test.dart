@@ -227,14 +227,12 @@ void main() {
       expect(ts, contains('`id:\${rateSubject}`'));
       expect(ts, contains('`google:\${claimSub}`'));
       expect(ts, contains('hops[hops.length - 1]'));
-      // cf-connecting-ip dicek lebih dulu daripada x-forwarded-for
+      // T-6: cf-connecting-ip dihapus total; IP diambil hanya dari hop paling kanan x-forwarded-for.
       final fnStart = ts.indexOf('function getClientIp');
       final fnEnd = ts.indexOf('function checkPersistentRateLimit');
       final fnBody = ts.substring(fnStart, fnEnd);
-      expect(
-        fnBody.indexOf('cf-connecting-ip'),
-        lessThan(fnBody.indexOf('x-forwarded-for')),
-      );
+      expect(fnBody, isNot(contains('cf-connecting-ip')));
+      expect(fnBody, contains('hops[hops.length - 1]'));
     });
 
     test(
@@ -477,6 +475,39 @@ void main() {
           ),
         );
         expect(sql155.contains('current_user'), isFalse);
+      },
+    );
+
+    test(
+      'T-6 (B-12): Migrasi 156 menyelaraskan dummy bcrypt cost 10 & EF delete-account menghapus cf-connecting-ip',
+      () {
+        final sql156 = File(
+          'supabase/migrations/156_align_suspended_dummy_bcrypt_cost.sql',
+        ).readAsStringSync();
+        expect(sql156, contains(r'$2a$10$'));
+        expect(sql156, isNot(contains(r'$2a$06$')));
+        expect(
+          sql156,
+          contains('CREATE OR REPLACE FUNCTION public.verify_suspended_user_password('),
+        );
+        expect(
+          sql156,
+          contains(
+            'REVOKE ALL ON FUNCTION public.verify_suspended_user_password(TEXT, TEXT) FROM PUBLIC, anon, authenticated;',
+          ),
+        );
+        expect(
+          sql156,
+          contains(
+            'GRANT EXECUTE ON FUNCTION public.verify_suspended_user_password(TEXT, TEXT) TO service_role;',
+          ),
+        );
+        expect(sql156.contains('current_user'), isFalse);
+
+        final ts = File(
+          'supabase/functions/delete-account/index.ts',
+        ).readAsStringSync();
+        expect(ts, isNot(contains('cf-connecting-ip')));
       },
     );
   });
