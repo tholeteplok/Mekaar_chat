@@ -194,9 +194,9 @@ class _AboutMekaarScreenState extends ConsumerState<AboutMekaarScreen> {
         items: [
           (
             icon: SolarIconsBold.dangerSquare,
-            title: 'Focused SOS 72px',
+            title: 'Focused SOS tahan 2 detik',
             desc:
-                'Tombol darurat instan (< 200 ms) dengan transmisi paket koordinat ringan (< 1 KB) bertanda tangan digital yang lolos di sinyal 1-bar.',
+                'Tombol darurat tahan dua detik dengan transmisi paket koordinat ringan (< 1 KB) bertanda tangan digital yang lolos di sinyal 1-bar.',
           ),
           (
             icon: SolarIconsBold.shieldUser,

@@ -46,7 +46,7 @@ Dokumen ini mencatat seluruh **74** kemunculan `GestureDetector(` di direktori `
 | `lib/core/widgets/mekaar_tab_header.dart` | 173 | Hapus kata kunci pencarian (`X`) | Fokusabel Interaktif | `Semantics(button: hasSearchText, onTap: ...)` + `MekaarFocusable(enabled: hasSearchText)` + hit target >= 48x48dp. |
 | `lib/core/widgets/mekaar_tab_header.dart` | 213 | Tutup bilah pencarian (`Batal`) | Fokusabel Interaktif | `Semantics(button: true, onTap: ...)` + `MekaarFocusable` + hit target >= 48dp. |
 | `lib/core/widgets/scroll_to_bottom_button.dart` | 51 | Gulir ke pesan terbaru | Fokusabel Interaktif | `Semantics(button: true)` + `MekaarFocusable(enabled: visible)` + hit target >= 48x48dp. |
-| `lib/core/widgets/sos_button.dart` | 285 | Tahan 3 detik picu SOS | Gestur Khusus Non-Tap + Alternatif | Dibungkus `Semantics(button: true, onTap: _handleSemanticActivate)` sebagai aktivasi alternatif pembaca layar. |
+| `lib/core/widgets/sos_button.dart` | 316 | Tahan 2 detik picu SOS | Gestur Khusus Non-Tap + Alternatif | Dibungkus `Semantics(button: true, onTap: _handleSemanticActivate)` sebagai aktivasi alternatif pembaca layar. |
 
 ---
 

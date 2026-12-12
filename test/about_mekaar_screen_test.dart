@@ -74,7 +74,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Pilar 2: Keselamatan & Respon Krisis'), findsOneWidget);
-      expect(find.text('Focused SOS 72px'), findsOneWidget);
+      expect(find.text('Focused SOS tahan 2 detik'), findsOneWidget);
       expect(find.text('Guardian Network & Live Eskalasi'), findsOneWidget);
       expect(find.text('Berbagi Lokasi Berbasis Sesi'), findsOneWidget);
       expect(find.text('Ephemeral Salted Radar'), findsOneWidget);

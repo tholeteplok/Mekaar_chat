@@ -17,6 +17,7 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/sos_button.dart';
 import '../../guardian/providers/guardian_provider.dart';
 import '../../sos/providers/sos_provider.dart';
+import '../../sos/utils/sos_quick_trigger.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/database_key_service.dart';
 import '../../../data/services/deep_link_service.dart';
@@ -46,7 +47,6 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   String _statusMessage = '';
   bool _hasError = false;
   bool _isValidating = false;
-  bool _isCheckingSOSGuardians = false;
   bool _obscurePin = true;
   AutoLockController? _autoLockController;
 
@@ -375,29 +375,6 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     }
   }
 
-  Future<void> _triggerSOS() async {
-    if (_isCheckingSOSGuardians) return;
-    _isCheckingSOSGuardians = true;
-    try {
-      final loadStatus = ref.read(guardianLoadStatusProvider);
-      if (loadStatus != GuardianLoadStatus.data) {
-        await ref.read(guardianProvider.notifier).refreshGuardians();
-      }
-      if (!mounted) return;
-
-      if (activeGuardiansOf(ref.read(guardianProvider)).isEmpty) {
-        final shouldProceed = await MekaarDialog.showNoActiveGuardianWarning(
-          context: context,
-        );
-        if (!mounted || !shouldProceed) return;
-      }
-
-      Navigator.pushNamed(context, AppRoutes.sosActive);
-    } finally {
-      _isCheckingSOSGuardians = false;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
@@ -410,12 +387,18 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     return MekaarScaffold(
       flat: true,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - 24).clamp(0.0, double.infinity),
+              ),
+              child: IntrinsicHeight(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
               // ── Section Atas: Emblem Shield & Judul ──
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -565,40 +548,60 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               // ── Section Bottom: SOS Bar (100% Center Horizontal) ──
               Consumer(
                 builder: (context, ref, _) {
-                  final isSosEnabled = ref.watch(sosFeatureEnabledProvider);
-                  if (!isSosEnabled) {
+                  if (_isSetupMode) {
                     return const SizedBox.shrink();
                   }
-                  final isDuress = ref.watch(authProvider).lastUnlockWasDuress;
+                  final auth = ref.watch(authProvider);
+                  final isSosEnabled = ref.watch(sosFeatureEnabledProvider);
+                  final myGuardians = ref.watch(guardianProvider);
+                  final showSosFab = shouldShowSosFab(
+                    isSosEnabled: isSosEnabled,
+                    guardians: myGuardians,
+                    isDecoy: auth.isGuestActive,
+                    isDuress: auth.isDuressActive,
+                  );
+                  if (!showSosFab) {
+                    return const SizedBox.shrink();
+                  }
+                  final isDuress = auth.lastUnlockWasDuress;
                   final isSosActive =
                       ref.watch(sosProvider).status == SOSStatus.active &&
                       !isDuress;
                   return Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        SOSButton(
-                          onPressed: _triggerSOS,
-                          isActive: isSosActive,
-                          size: 54,
-                        ),
-                        const SizedBox(width: 14),
-                        Text(
-                          isSosActive
-                              ? 'Sesi darurat SOS sedang aktif'
-                              : MekaarCopy.discreetEmergencyAction,
-                          style: TextStyle(
-                            color: isSosActive
-                                ? MekaarColors.sosRed
-                                : MekaarColors.sosCoral,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.1,
+                    child: MergeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          SOSButton(
+                            key: const ValueKey('pin_sos_fab'),
+                            onPressed: () => triggerSosFromQuickButton(
+                              context: context,
+                              ref: ref,
+                              isMounted: () => mounted,
+                            ),
+                            isActive: isSosActive,
+                            size: 54,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 14),
+                          Flexible(
+                            child: Text(
+                              isSosActive
+                                  ? 'Sesi darurat SOS sedang aktif'
+                                  : MekaarCopy.discreetEmergencyAction,
+                              style: TextStyle(
+                                color: isSosActive
+                                    ? MekaarColors.sosRed
+                                    : MekaarColors.sosCoral,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.1,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -606,6 +609,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
             ],
           ),
         ),
+      ),
+    ),
+  ),
       ),
     );
   }

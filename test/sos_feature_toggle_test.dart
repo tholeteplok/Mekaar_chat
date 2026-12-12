@@ -18,6 +18,14 @@ class FakeWhoAddedMeNotifier extends StateNotifier<List<Guardian>>
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FakeGuardiansNotifier extends StateNotifier<List<Guardian>>
+    implements GuardiansNotifier {
+  _FakeGuardiansNotifier(super.state);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -129,15 +137,31 @@ void main() {
       expect(find.byType(SOSButton), findsNothing);
     });
 
-    testWidgets('PinScreen menampilkan bar SOS jika sosFeatureEnabledProvider bernilai true', (tester) async {
+    testWidgets('PinScreen menampilkan bar SOS jika sosFeatureEnabledProvider true dan ada Guardian aktif', (tester) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.resetPhysicalSize);
+
+      final activeGuardian = Guardian(
+        id: 'g-active',
+        ownerId: 'u1',
+        guardianId: 'g1',
+        name: 'Wali Aktif',
+        email: 'wali@mekaar.id',
+        permissions: {'gps': true, 'mic': true, 'video': false},
+        storageOption: 'stream_only',
+        status: 'active',
+        createdAt: DateTime.utc(2026, 1, 1),
+        updatedAt: DateTime.utc(2026, 1, 1),
+      );
 
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
             sosFeatureEnabledProvider.overrideWith((ref) => SOSFeatureEnabledNotifier(null, true)),
+            guardianProvider.overrideWith(
+              (ref) => _FakeGuardiansNotifier([activeGuardian]),
+            ),
           ],
           child: const MaterialApp(
             home: PinScreen(),

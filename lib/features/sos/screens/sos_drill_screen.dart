@@ -387,63 +387,76 @@ class _SosDrillScreenState extends ConsumerState<SosDrillScreen> {
   }
 
   Widget _buildHoldStep() {
-    return Center(
+    return Stack(
       key: const ValueKey('step_hold'),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24.0),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(
-              'Tahan Tombol SOS',
-              style: MekaarTypography.headingMD.copyWith(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Tekan dan tahan tombol di bawah selama 2 detik penuh hingga lingkaran terisi sempurna.',
-              style: MekaarTypography.bodyMD.copyWith(
-                color: MekaarColors.textSecondaryOf(context),
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 48),
-            // Menggunakan widget SOSButton asli aplikasi untuk konsistensi memori otot
-            SOSButton(
-              onPressed: _onDrillTriggered,
-              isActive: false,
-              size: 88,
-              holdDuration: const Duration(seconds: 2),
-            ),
-            const SizedBox(height: 36),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: MekaarColors.surface2Of(context),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    SolarIconsOutline.infoCircle,
-                    size: 16,
-                    color: MekaarColors.textMutedOf(context),
+      fit: StackFit.expand,
+      children: [
+        Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(24.0, 24.0, 24.0, 170.0),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Tahan Tombol SOS',
+                  style: MekaarTypography.headingMD.copyWith(
+                    fontWeight: FontWeight.bold,
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'Pelepasan sebelum 2 detik akan membatalkan',
-                    style: MekaarTypography.caption.copyWith(
-                      color: MekaarColors.textMutedOf(context),
-                    ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Di keadaan nyata, tombol ini berada di pojok kanan bawah layar Guardian dan di bawah keypad layar PIN. Tahan selama 2 detik penuh.',
+                  style: MekaarTypography.bodyMD.copyWith(
+                    color: MekaarColors.textSecondaryOf(context),
                   ),
-                ],
-              ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 24),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: MekaarColors.surface2Of(context),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        SolarIconsOutline.infoCircle,
+                        size: 16,
+                        color: MekaarColors.textMutedOf(context),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          'Pelepasan sebelum 2 detik akan membatalkan',
+                          style: MekaarTypography.caption.copyWith(
+                            color: MekaarColors.textMutedOf(context),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+        // Posisi & ukuran nyata (54dp, bawah 90, kanan 20) meniru FAB layar Guardian
+        Positioned(
+          right: 20,
+          bottom: 90,
+          child: SOSButton(
+            onPressed: _onDrillTriggered,
+            isActive: false,
+            size: 54,
+            holdDuration: const Duration(seconds: 2),
+          ),
+        ),
+      ],
     );
   }
 

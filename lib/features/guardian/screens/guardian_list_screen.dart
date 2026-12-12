@@ -15,8 +15,10 @@ import '../../../core/widgets/mekaar_state_view.dart';
 import '../../../core/widgets/mekaar_sliding_segment_bar.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mika_illustration.dart';
+import '../../../core/widgets/sos_button.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../sos/providers/sos_provider.dart';
+import '../../sos/utils/sos_quick_trigger.dart';
 import '../providers/guardian_provider.dart';
 import '../../../data/models/guardian_model.dart';
 import '../widgets/active_trip_card.dart';
@@ -62,13 +64,23 @@ class _GuardianListScreenState extends ConsumerState<GuardianListScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    final isDuress = ref.watch(authProvider).isDuressActive;
+    final authState = ref.watch(authProvider);
+    final isDuress = authState.isDuressActive;
     final isSosEnabled = ref.watch(sosFeatureEnabledProvider);
+    final isSosActive = ref.watch(
+      sosProvider.select((s) => s.status == SOSStatus.active),
+    );
     final myGuardians = ref.watch(visibleMyGuardiansProvider);
     final whoAddedMe = ref.watch(visibleWhoAddedMeProvider);
     final myGuardiansStatus = ref.watch(guardianLoadStatusProvider);
     final whoAddedMeStatus = ref.watch(whoAddedMeLoadStatusProvider);
     final pendingCount = ref.watch(pendingIncomingGuardianCountProvider);
+    final showSosFab = shouldShowSosFab(
+      isSosEnabled: isSosEnabled,
+      guardians: myGuardians,
+      isDecoy: authState.isGuestActive,
+      isDuress: isDuress,
+    );
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -154,6 +166,29 @@ class _GuardianListScreenState extends ConsumerState<GuardianListScreen>
           ],
         ),
       ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: !showSosFab
+          ? null
+          : Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 20,
+              ).copyWith(bottom: 90),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  SOSButton(
+                    key: const ValueKey('guardian_sos_fab'),
+                    size: 54,
+                    isActive: isSosActive,
+                    onPressed: () => triggerSosFromQuickButton(
+                      context: context,
+                      ref: ref,
+                      isMounted: () => mounted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
     );
   }
 

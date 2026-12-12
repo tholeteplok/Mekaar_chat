@@ -12,11 +12,12 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/sos_provider.dart';
 
-/// EmergencyActiveBanner — Banner darurat sentral persisten yang muncul
-/// di layar obrolan saat SOS sedang aktif atau tertunda offline.
+/// EmergencyActiveBanner — Banner keadaan SOS aktif sentral persisten yang dipasang
+/// di [ChatListScreen] (tepat di atas [GuardianSOSAlertBanner]) saat SOS sedang aktif
+/// atau tertunda offline (jalan kembali ke layar aktif, bukan pemicu SOS baru).
 ///
-/// Menyediakan akses instan ke layar penuh SOS serta tombol penonaktifan
-/// dengan warna kontras tinggi (BUKAN MERAH) yang diwajibkan verifikasi PIN 6-digit.
+/// Senyap total pada mode decoy/duress, menyediakan tombol Buka ke layar penuh SOS
+/// serta tombol Nonaktifkan berkontras tinggi yang mewajibkan verifikasi PIN 6-digit.
 class EmergencyActiveBanner extends ConsumerWidget {
   final EdgeInsetsGeometry padding;
 

@@ -185,7 +185,7 @@ abstract final class MekaarCopy {
   static const String autoLockDisableDialogTitle =
       'Nonaktifkan PIN Layar Masuk?';
   static const String autoLockDisableDialogMessage =
-      'Jika Kunci Otomatis dimatikan, aplikasi tidak akan meminta PIN saat dibuka maupun saat kembali dari latar belakang. Siapa pun yang memegang perangkat dapat langsung membaca percakapan Anda, serta akses PIN Tamu dan PIN Darurat di layar masuk akan dilewati.';
+      'Jika Kunci Otomatis dimatikan, aplikasi tidak akan meminta PIN saat dibuka maupun saat kembali dari latar belakang. Siapa pun yang memegang perangkat dapat langsung membaca percakapan Anda, serta akses PIN Tamu dan PIN Darurat di layar masuk akan dilewati. Tombol SOS tetap tersedia di layar Guardian.';
   static const String autoLockDisableKeepActiveAction = 'Tetap Aktif';
   static const String autoLockDisableProceedAction = 'Lanjutkan';
   static const String autoLockDisableDecoyVerifyTitle =
