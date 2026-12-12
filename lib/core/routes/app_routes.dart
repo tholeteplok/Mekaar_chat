@@ -179,6 +179,7 @@ class AppRoutes {
             userId: args['userId'] as String?,
             email: args['email'] as String?,
             isGoogleOnly: args['isGoogleOnly'] as bool? ?? false,
+            serverHasPin: args['serverHasPin'] as bool?,
           ),
         );
       case AppRoutes.splash:

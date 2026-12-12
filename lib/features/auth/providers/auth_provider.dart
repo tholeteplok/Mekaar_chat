@@ -559,8 +559,18 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Memeriksa apakah PIN lokal telah disetel untuk [userId] tertentu (mendukung
   /// verifikasi penghapusan akun pada layar suspensi pasca-signOut).
-  Future<bool> isPinSetForUser(String? userId) =>
-      _authRepository.isPinSetForUser(userId: userId);
+  Future<bool> isPinSetForUser(String? userId, {bool failClosed = false}) =>
+      _authRepository.isPinSetForUser(userId: userId, failClosed: failClosed);
+
+  /// Evaluasi fail-closed status PIN Master sebelum penghapusan akun tersuspensi.
+  Future<SuspendedPinGateDecision> evaluateSuspendedDeletePinGate({
+    String? userId,
+    bool? serverHasPin,
+  }) =>
+      _authRepository.evaluateSuspendedDeletePinGate(
+        userId: userId,
+        serverHasPin: serverHasPin,
+      );
 
   /// Menghapus akun secara permanen di server dan membersihkan seluruh status memori lokal.
   Future<void> deleteAccount({required String password}) =>

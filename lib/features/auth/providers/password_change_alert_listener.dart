@@ -322,6 +322,7 @@ class PasswordChangeAlertListener {
     _sosRecheckTimer = null;
 
     final currentUser = _ref?.read(supabaseServiceProvider).currentUser;
+    final currentProfileHasPin = _ref?.read(authProvider).profile?.hasPin;
     final suspendedUserId = currentUser?.id;
     final suspendedEmail = currentUser?.email;
     final isGoogleOnly =
@@ -358,6 +359,7 @@ class PasswordChangeAlertListener {
         'userId': suspendedUserId,
         'email': suspendedEmail,
         'isGoogleOnly': isGoogleOnly,
+        'serverHasPin': currentProfileHasPin,
       },
     );
   }

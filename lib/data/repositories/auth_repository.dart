@@ -22,6 +22,13 @@ import '../services/supabase_service.dart';
 import '../services/turn_credentials_service.dart';
 import 'device_repository.dart';
 
+enum SuspendedPinGateDecision {
+  requireMasterPin,
+  blockMissingLocalPin,
+  allowPasswordOrGoogleOnly,
+  blockVerificationError,
+}
+
 class AuthRepository {
   final SupabaseService _supabaseService;
   final FlutterSecureStorage _secureStorage = MekaarSecureStorage.instance;
@@ -1371,16 +1378,24 @@ class AuthRepository {
   // Check if PIN has been set locally on this device (K-04 Fase 2: new devices setup local PIN)
   Future<bool> isPINSet() => isPinSetForUser();
 
-  Future<bool> isPinSetForUser({String? userId}) async {
+  Future<bool> isPinSetForUser({
+    String? userId,
+    bool failClosed = false,
+  }) async {
     final effectiveUserId = userId ?? _supabaseService.currentUserId;
 
     // 1. Fast path: Periksa cache sinkron/lokal SharedPreferences (<1ms, in-memory)
+    //    Pada varian failClosed (gerbang destruktif), cache `false` TIDAK dipercaya;
+    //    hanya cache `true` yang dapat menjadi fast-path sementara ketiadaan hash
+    //    wajib diverifikasi ke FlutterSecureStorage tanpa menelan error.
     try {
       final prefs = await SharedPreferences.getInstance();
       if (effectiveUserId != null &&
           prefs.containsKey('$_kHasPinSetPrefix$effectiveUserId')) {
         final hasPin = prefs.getBool('$_kHasPinSetPrefix$effectiveUserId');
-        if (hasPin != null) return hasPin;
+        if (hasPin == true || (!failClosed && hasPin != null)) {
+          return hasPin!;
+        }
       }
       final lastOwner = prefs.getString(_kLastLocalAuthUserKey);
       if (effectiveUserId != null &&
@@ -1390,9 +1405,13 @@ class AuthRepository {
           lastOwner == effectiveUserId &&
           prefs.containsKey(_kHasPinSetKey)) {
         final hasPin = prefs.getBool(_kHasPinSetKey);
-        if (hasPin != null) return hasPin;
+        if (hasPin == true || (!failClosed && hasPin != null)) {
+          return hasPin!;
+        }
       }
-    } catch (_) {}
+    } catch (e) {
+      if (failClosed) rethrow;
+    }
 
     // 2. Hardware Keystore check (FlutterSecureStorage) dengan batas waktu 1.5 detik
     try {
@@ -1405,9 +1424,63 @@ class AuthRepository {
         await _setFastPinCache(effectiveUserId, true);
         return true;
       }
-    } catch (_) {}
+    } catch (e) {
+      if (failClosed) rethrow;
+    }
 
     return false;
+  }
+
+  /// Gerbang PIN Master fail-closed untuk jalur hapus akun tersuspensi (B-2).
+  /// Tidak pernah mempercayai cache `false` SharedPreferences; memverifikasi hash
+  /// ke secure storage secara langsung dan menyilangkan [serverHasPin].
+  Future<SuspendedPinGateDecision> evaluateSuspendedDeletePinGate({
+    String? userId,
+    bool? serverHasPin,
+  }) async {
+    final effectiveUserId = (userId ?? _supabaseService.currentUserId)?.trim();
+    if (effectiveUserId == null || effectiveUserId.isEmpty) {
+      return SuspendedPinGateDecision.blockVerificationError;
+    }
+
+    String? localHash;
+    try {
+      localHash = await _readScopedSecureKey(
+        'pin_hash',
+        userId: effectiveUserId,
+        timeout: const Duration(milliseconds: 1500),
+      );
+    } catch (_) {
+      return SuspendedPinGateDecision.blockVerificationError;
+    }
+
+    if (localHash != null && localHash.trim().isNotEmpty) {
+      try {
+        await _setFastPinCache(effectiveUserId, true);
+      } catch (_) {}
+      return SuspendedPinGateDecision.requireMasterPin;
+    }
+
+    bool? resolvedServerHasPin = serverHasPin;
+    if (resolvedServerHasPin == null &&
+        _supabaseService.currentUserId == effectiveUserId) {
+      try {
+        final profile = await getProfile();
+        resolvedServerHasPin = profile?.hasPin;
+      } catch (_) {
+        resolvedServerHasPin = null;
+      }
+    }
+
+    if (resolvedServerHasPin == true) {
+      return SuspendedPinGateDecision.blockMissingLocalPin;
+    }
+    if (resolvedServerHasPin == false) {
+      return SuspendedPinGateDecision.allowPasswordOrGoogleOnly;
+    }
+
+    // Gagal-tutup bila status has_pin server tidak diketahui dan hash lokal nihil.
+    return SuspendedPinGateDecision.blockVerificationError;
   }
 
   // ── Duress PIN (PIN Paksaan) ──────────────────────────────

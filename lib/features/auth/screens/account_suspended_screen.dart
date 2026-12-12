@@ -10,6 +10,7 @@ import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/utils/error_resolver.dart';
+import '../../../data/repositories/auth_repository.dart';
 import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_pin_verification_sheet.dart';
@@ -25,6 +26,7 @@ class AccountSuspendedScreen extends ConsumerStatefulWidget {
   final String? userId;
   final String? email;
   final bool isGoogleOnly;
+  final bool? serverHasPin;
 
   const AccountSuspendedScreen({
     super.key,
@@ -33,6 +35,7 @@ class AccountSuspendedScreen extends ConsumerStatefulWidget {
     this.userId,
     this.email,
     this.isGoogleOnly = false,
+    this.serverHasPin,
   });
 
   @override
@@ -243,22 +246,50 @@ class _AccountSuspendedScreenState
     final isGoogleOnly =
         widget.isGoogleOnly || authNotifier.isGoogleOnlyAccount;
 
-    final hasPin = await authNotifier.isPinSetForUser(effectiveUserId);
+    final gateDecision = await authNotifier.evaluateSuspendedDeletePinGate(
+      userId: effectiveUserId,
+      serverHasPin: widget.serverHasPin ?? authState.profile?.hasPin,
+    );
     if (!mounted) return;
 
-    if (hasPin) {
-      final pinVerified = await MekaarPinVerificationSheet.verify(
-        context,
-        title: MekaarCopy.deleteAccountPinTitle,
-        subtitle: MekaarCopy.deleteAccountPinSubtitle,
-        allowDuress: false,
-        allowDecoy: false,
-        bindToActiveSession: true,
-        targetUserId: effectiveUserId,
-      );
-      if (!pinVerified || !mounted || ref.read(authProvider).isDecoyActive) {
+    switch (gateDecision) {
+      case SuspendedPinGateDecision.requireMasterPin:
+        final pinVerified = await MekaarPinVerificationSheet.verify(
+          context,
+          title: MekaarCopy.deleteAccountPinTitle,
+          subtitle: MekaarCopy.deleteAccountPinSubtitle,
+          allowDuress: false,
+          allowDecoy: false,
+          bindToActiveSession: true,
+          targetUserId: effectiveUserId,
+        );
+        if (!pinVerified || !mounted || ref.read(authProvider).isDecoyActive) {
+          return;
+        }
+        break;
+      case SuspendedPinGateDecision.blockMissingLocalPin:
+        await MekaarDialog.showConfirmation<void>(
+          context: context,
+          title: 'PIN Master Diperlukan',
+          message:
+              'Akun ini dilindungi PIN Master, tetapi PIN tidak tersimpan di perangkat ini. Demi keamanan, penghapusan akun harus dilakukan dari perangkat yang memiliki PIN Master terdaftar.',
+          isDestructive: true,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Mengerti'),
+            ),
+          ],
+        );
         return;
-      }
+      case SuspendedPinGateDecision.blockVerificationError:
+        MekaarSnackbar.error(
+          context,
+          'Gagal memverifikasi status PIN Master secara aman. Pastikan koneksi stabil atau gunakan perangkat yang memiliki PIN terdaftar.',
+        );
+        return;
+      case SuspendedPinGateDecision.allowPasswordOrGoogleOnly:
+        break;
     }
 
     if (isGoogleOnly) {

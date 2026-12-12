@@ -162,6 +162,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
             'userId': authState.user?.id ?? effectiveProfile?.id,
             'email': authState.user?.email ?? effectiveProfile?.email,
             'isGoogleOnly': authNotifier.isGoogleOnlyAccount,
+            'serverHasPin': effectiveProfile?.hasPin,
           },
         );
         return;
