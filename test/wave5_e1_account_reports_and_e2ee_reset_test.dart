@@ -225,7 +225,7 @@ void main() {
       expect(ts, isNot(contains('subj:\${clientIp}:')));
       expect(ts, contains('check_and_record_suspended_delete_attempt'));
       expect(ts, contains('`id:\${rateSubject}`'));
-      expect(ts, contains('`google:\${claims.sub}`'));
+      expect(ts, contains('`google:\${claimSub}`'));
       expect(ts, contains('hops[hops.length - 1]'));
       // cf-connecting-ip dicek lebih dulu daripada x-forwarded-for
       final fnStart = ts.indexOf('function getClientIp');
@@ -344,6 +344,56 @@ void main() {
         expect(probeB, contains('ROLLBACK;'));
         expect(probeB, contains('reaksi pada pesan ber-legal-hold dipertahankan utuh'));
         expect(probeB, contains('filter_unheld_chat_media_paths'));
+      },
+    );
+
+    test(
+      'T-1 (B-4): Jalur Google sub-first (Migrasi 153 + EF delete-account) mendukung email NULL & tetap tolak cabang sandi tanpa email',
+      () {
+        final sql153 = File(
+          'supabase/migrations/153_resolve_suspended_user_by_google_sub.sql',
+        ).readAsStringSync();
+        expect(
+          sql153,
+          contains('CREATE OR REPLACE FUNCTION public.resolve_suspended_user_by_google_sub('),
+        );
+        expect(sql153, contains('SET search_path = public, auth, pg_temp'));
+        expect(sql153, contains("WHERE i.provider = 'google'"));
+        expect(
+          sql153,
+          contains(
+            'REVOKE ALL ON FUNCTION public.resolve_suspended_user_by_google_sub(TEXT) FROM PUBLIC, anon, authenticated;',
+          ),
+        );
+        expect(
+          sql153,
+          contains(
+            'GRANT EXECUTE ON FUNCTION public.resolve_suspended_user_by_google_sub(TEXT) TO service_role;',
+          ),
+        );
+        expect(sql153.contains('current_user'), isFalse);
+
+        final ts = File('supabase/functions/delete-account/index.ts').readAsStringSync();
+        // Kontra-contoh cbc2067: gerbang getUser tidak lagi menolak `!userData.user.email`
+        expect(
+          ts,
+          isNot(contains('if (userErr || !userData?.user || !userData.user.email)')),
+        );
+        // Cabang password tetap menolak email kosong
+        expect(
+          RegExp(r'if \(password\)\s*\{\s*if \(!targetUser\.email').hasMatch(ts),
+          isTrue,
+        );
+        // Cabang Google memakai evaluateGoogleClaimsForAccount + sub-first RPC
+        expect(ts, contains('evaluateGoogleClaimsForAccount'));
+        expect(ts, contains('resolve_suspended_user_by_google_sub'));
+        expect(ts, contains('hasGoogleIdentityWithoutSub'));
+        expect(ts, contains('`google:\${claimSub}`'));
+        // Fallback email hanya saat sub lookup tidak menemukan user
+        expect(
+          ts.indexOf('resolve_suspended_user_by_google_sub'),
+          lessThan(ts.indexOf('resolve_suspended_user_by_email')),
+        );
       },
     );
   });

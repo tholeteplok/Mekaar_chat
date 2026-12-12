@@ -220,12 +220,14 @@ async function verifyGoogleIdTokenStrict(
     return null;
   }
 
-  const emailVerified =
-    claims.email_verified === true || claims.email_verified === "true";
-  if (!emailVerified) return null;
-
   if (typeof claims.sub !== "string" || !claims.sub.trim()) return null;
-  if (typeof claims.email !== "string" || !claims.email.trim()) return null;
+
+  const rawEmail = typeof claims.email === "string" ? claims.email.trim() : "";
+  if (rawEmail.length > 0) {
+    const emailVerified =
+      claims.email_verified === true || claims.email_verified === "true";
+    if (!emailVerified) return null;
+  }
 
   return claims;
 }
@@ -238,13 +240,69 @@ function hasMatchingGoogleIdentity(
   for (const raw of identities) {
     const item = raw as UserIdentityLike;
     if (item?.provider !== "google") continue;
-    const identitySub = typeof item.identity_data?.sub === "string"
-      ? item.identity_data.sub
+    const identitySub = typeof item.identity_data?.sub === "string" &&
+        item.identity_data.sub.trim().length > 0
+      ? item.identity_data.sub.trim()
       : item.id;
     if (identitySub === expectedSub) {
       return true;
     }
   }
+  return false;
+}
+
+function hasGoogleIdentityWithoutSub(identities: unknown): boolean {
+  if (!Array.isArray(identities)) return false;
+  return identities.some((raw) => {
+    const item = raw as UserIdentityLike;
+    if (item?.provider !== "google") return false;
+    const rawSub = item.identity_data?.sub;
+    return typeof rawSub !== "string" || rawSub.trim().length === 0;
+  });
+}
+
+function evaluateGoogleClaimsForAccount(params: {
+  claims: GoogleIdClaims;
+  identities: unknown;
+  accountEmail?: string | null;
+  allowFallbackWithoutSub?: boolean;
+}): boolean {
+  const expectedSub = typeof params.claims.sub === "string"
+    ? params.claims.sub.trim()
+    : "";
+  if (!expectedSub) return false;
+
+  const subMatches = hasMatchingGoogleIdentity(params.identities, expectedSub);
+  const tokenEmail = typeof params.claims.email === "string"
+    ? params.claims.email.trim().toLowerCase()
+    : "";
+  const accountEmail = typeof params.accountEmail === "string"
+    ? params.accountEmail.trim().toLowerCase()
+    : "";
+
+  if (tokenEmail.length > 0) {
+    const emailVerified = params.claims.email_verified === true ||
+      params.claims.email_verified === "true";
+    if (!emailVerified) return false;
+    if (accountEmail.length > 0 && tokenEmail !== accountEmail) {
+      return false;
+    }
+  }
+
+  if (subMatches) {
+    return true;
+  }
+
+  if (
+    params.allowFallbackWithoutSub === true &&
+    hasGoogleIdentityWithoutSub(params.identities) &&
+    tokenEmail.length > 0 &&
+    accountEmail.length > 0 &&
+    tokenEmail === accountEmail
+  ) {
+    return true;
+  }
+
   return false;
 }
 
@@ -309,20 +367,24 @@ Deno.serve(async (req: Request) => {
       });
 
       const { data: userData, error: userErr } = await userClient.auth.getUser(jwt);
-      if (userErr || !userData?.user || !userData.user.email) {
+      if (userErr || !userData?.user) {
         return jsonResponse({ code: "UNAUTHORIZED", error: "Sesi autentikasi tidak valid" }, 401);
       }
 
       const targetUser = userData.user;
 
       if (password) {
+        if (!targetUser.email || !targetUser.email.trim()) {
+          return jsonResponse({ code: "UNAUTHORIZED", error: "Sesi autentikasi tidak valid" }, 401);
+        }
+
         const reauthClient = createClient(supabaseUrl, supabaseAnonKey, {
           auth: { autoRefreshToken: false, persistSession: false },
         });
 
         const { data: reauthData, error: reauthErr } =
           await reauthClient.auth.signInWithPassword({
-            email: targetUser.email!,
+            email: targetUser.email,
             password,
           });
 
@@ -338,13 +400,15 @@ Deno.serve(async (req: Request) => {
         targetUserId = targetUser.id;
       } else if (googleIdToken) {
         const claims = await verifyGoogleIdTokenStrict(googleIdToken, googleWebClientId);
-        const emailMatches =
-          claims?.email?.toLowerCase() === targetUser.email!.toLowerCase();
-        const subMatches = claims?.sub
-          ? hasMatchingGoogleIdentity(targetUser.identities, claims.sub)
+        const googleOk = claims
+          ? evaluateGoogleClaimsForAccount({
+              claims,
+              identities: targetUser.identities,
+              accountEmail: targetUser.email,
+            })
           : false;
 
-        if (!claims || !emailMatches || !subMatches) {
+        if (!claims || !googleOk) {
           await applyTimingJitter();
           return jsonResponse(
             {
@@ -430,7 +494,8 @@ Deno.serve(async (req: Request) => {
         targetUserId = (verifyRes as Record<string, unknown>).user_id as string;
       } else if (googleIdToken) {
         const claims = await verifyGoogleIdTokenStrict(googleIdToken, googleWebClientId);
-        if (!claims || !claims.email || !claims.sub) {
+        const claimSub = typeof claims?.sub === "string" ? claims.sub.trim() : "";
+        if (!claims || !claimSub) {
           await applyTimingJitter();
           return jsonResponse(
             {
@@ -444,7 +509,7 @@ Deno.serve(async (req: Request) => {
         const googleSubAllowed = await checkPersistentRateLimit(
           adminClient,
           "subj",
-          `google:${claims.sub}`,
+          `google:${claimSub}`,
         );
         if (!googleSubAllowed) {
           return jsonResponse(
@@ -456,17 +521,29 @@ Deno.serve(async (req: Request) => {
           );
         }
 
-        const { data: resolved, error: resolveErr } = await adminClient.rpc(
-          "resolve_suspended_user_by_email",
-          { p_email: claims.email },
+        const { data: subResolved, error: subResolveErr } = await adminClient.rpc(
+          "resolve_suspended_user_by_google_sub",
+          { p_sub: claimSub },
         );
 
-        const rec = (resolved && typeof resolved === "object")
-          ? (resolved as Record<string, unknown>)
+        let rec = (!subResolveErr && subResolved && typeof subResolved === "object")
+          ? (subResolved as Record<string, unknown>)
           : null;
+        let usedEmailFallback = false;
+
+        const tokenEmail = typeof claims.email === "string" ? claims.email.trim() : "";
+        if ((!rec || rec.found !== true) && tokenEmail.length > 0) {
+          const { data: emailResolved, error: emailResolveErr } = await adminClient.rpc(
+            "resolve_suspended_user_by_email",
+            { p_email: tokenEmail },
+          );
+          if (!emailResolveErr && emailResolved && typeof emailResolved === "object") {
+            rec = emailResolved as Record<string, unknown>;
+            usedEmailFallback = true;
+          }
+        }
 
         if (
-          resolveErr ||
           !rec ||
           rec.found !== true ||
           rec.is_suspended !== true ||
@@ -485,11 +562,17 @@ Deno.serve(async (req: Request) => {
         const { data: adminUserData, error: adminUserErr } =
           await adminClient.auth.admin.getUserById(rec.user_id);
 
-        if (
-          adminUserErr ||
-          !adminUserData?.user ||
-          !hasMatchingGoogleIdentity(adminUserData.user.identities, claims.sub)
-        ) {
+        const googleIdentityValid =
+          !adminUserErr &&
+          adminUserData?.user &&
+          evaluateGoogleClaimsForAccount({
+            claims,
+            identities: adminUserData.user.identities,
+            accountEmail: adminUserData.user.email,
+            allowFallbackWithoutSub: usedEmailFallback,
+          });
+
+        if (!googleIdentityValid) {
           await applyTimingJitter();
           return jsonResponse(
             {
