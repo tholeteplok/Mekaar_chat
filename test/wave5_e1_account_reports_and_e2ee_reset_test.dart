@@ -396,5 +396,51 @@ void main() {
         );
       },
     );
+
+    test(
+      'T-2 (B-8): Migrasi 154 memperketat penjaga cron postgres pada purge_anonymized_user_reports + assert keras cron.job',
+      () {
+        final sql154 = File(
+          'supabase/migrations/154_harden_purge_reports_cron_guard_and_assert.sql',
+        ).readAsStringSync();
+        expect(
+          sql154,
+          contains(
+            'CREATE OR REPLACE FUNCTION public.purge_anonymized_user_reports()',
+          ),
+        );
+        expect(
+          sql154,
+          contains('session_user IN (\'postgres\', \'supabase_admin\')'),
+        );
+        expect(
+          sql154,
+          contains('reporter_id IS NULL OR reported_user_id IS NULL'),
+        );
+        expect(
+          sql154,
+          contains('purge_anonymized_user_reports_job'),
+        );
+        expect(sql154, contains("'30 3 * * *'"));
+        expect(
+          sql154,
+          contains("'SELECT public.purge_anonymized_user_reports();'"),
+        );
+        expect(sql154, contains('T-2 ASSERT GAGAL'));
+        expect(
+          sql154,
+          contains(
+            'REVOKE ALL ON FUNCTION public.purge_anonymized_user_reports() FROM PUBLIC, anon, authenticated;',
+          ),
+        );
+        expect(
+          sql154,
+          contains(
+            'GRANT EXECUTE ON FUNCTION public.purge_anonymized_user_reports() TO service_role;',
+          ),
+        );
+        expect(sql154.contains('current_user'), isFalse);
+      },
+    );
   });
 }
