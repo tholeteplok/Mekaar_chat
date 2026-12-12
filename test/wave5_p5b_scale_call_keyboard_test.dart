@@ -676,6 +676,13 @@ void main() {
         }
 
         final docSet = <String>{};
+        final docByFile = <String, List<String>>{};
+        final actualByFile = <String, List<String>>{};
+        for (final entry in sourceFiles.entries) {
+          for (final hit in scanGestureDetectorsInSource(entry.value, entry.key)) {
+            actualByFile.putIfAbsent(hit.file, () => []).add('${hit.line}|${hit.category}');
+          }
+        }
         var docFocusCount = 0;
         var docNonTapCount = 0;
         final rowRegex = RegExp(
@@ -690,6 +697,22 @@ void main() {
             if (cat == catFocus) docFocusCount++;
             if (cat == catNonTap) docNonTapCount++;
             docSet.add('$file:$ln|$cat');
+            docByFile.putIfAbsent(file, () => []).add('$ln|$cat');
+          }
+        }
+
+        for (final file in {...actualByFile.keys, ...docByFile.keys}) {
+          final actualRows = actualByFile[file] ?? const <String>[];
+          final docRows = docByFile[file] ?? const <String>[];
+          if (actualRows.length == docRows.length) {
+            for (var idx = 0; idx < actualRows.length; idx++) {
+              if (actualRows[idx] != docRows[idx]) {
+                errors.add(
+                  'Urutan/identitas baris $file index $idx tidak cocok: kode=${actualRows[idx]} vs doc=${docRows[idx]}',
+                );
+                break;
+              }
+            }
           }
         }
 
@@ -771,6 +794,42 @@ Widget buildC() => MekaarFocusable(child: GestureDetector(onTap: () {}));
       expect(
         verifyAuditAgainstSources({'lib/sample.dart': extraSrc}, validDoc),
         isNotEmpty,
+      );
+
+      // Counter-example 4: dua baris dokumen dalam satu berkas yang sama dengan kategori sama
+      // tetapi nomor baris tertukar terhadap kode sumber contoh in-memory -> GAGAL
+      final sameCatSrc = '''
+Widget buildFirst() => MekaarFocusable(child: GestureDetector(onTap: () {}));
+$padLines
+Widget buildSecond() => MekaarFocusable(child: GestureDetector(onLongPress: () {}));
+''';
+      const sameCatValidDoc = '''
+Dokumen ini mencatat seluruh **2** kemunculan `GestureDetector(`
+| **Fokusabel Interaktif** | 2 |
+| **Gestur Khusus Non-Tap + Alternatif** | 0 |
+| `lib/sample_same_cat.dart` | 1 | Aksi Satu | Fokusabel Interaktif | OK |
+| `lib/sample_same_cat.dart` | 22 | Aksi Dua | Fokusabel Interaktif | OK |
+''';
+      expect(
+        verifyAuditAgainstSources(
+          {'lib/sample_same_cat.dart': sameCatSrc},
+          sameCatValidDoc,
+        ),
+        isEmpty,
+      );
+
+      final sameCatSwappedDoc = sameCatValidDoc
+          .replaceFirst('| `lib/sample_same_cat.dart` | 1 |', '| `lib/sample_same_cat.dart` | 22 |')
+          .replaceFirst('| `lib/sample_same_cat.dart` | 22 | Aksi Dua', '| `lib/sample_same_cat.dart` | 1 | Aksi Dua');
+      final sameCatErrors = verifyAuditAgainstSources(
+        {'lib/sample_same_cat.dart': sameCatSrc},
+        sameCatSwappedDoc,
+      );
+      expect(
+        sameCatErrors,
+        isNotEmpty,
+        reason:
+            'dua baris dokumen dalam satu berkas yang sama dengan kategori sama tetapi nomor baris tertukar terhadap kode sumber contoh in-memory harus menghasilkan error penjaga',
       );
     });
   });
