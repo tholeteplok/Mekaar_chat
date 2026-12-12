@@ -174,6 +174,19 @@ void main() {
     });
 
     test('T-E3-3: Login pemilik sah (uidA tunggal) pasca upgrade memigrasikan PIN, pinless, salt, & toggle ke namespace uidA', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_e3_owner_migr_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.databasesDirPathForTest = null;
+        LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+      LocalVaultDatabase.instance.databasesDirPathForTest =
+          (Directory('${tmpRoot.path}/dbs')..createSync(recursive: true)).path;
+      LocalVaultDatabase.instance.appDocsDirPathForTest =
+          (Directory('${tmpRoot.path}/docs')..createSync(recursive: true)).path;
+
       FlutterSecureStorage.setMockInitialValues({
         'pin_hash': 'saltA:hashA',
         'e2ee_identity_private_v1_uidA': 'privA',
@@ -522,6 +535,19 @@ void main() {
     });
 
     test('B-6: cache-B-saja tanpa jejak A & error readAll() menghasilkan karantina (tidak bermigrasi ke pengklaim)', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_b6_quarantine_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.databasesDirPathForTest = null;
+        LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+      LocalVaultDatabase.instance.databasesDirPathForTest =
+          (Directory('${tmpRoot.path}/dbs')..createSync(recursive: true)).path;
+      LocalVaultDatabase.instance.appDocsDirPathForTest =
+          (Directory('${tmpRoot.path}/docs')..createSync(recursive: true)).path;
+
       // 1. Cache profil uidB saja tanpa bukti kriptografis/E2EE -> unknown -> dikarantina
       FlutterSecureStorage.setMockInitialValues({
         'pin_hash': 'saltA:hashA',
@@ -608,6 +634,166 @@ void main() {
         RegExp(r'_writeLegacyMigrationStatus\s*\(').allMatches(src).length,
         lessThanOrEqualTo(5),
       );
+    });
+
+    test('T-3 regresi (a): B login duluan realistis (B meng-cache profil+material sendiri) lalu A login: karantina A utuh dan bisa dimigrasi A', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_t3_realistic_b_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.databasesDirPathForTest = null;
+        LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+
+      final dbDir = Directory('${tmpRoot.path}/dbs')..createSync(recursive: true);
+      final appDocsDir = Directory('${tmpRoot.path}/docs')..createSync(recursive: true);
+      LocalVaultDatabase.instance.databasesDirPathForTest = dbDir.path;
+      LocalVaultDatabase.instance.appDocsDirPathForTest = appDocsDir.path;
+
+      File('${dbDir.path}/mekaar_vault.db').writeAsBytesSync([9, 8, 7]);
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'e2ee_identity_private_v1_uidA': 'privA',
+        'sqlcipher_vault_master_salt_v2': 'c2FsdEE=',
+      });
+      SharedPreferences.setMockInitialValues({
+        'has_pin_set': true,
+        'cached_profile_uidA': '{"id":"uidA"}',
+      });
+
+      // 1. Akun B login duluan dan menggunakan perangkat secara realistis (cache profil + PIN + E2EE B)
+      final repoB = AuthRepository(_FakeSupabaseService('uidB'));
+      await repoB.clearStaleLocalStateIfUserChanged('uidB');
+      await repoB.setPIN('654321');
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('cached_profile_uidB', '{"id":"uidB"}');
+      await MekaarSecureStorage.instance.write(
+        key: 'e2ee_identity_private_v1_uidB',
+        value: 'privB',
+      );
+      expect(prefs.getString('legacy_vault_migration_status'), equals('quarantined'));
+
+      // 2. Akun A login sesudah aktivitas B -> provenance beku pra-karantina tetap utuh milik A -> migrasi berhasil!
+      final repoA = AuthRepository(_FakeSupabaseService('uidA'));
+      await repoA.clearStaleLocalStateIfUserChanged('uidA');
+
+      expect(prefs.getString('legacy_vault_migration_status'), equals('migrated'));
+      expect(await MekaarSecureStorage.instance.read(key: 'pin_hash_uidA'), equals('saltA:hashA'));
+      expect(await MekaarSecureStorage.instance.read(key: 'sqlcipher_vault_master_salt_v2_uidA'), equals('c2FsdEE='));
+      expect(await MekaarSecureStorage.instance.read(key: 'legacy_quarantine__pin_hash'), isNull);
+      expect(
+        File('${dbDir.path}/${LocalVaultDatabase.scopedDbFileName(VaultSpace.master, 'uidA')}').existsSync(),
+        isTrue,
+      );
+    });
+
+    test('T-3 regresi (b): B tidak bisa mengklaim karantina A (termasuk isExistingColdSession true & PIN B sendiri)', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_t3_b_no_claim_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.databasesDirPathForTest = null;
+        LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+      final dbDir = Directory('${tmpRoot.path}/dbs')..createSync(recursive: true);
+      final appDocsDir = Directory('${tmpRoot.path}/docs')..createSync(recursive: true);
+      LocalVaultDatabase.instance.databasesDirPathForTest = dbDir.path;
+      LocalVaultDatabase.instance.appDocsDirPathForTest = appDocsDir.path;
+
+      // Legacy pure v1 (tanpa kunci E2EE ter-scope A), sudah dikarantina saat B pertama kali masuk
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'sqlcipher_vault_master_salt_v2': 'c2FsdEE=',
+      });
+      SharedPreferences.setMockInitialValues({'has_pin_set': true});
+
+      final repoB = AuthRepository(_FakeSupabaseService('uidB'));
+      await repoB.clearStaleLocalStateIfUserChanged('uidB');
+      // Kontra-contoh cbc2067: memanggil lagi dg isExistingColdSession=true tidak boleh membuat B mengklaim karantina
+      await repoB.clearStaleLocalStateIfUserChanged('uidB', isExistingColdSession: true);
+
+      final storage = MekaarSecureStorage.instance;
+      expect(await storage.read(key: 'pin_hash_uidB'), isNull);
+      expect(await storage.read(key: 'sqlcipher_vault_master_salt_v2_uidB'), isNull);
+      expect(await storage.read(key: 'legacy_quarantine__pin_hash'), equals('saltA:hashA'));
+      expect(await repoB.validatePinForUser('000000', userId: 'uidB'), isFalse);
+    });
+
+    test('T-3 regresi (c)(d): tujuan secret beda nilai => konflik dinyatakan, sumber utuh, status tidak maju', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_t3_conflict_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.databasesDirPathForTest = null;
+        LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+      final dbDir = Directory('${tmpRoot.path}/dbs')..createSync(recursive: true);
+      final appDocsDir = Directory('${tmpRoot.path}/docs')..createSync(recursive: true);
+      LocalVaultDatabase.instance.databasesDirPathForTest = dbDir.path;
+      LocalVaultDatabase.instance.appDocsDirPathForTest = appDocsDir.path;
+
+      FlutterSecureStorage.setMockInitialValues({
+        'legacy_quarantine__pin_hash': 'saltLegacy:hashLegacy',
+        'pin_hash_uidA': 'saltExisting:hashDifferent',
+        'legacy_quarantine__sqlcipher_vault_master_salt_v2': 'bGVnYWN5',
+        'sqlcipher_vault_master_salt_v2_uidA': 'ZXhpc3Rpbmc=',
+        'e2ee_identity_private_v1_uidA': 'privA',
+      });
+      SharedPreferences.setMockInitialValues({
+        'legacy_quarantine__has_pin_set': true,
+      });
+
+      // Uji langsung DatabaseKeyService: konflik nilai berbeda mempertahankan sumber dan gagal
+      final keyRes = await DatabaseKeyService.instance.migrateLegacyVaultSecretsToUser('uidA');
+      expect(keyRes.complete, isFalse);
+      expect(keyRes.failedKeys.any((k) => k.contains('conflict')), isTrue);
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'legacy_quarantine__sqlcipher_vault_master_salt_v2'),
+        equals('bGVnYWN5'),
+      );
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'sqlcipher_vault_master_salt_v2_uidA'),
+        equals('ZXhpc3Rpbmc='),
+      );
+
+      // Uji AuthRepository: sumber karantina pin_hash tidak boleh dihapus dan status tidak maju ke 'migrated'
+      final repoA = AuthRepository(_FakeSupabaseService('uidA'));
+      await repoA.clearStaleLocalStateIfUserChanged('uidA');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('legacy_vault_migration_status'), isNot('migrated'));
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'legacy_quarantine__pin_hash'),
+        equals('saltLegacy:hashLegacy'),
+      );
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'pin_hash_uidA'),
+        equals('saltExisting:hashDifferent'),
+      );
+    });
+
+    test('T-3 regresi (e): MissingPluginException pada pemindaian vault => unknown => karantina utuh, bukan lolos', () async {
+      // Pastikan path test filesystem NULL sehingga getDatabasesPath() melempar MissingPluginException
+      LocalVaultDatabase.instance.databasesDirPathForTest = null;
+      LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'e2ee_identity_private_v1_uidA': 'privA',
+      });
+      SharedPreferences.setMockInitialValues({'has_pin_set': true});
+
+      final repoA = AuthRepository(_FakeSupabaseService('uidA'));
+      await repoA.clearStaleLocalStateIfUserChanged('uidA');
+
+      // Karena kanal filesystem tidak tersedia (MissingPluginException -> unknown),
+      // material TIDAK boleh langsung lolos menjadi migrated; harus tetap terlindungi.
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('legacy_vault_migration_status'), isNot('migrated'));
+      expect(await MekaarSecureStorage.instance.read(key: 'pin_hash_uidA'), isNull);
+      expect(await MekaarSecureStorage.instance.read(key: 'legacy_quarantine__pin_hash'), equals('saltA:hashA'));
     });
   });
 }

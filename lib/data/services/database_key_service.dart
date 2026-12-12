@@ -507,13 +507,21 @@ class DatabaseKeyService {
           final srcVal = await _secureStorage.read(key: srcKey);
           if (srcVal == null || srcVal.isEmpty) continue;
           final existingScoped = await _secureStorage.read(key: scopedKey);
-          if (existingScoped == null || existingScoped.isEmpty) {
-            await _secureStorage.write(key: scopedKey, value: srcVal);
-            final verify = await _secureStorage.read(key: scopedKey);
-            if (verify != srcVal) {
-              failed.add(srcKey);
+          if (existingScoped != null && existingScoped.isNotEmpty) {
+            // T-3: Jika tujuan sudah terisi dengan nilai berbeda, nyatakan konflik
+            // dan PERTAHANKAN sumber utuh tanpa menghapusnya.
+            if (existingScoped != srcVal) {
+              failed.add('$srcKey->conflict:$scopedKey');
               continue;
             }
+          } else {
+            await _secureStorage.write(key: scopedKey, value: srcVal);
+          }
+          // Verifikasi pasca-kondisi pembacaan nilai persis sebelum menghapus sumber
+          final verify = await _secureStorage.read(key: scopedKey);
+          if (verify != srcVal) {
+            failed.add(srcKey);
+            continue;
           }
           await _secureStorage.delete(key: srcKey);
           count++;
@@ -530,7 +538,7 @@ class DatabaseKeyService {
   }
 
   /// Mengarantina utuh secret brankas unscoped ke namespace `legacy_quarantine__*`
-  /// agar akun baru tidak dapat membacanya namun pemilik sah tetap dapat memulihkan (B-5).
+  /// agar akun baru tidak dapat membacanya namun pemilik sah tetap dapat memulihkan (B-5, T-3).
   Future<VaultKeyMigrationResult> quarantineUnscopedLegacyVaultSecrets() async {
     var count = 0;
     final failed = <String>[];
@@ -546,13 +554,18 @@ class DatabaseKeyService {
         final legacyVal = await _secureStorage.read(key: base);
         if (legacyVal == null || legacyVal.isEmpty) continue;
         final existingQuarantine = await _secureStorage.read(key: quarantineKey);
-        if (existingQuarantine == null || existingQuarantine.isEmpty) {
-          await _secureStorage.write(key: quarantineKey, value: legacyVal);
-          final verify = await _secureStorage.read(key: quarantineKey);
-          if (verify != legacyVal) {
-            failed.add(base);
+        if (existingQuarantine != null && existingQuarantine.isNotEmpty) {
+          if (existingQuarantine != legacyVal) {
+            failed.add('$base->conflict:$quarantineKey');
             continue;
           }
+        } else {
+          await _secureStorage.write(key: quarantineKey, value: legacyVal);
+        }
+        final verify = await _secureStorage.read(key: quarantineKey);
+        if (verify != legacyVal) {
+          failed.add(base);
+          continue;
         }
         await _secureStorage.delete(key: base);
         count++;

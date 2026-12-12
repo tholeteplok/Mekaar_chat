@@ -915,6 +915,8 @@ class AuthRepository {
   static const _kLastLocalAuthUserKey = 'last_local_auth_user_id';
   static const _kLegacyMigrationStatusKey = 'legacy_vault_migration_status';
   static const _kLegacyQuarantinePrefix = 'legacy_quarantine__';
+  static const _kLegacyQuarantineProvenanceKey =
+      'legacy_quarantine_provenance_v1';
 
   String _scopedKey(String baseKey, [String? userId]) {
     final uid = userId ?? _supabaseService.currentUserId;
@@ -1030,13 +1032,32 @@ class AuthRepository {
           legacySecureKeys: legacySecureKeys,
         );
         if (!hasLegacy) {
+          await prefs.remove(_kLegacyQuarantineProvenanceKey);
           await _writeLegacyMigrationStatus(prefs, 'migrated');
         } else {
-          final proof = await _evaluateLegacyOwnershipProof(
+          final hasQuarantined = await _hasQuarantinedLegacyMaterial(
             prefs: prefs,
-            userId: newUserId,
-            isExistingColdSession: isExistingColdSession,
+            legacySecureKeys: legacySecureKeys,
           );
+
+          final LegacyOwnershipProof proof;
+          if (hasQuarantined) {
+            // T-3 (a) & (b): Pastikan material aktif yang tersisa ikut dikarantina
+            // sambil membekukan snapshot provenance pra-karantina bila belum ada,
+            // dan evaluasi kepemilikan karantina hanya dari snapshot beku (tidak
+            // pernah tercemar oleh login/cache pasca-karantina akun B).
+            await _captureFrozenProvenanceIfAbsent(prefs: prefs);
+            proof = _evaluateQuarantinedOwnershipFromSnapshot(
+              prefs: prefs,
+              userId: newUserId,
+            );
+          } else {
+            proof = await _evaluateLegacyOwnershipProof(
+              prefs: prefs,
+              userId: newUserId,
+              isExistingColdSession: isExistingColdSession,
+            );
+          }
 
           if (proof == LegacyOwnershipProof.proven) {
             final migratedClean = await _migrateLegacyAndQuarantinedToUser(
@@ -1044,12 +1065,16 @@ class AuthRepository {
               userId: newUserId,
               legacySecureKeys: legacySecureKeys,
             );
+            if (migratedClean) {
+              await prefs.remove(_kLegacyQuarantineProvenanceKey);
+            }
             await _writeLegacyMigrationStatus(
               prefs,
-              migratedClean ? 'migrated' : 'pending',
+              migratedClean ? 'migrated' : 'quarantined',
             );
           } else {
-            // conflict atau unknown -> karantina utuh tanpa menghapus secret (B-5, B-6)
+            // conflict atau unknown -> bekukan provenance (jika belum ada) & karantina utuh (B-5, B-6, T-3)
+            await _captureFrozenProvenanceIfAbsent(prefs: prefs);
             final quarantinedClean = await _quarantineAllActiveLegacyMaterial(
               prefs: prefs,
               legacySecureKeys: legacySecureKeys,
@@ -1111,6 +1136,49 @@ class AuthRepository {
     return false;
   }
 
+  Future<bool> _hasQuarantinedLegacyMaterial({
+    required SharedPreferences prefs,
+    required List<String> legacySecureKeys,
+  }) async {
+    if (prefs.containsKey('$_kLegacyQuarantinePrefix$_kHasPinSetKey') ||
+        prefs.containsKey('${_kLegacyQuarantinePrefix}mekaar_vault_pin_lock_enabled')) {
+      return true;
+    }
+    for (final base in legacySecureKeys) {
+      try {
+        final qv = await _secureStorage
+            .read(key: '$_kLegacyQuarantinePrefix$base')
+            .timeout(const Duration(seconds: 1));
+        if (qv != null && qv.isNotEmpty) return true;
+      } catch (_) {
+        return true;
+      }
+    }
+    try {
+      for (final base in const [
+        'vault_pinless_master_unlock_v1',
+        'sqlcipher_vault_master_salt_v2',
+        'sqlcipher_vault_guest_salt_v2',
+        'sqlcipher_vault_duress_salt_v2',
+      ]) {
+        final qv = await _secureStorage
+            .read(key: '$_kLegacyQuarantinePrefix$base')
+            .timeout(const Duration(seconds: 1));
+        if (qv != null && qv.isNotEmpty) return true;
+      }
+    } catch (_) {
+      return true;
+    }
+    try {
+      if (await LocalVaultDatabase.instance.hasQuarantinedLegacyVault()) {
+        return true;
+      }
+    } catch (_) {
+      return true;
+    }
+    return false;
+  }
+
   Future<bool> _migrateLegacyAndQuarantinedToUser({
     required SharedPreferences prefs,
     required String userId,
@@ -1130,17 +1198,24 @@ class AuthRepository {
           final existingScoped = await _secureStorage
               .read(key: scopedKey)
               .timeout(const Duration(seconds: 1));
-          if (existingScoped == null || existingScoped.isEmpty) {
-            await _secureStorage
-                .write(key: scopedKey, value: srcVal)
-                .timeout(const Duration(seconds: 1));
-            final verifyScoped = await _secureStorage
-                .read(key: scopedKey)
-                .timeout(const Duration(seconds: 1));
-            if (verifyScoped != srcVal) {
+          if (existingScoped != null && existingScoped.isNotEmpty) {
+            // T-3 (c): Konflik nilai tujuan berbeda -> sumber dipertahankan utuh & status tidak maju
+            if (existingScoped != srcVal) {
               allClean = false;
               continue;
             }
+          } else {
+            await _secureStorage
+                .write(key: scopedKey, value: srcVal)
+                .timeout(const Duration(seconds: 1));
+          }
+          // T-3 (d): Verifikasi pasca-kondisi pembacaan nilai persis sebelum menghapus sumber
+          final verifyScoped = await _secureStorage
+              .read(key: scopedKey)
+              .timeout(const Duration(seconds: 1));
+          if (verifyScoped != srcVal) {
+            allClean = false;
+            continue;
           }
           await _secureStorage
               .delete(key: srcKey)
@@ -1189,7 +1264,8 @@ class AuthRepository {
           .migrateLegacyVaultForVerifiedOwner(userId);
       if (!vaultRes.complete) allClean = false;
     } on MissingPluginException {
-      // Tidak gagal di lingkungan unit test tanpa channel plugin
+      // Penilaian fail-closed telah dilakukan sebelum migrasi; ketiadaan kanal FS hanya dilewati saat klaim kriptografis
+      allClean = false;
     } catch (_) {
       allClean = false;
     }
@@ -1213,17 +1289,22 @@ class AuthRepository {
         final existingQuarantine = await _secureStorage
             .read(key: quarantineKey)
             .timeout(const Duration(seconds: 1));
-        if (existingQuarantine == null || existingQuarantine.isEmpty) {
-          await _secureStorage
-              .write(key: quarantineKey, value: legacyVal)
-              .timeout(const Duration(seconds: 1));
-          final verify = await _secureStorage
-              .read(key: quarantineKey)
-              .timeout(const Duration(seconds: 1));
-          if (verify != legacyVal) {
+        if (existingQuarantine != null && existingQuarantine.isNotEmpty) {
+          if (existingQuarantine != legacyVal) {
             allClean = false;
             continue;
           }
+        } else {
+          await _secureStorage
+              .write(key: quarantineKey, value: legacyVal)
+              .timeout(const Duration(seconds: 1));
+        }
+        final verify = await _secureStorage
+            .read(key: quarantineKey)
+            .timeout(const Duration(seconds: 1));
+        if (verify != legacyVal) {
+          allClean = false;
+          continue;
         }
         await _secureStorage.delete(key: key).timeout(const Duration(seconds: 1));
       } catch (_) {
@@ -1259,12 +1340,98 @@ class AuthRepository {
       final vaultRes = await LocalVaultDatabase.instance.quarantineLegacyVault();
       if (!vaultRes.complete) allClean = false;
     } on MissingPluginException {
-      // Tidak gagal di lingkungan unit test tanpa channel plugin
+      allClean = false;
     } catch (_) {
       allClean = false;
     }
 
     return allClean;
+  }
+
+  /// Membekukan bukti kepemilikan pra-karantina secara immutable tepat saat karantina
+  /// pertama kali dibuat agar aktivitas akun B sesudahnya tidak mencemari evaluasi (T-3a).
+  Future<void> _captureFrozenProvenanceIfAbsent({
+    required SharedPreferences prefs,
+  }) async {
+    final existingRaw = prefs.getString(_kLegacyQuarantineProvenanceKey);
+    if (existingRaw != null && existingRaw.isNotEmpty) {
+      try {
+        final existing = jsonDecode(existingRaw);
+        if (existing is Map<String, dynamic> && existing['scan_ok'] == true) {
+          return;
+        }
+      } catch (_) {}
+    }
+
+    final strongOwners = <String>{};
+    var scanOk = true;
+
+    try {
+      final allSecure = await (secureReadAllForTest != null
+          ? secureReadAllForTest!()
+          : _secureStorage.readAll().timeout(const Duration(seconds: 1)));
+
+      for (final entry in allSecure.entries) {
+        if (entry.value.isEmpty) continue;
+        for (final prefix in const [
+          'e2ee_identity_private_v1_',
+          'e2ee_ed25519_identity_seed_v1_',
+          'pin_hash_',
+        ]) {
+          if (entry.key.startsWith(prefix)) {
+            final owner = entry.key.substring(prefix.length);
+            if (owner.isNotEmpty) strongOwners.add(owner);
+          }
+        }
+      }
+      strongOwners.addAll(
+        DatabaseKeyService.extractOtherScopedSecretOwners(allSecure.keys, ''),
+      );
+    } catch (_) {
+      scanOk = false;
+    }
+
+    try {
+      final fsOwners = await LocalVaultDatabase.instance.listScopedVaultOwnerIds();
+      strongOwners.addAll(fsOwners.where((o) => o.isNotEmpty));
+    } catch (_) {
+      scanOk = false;
+    }
+
+    final payload = jsonEncode(<String, dynamic>{
+      'scan_ok': scanOk,
+      'strong_owners': strongOwners.toList()..sort(),
+      'frozen_at': DateTime.now().toUtc().toIso8601String(),
+    });
+    await prefs.setString(_kLegacyQuarantineProvenanceKey, payload);
+  }
+
+  LegacyOwnershipProof _evaluateQuarantinedOwnershipFromSnapshot({
+    required SharedPreferences prefs,
+    required String userId,
+  }) {
+    final raw = prefs.getString(_kLegacyQuarantineProvenanceKey);
+    if (raw == null || raw.isEmpty) return LegacyOwnershipProof.unknown;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      if (map['scan_ok'] != true) return LegacyOwnershipProof.unknown;
+      final ownersRaw = map['strong_owners'];
+      if (ownersRaw is! List) return LegacyOwnershipProof.unknown;
+      final owners = ownersRaw.whereType<String>().toSet();
+      final safeUid = LocalVaultDatabase.sanitizeUserId(userId) ?? userId;
+      if (owners.length == 1 &&
+          (owners.contains(userId) || owners.contains(safeUid))) {
+        return LegacyOwnershipProof.proven;
+      }
+      if (owners.isNotEmpty &&
+          !owners.contains(userId) &&
+          !owners.contains(safeUid)) {
+        return LegacyOwnershipProof.conflict;
+      }
+      return LegacyOwnershipProof.unknown;
+    } catch (_) {
+      return LegacyOwnershipProof.unknown;
+    }
   }
 
   Future<LegacyOwnershipProof> _evaluateLegacyOwnershipProof({
@@ -1367,7 +1534,7 @@ class AuthRepository {
         }
       }
     } on MissingPluginException {
-      // Abaikan di lingkungan unit test tanpa channel plugin filesystem
+      return LegacyOwnershipProof.unknown;
     } catch (_) {
       return LegacyOwnershipProof.unknown;
     }
@@ -1651,6 +1818,9 @@ class AuthRepository {
                 '2fa_verified_session',
               ],
             );
+            if (recovered) {
+              await prefs.remove(_kLegacyQuarantineProvenanceKey);
+            }
             await _writeLegacyMigrationStatus(
               prefs,
               recovered ? 'migrated' : 'quarantined',

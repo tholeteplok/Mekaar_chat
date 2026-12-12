@@ -635,6 +635,30 @@ class LocalVaultDatabase {
     return owners;
   }
 
+  /// Apakah ada berkas DB / folder `.aegis` yang berada di area karantina legacy (T-3).
+  Future<bool> hasQuarantinedLegacyVault({
+    String? databasesDirPath,
+    String? appDocsDirPath,
+  }) async {
+    final dbPath = await _resolveDbDir(databasesDirPath);
+    for (final space in VaultSpace.values) {
+      if (await File('$dbPath/legacy_vault_quarantine/${space.dbFileName}').exists()) {
+        return true;
+      }
+    }
+
+    final resolvedAppDocs = await _resolveAppDocsDir(appDocsDirPath);
+    for (final space in VaultSpace.values) {
+      final dir = Directory(
+        '$resolvedAppDocs/vault_files/.legacy_quarantine/${space.folderName}',
+      );
+      if (await dir.exists() && !(await dir.list(followLinks: false).isEmpty)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// Apakah ada berkas DB / folder `.aegis` legacy aktif ataupun di karantina (B-5).
   Future<bool> hasAnyUnscopedOrQuarantinedLegacyVault({
     String? databasesDirPath,
