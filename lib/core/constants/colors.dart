@@ -318,24 +318,35 @@ class MekaarColors {
   static double worstContrastForGradient(Color ink, Color bg1, [Color? bg2]) =>
       _worstContrast(ink, bg1, bg2);
 
+  static Color _quantize8Bit(Color c) => Color(c.toARGB32());
+
   static double _worstContrastWithScrim(
     Color ink,
     Color bg1,
     Color? bg2,
     Color scrim,
   ) {
-    final s1 = Color.alphaBlend(scrim, bg1);
+    final scrimQ = _quantize8Bit(scrim);
+    final bg1Q = _quantize8Bit(bg1);
+    final b1Float = Color.alphaBlend(scrim, bg1);
+    final b1Q = _quantize8Bit(Color.alphaBlend(scrimQ, bg1Q));
+    var minRatio = math.min(contrastRatio(ink, b1Float), contrastRatio(ink, b1Q));
     if (bg2 == null || bg1 == bg2) {
-      return contrastRatio(ink, s1);
+      return minRatio;
     }
     const int steps = 64;
-    var minRatio = contrastRatio(ink, s1);
     var minIdx = 0;
     for (var i = 1; i <= steps; i++) {
       final t = i / steps;
       final stop = Color.lerp(bg1, bg2, t)!;
-      final blended = Color.alphaBlend(scrim, stop);
-      final ratio = contrastRatio(ink, blended);
+      final blendedFloat = Color.alphaBlend(scrim, stop);
+      final blendedQ = _quantize8Bit(
+        Color.alphaBlend(scrimQ, _quantize8Bit(stop)),
+      );
+      final ratio = math.min(
+        contrastRatio(ink, blendedFloat),
+        contrastRatio(ink, blendedQ),
+      );
       if (ratio < minRatio) {
         minRatio = ratio;
         minIdx = i;
@@ -346,8 +357,16 @@ class MekaarColors {
     for (var iter = 0; iter < 16; iter++) {
       final t1 = lo + (hi - lo) / 3.0;
       final t2 = hi - (hi - lo) / 3.0;
-      final r1 = contrastRatio(ink, Color.alphaBlend(scrim, Color.lerp(bg1, bg2, t1)!));
-      final r2 = contrastRatio(ink, Color.alphaBlend(scrim, Color.lerp(bg1, bg2, t2)!));
+      final s1 = Color.lerp(bg1, bg2, t1)!;
+      final s2 = Color.lerp(bg1, bg2, t2)!;
+      final r1 = math.min(
+        contrastRatio(ink, Color.alphaBlend(scrim, s1)),
+        contrastRatio(ink, _quantize8Bit(Color.alphaBlend(scrimQ, _quantize8Bit(s1)))),
+      );
+      final r2 = math.min(
+        contrastRatio(ink, Color.alphaBlend(scrim, s2)),
+        contrastRatio(ink, _quantize8Bit(Color.alphaBlend(scrimQ, _quantize8Bit(s2)))),
+      );
       if (r1 < minRatio) minRatio = r1;
       if (r2 < minRatio) minRatio = r2;
       if (r1 < r2) {
@@ -408,24 +427,25 @@ class MekaarColors {
 
     Color? contentScrim;
     if (!meets) {
+      // Pengecualian terdokumentasi Keputusan 1A (diratifikasi bersyarat 12 Des 2026):
+      // (a) alpha scrim diselesaikan menargetkan >= 4,6:1 sesudah kuantisasi 8-bit;
+      // (b) pratinjau pemilih warna/tema wajib menampilkan scrim yang sama via jalur resolver.
+      const double scrimTargetContrast = 4.6;
+      final effectiveTarget = math.max(minContrast, scrimTargetContrast);
       final baseScrim = ink == lightInk ? Colors.black : Colors.white;
-      var lo = 0.02;
-      var hi = 0.90;
-      for (var iter = 0; iter < 20; iter++) {
-        final mid = (lo + hi) / 2.0;
-        final ratio = _worstContrastWithScrim(
-          ink,
-          eff1,
-          eff2,
-          baseScrim.withValues(alpha: mid),
-        );
-        if (ratio >= minContrast) {
-          hi = mid;
+      var loAlpha = 5;
+      var hiAlpha = 255;
+      while (loAlpha < hiAlpha) {
+        final midAlpha = (loAlpha + hiAlpha) >> 1;
+        final candidate = baseScrim.withAlpha(midAlpha);
+        final ratio = _worstContrastWithScrim(ink, eff1, eff2, candidate);
+        if (ratio >= effectiveTarget) {
+          hiAlpha = midAlpha;
         } else {
-          lo = mid;
+          loAlpha = midAlpha + 1;
         }
       }
-      contentScrim = baseScrim.withValues(alpha: hi);
+      contentScrim = baseScrim.withAlpha(hiAlpha);
     }
 
     return (

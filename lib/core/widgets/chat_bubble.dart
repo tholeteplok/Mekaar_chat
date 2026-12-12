@@ -726,17 +726,10 @@ class ChatBubble extends ConsumerWidget {
                           !isPureFramelessImage &&
                           !hasMediaCaption &&
                           !isVideo) {
-                        return Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: activeSpec.contentScrimColor,
-                            borderRadius: BorderRadius.circular(
-                              MekaarRadius.sm,
-                            ),
-                          ),
+                        // Pengecualian terdokumentasi Keputusan 1A: scrim >= 4,6:1
+                        // sesudah kuantisasi 8-bit, konsisten dengan pratinjau pemilih.
+                        return BubbleContentScrim(
+                          scrimColor: activeSpec.contentScrimColor,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,

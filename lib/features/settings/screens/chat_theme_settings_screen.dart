@@ -432,9 +432,7 @@ class _ChatThemeSettingsScreenState
               borderRadius: BorderRadius.circular(12),
               child: Stack(
                 children: [
-                  Positioned.fill(
-                    child: ChatPresetResolver.buildWallpaper(pref, context),
-                  ),
+                  ChatPresetResolver.buildWallpaper(pref, context),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -451,10 +449,13 @@ class _ChatThemeSettingsScreenState
                             spec: incomingSpec,
                             isMe: false,
                             constraints: const BoxConstraints(maxWidth: 240),
-                            child: Text(
-                              'Halo! Lokasimu aman terkendali?',
-                              style: incomingSpec.textStyle.copyWith(
-                                fontSize: 13 * pref.textScale,
+                            child: BubbleContentScrim(
+                              scrimColor: incomingSpec.contentScrimColor,
+                              child: Text(
+                                'Halo! Lokasimu aman terkendali?',
+                                style: incomingSpec.textStyle.copyWith(
+                                  fontSize: 13 * pref.textScale,
+                                ),
                               ),
                             ),
                           ),
@@ -467,10 +468,13 @@ class _ChatThemeSettingsScreenState
                             spec: outgoingSpec,
                             isMe: true,
                             constraints: const BoxConstraints(maxWidth: 240),
-                            child: Text(
-                              'Aman! Rute pelindung aktif 🛡️',
-                              style: outgoingSpec.textStyle.copyWith(
-                                fontSize: 13 * pref.textScale,
+                            child: BubbleContentScrim(
+                              scrimColor: outgoingSpec.contentScrimColor,
+                              child: Text(
+                                'Aman! Rute pelindung aktif 🛡️',
+                                style: outgoingSpec.textStyle.copyWith(
+                                  fontSize: 13 * pref.textScale,
+                                ),
                               ),
                             ),
                           ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../constants/dimensions.dart';
 import '../../theme/chat_preset_resolver.dart';
 import 'themed_bubble_painter.dart';
 
@@ -97,6 +98,35 @@ class ThemedBubbleContainer extends StatelessWidget {
       right: right,
       top: top,
       bottom: bottom,
+    );
+  }
+}
+
+/// Wadah scrim teks/meta minimal untuk gradien ekstrem (pengecualian
+/// terdokumentasi Keputusan 1A: syarat margin >= 4,6:1 sesudah kuantisasi 8-bit
+/// dan pratinjau pemilih warna/tema wajib identik dengan bubble nyata).
+class BubbleContentScrim extends StatelessWidget {
+  final Color? scrimColor;
+  final Widget child;
+  final EdgeInsetsGeometry padding;
+
+  const BubbleContentScrim({
+    super.key,
+    required this.scrimColor,
+    required this.child,
+    this.padding = const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (scrimColor == null) return child;
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: scrimColor,
+        borderRadius: BorderRadius.circular(MekaarRadius.sm),
+      ),
+      child: child,
     );
   }
 }

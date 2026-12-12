@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -8,12 +9,14 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:mekaar_chat/core/constants/colors.dart';
 import 'package:mekaar_chat/core/constants/themes.dart';
 import 'package:mekaar_chat/core/theme/chat_preset_resolver.dart';
+import 'package:mekaar_chat/core/widgets/chat_bubble.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_banner.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_bottom_nav.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_bottom_sheet.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_dialog.dart';
 import 'package:mekaar_chat/core/widgets/mekaar_snackbar.dart';
 import 'package:mekaar_chat/data/models/chat_theme_model.dart';
+import 'package:mekaar_chat/data/models/message_model.dart';
 import 'package:mekaar_chat/data/models/sos_session_model.dart';
 import 'package:mekaar_chat/data/repositories/auth_repository.dart';
 import 'package:mekaar_chat/data/repositories/sos_repository.dart';
@@ -21,6 +24,7 @@ import 'package:mekaar_chat/features/auth/providers/auth_provider.dart';
 import 'package:mekaar_chat/features/chat/providers/e2ee_room_status_provider.dart';
 import 'package:mekaar_chat/features/chat/widgets/e2ee_security_chip.dart';
 import 'package:mekaar_chat/features/guardian/widgets/guardian_sos_alert_banner.dart';
+import 'package:mekaar_chat/features/settings/screens/chat_theme_settings_screen.dart';
 import 'package:mekaar_chat/features/sos/providers/sos_provider.dart';
 import 'package:mekaar_chat/features/sos/widgets/emergency_active_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -485,6 +489,133 @@ void main() {
               },
             ),
           ),
+        );
+      }
+    });
+
+    test('T-A8: margin scrim >= 4.6:1 pasca kuantisasi 8-bit (#FF00FF->#00FF00), nol scrim pada warna lulus, & komentar Keputusan 1A', () {
+      const pair = (Color(0xFFFF00FF), Color(0xFF00FF00));
+      final resolved = MekaarColors.ensureContrastGradient(
+        pair.$1,
+        pair.$2,
+        canvasBg: MekaarColors.background,
+        minContrast: 4.5,
+      );
+
+      expect(resolved.meetsContrast, isFalse);
+      expect(resolved.contentScrim, isNotNull);
+
+      final scrimQ = Color(resolved.contentScrim!.toARGB32());
+      var worstQ = double.infinity;
+      for (var i = 0; i <= 1000; i++) {
+        final stopQ = Color(Color.lerp(pair.$1, pair.$2, i / 1000.0)!.toARGB32());
+        final blendedQ = Color(MekaarColors.compositeOver(scrimQ, stopQ).toARGB32());
+        final r = MekaarColors.contrastRatio(resolved.ink, blendedQ);
+        if (r < worstQ) worstQ = r;
+      }
+      expect(worstQ, greaterThanOrEqualTo(4.6));
+
+      // Warna solid/gradien yang lulus tanpa scrim tidak mendapat scrim
+      for (final safeCase in const <(Color, Color?)>[
+        (Color(0xFFFF7A7A), null),
+        (Color(0xFF7C7C7C), null),
+        (Color(0xFF136CFC), Color(0xFF2563EB)),
+      ]) {
+        final ok = MekaarColors.ensureContrastGradient(
+          safeCase.$1,
+          safeCase.$2,
+          canvasBg: MekaarColors.background,
+        );
+        expect(ok.meetsContrast, isTrue);
+        expect(ok.contentScrim, isNull);
+      }
+
+      // Komentar dokumentasi Keputusan 1A dan kedua syaratnya ada pada titik scrim
+      final colorsSrc = File('lib/core/constants/colors.dart').readAsStringSync();
+      expect(colorsSrc, contains('Keputusan 1A'));
+      expect(colorsSrc, contains('4,6:1'));
+      expect(colorsSrc, contains('pratinjau'));
+    });
+
+    testWidgets('T-A8 (Widget): pratinjau pemilih warna merender BubbleContentScrim identik dengan ChatBubble nyata', (
+      tester,
+    ) async {
+      const extremePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        outgoingColor1: 'FF00FF',
+        outgoingColor2: '00FF00',
+        incomingColor1: 'FF00FF',
+        incomingColor2: '00FF00',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(extremePref.toJson()),
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: const ChatThemeSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final previewScrims = tester
+          .widgetList<BubbleContentScrim>(find.byType(BubbleContentScrim))
+          .toList();
+      expect(previewScrims.length, greaterThanOrEqualTo(2));
+      final previewOutgoingScrim = previewScrims.last.scrimColor;
+      expect(previewOutgoingScrim, isNotNull);
+
+      // Render ChatBubble nyata dengan preferensi & tema yang sama
+      final msg = Message(
+        id: 'm_a8',
+        roomId: 'r_a8',
+        senderId: 'u_me',
+        content: 'Pesan uji scrim pratinjau',
+        type: MessageType.text,
+        createdAt: DateTime.utc(2026, 12, 12, 10, 0),
+        updatedAt: DateTime.utc(2026, 12, 12, 10, 0),
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: Scaffold(
+              body: ChatBubble(
+                message: msg,
+                isMe: true,
+                animateEntrance: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final bubbleScrims = tester
+          .widgetList<BubbleContentScrim>(find.byType(BubbleContentScrim))
+          .toList();
+      expect(bubbleScrims, isNotEmpty);
+      expect(bubbleScrims.first.scrimColor, equals(previewOutgoingScrim));
+
+      // Pastikan warna area teks efektif di preview memenuhi >= 4.6 pasca kuantisasi
+      final scrimQ = Color(previewOutgoingScrim!.toARGB32());
+      final resolved = MekaarColors.ensureContrastGradient(
+        const Color(0xFFFF00FF),
+        const Color(0xFF00FF00),
+        canvasBg: MekaarColors.background,
+      );
+      for (var i = 0; i <= 200; i++) {
+        final stopQ = Color(
+          Color.lerp(const Color(0xFFFF00FF), const Color(0xFF00FF00), i / 200.0)!.toARGB32(),
+        );
+        final blendedQ = Color(MekaarColors.compositeOver(scrimQ, stopQ).toARGB32());
+        expect(
+          MekaarColors.contrastRatio(resolved.ink, blendedQ),
+          greaterThanOrEqualTo(4.6),
         );
       }
     });
