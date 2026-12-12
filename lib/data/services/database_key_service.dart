@@ -29,6 +29,19 @@ enum VaultSpace {
       };
 }
 
+/// Hasil operasi migrasi/karantina kunci brankas legacy (B-5, B-6).
+class VaultKeyMigrationResult {
+  final int migratedOrQuarantinedCount;
+  final List<String> failedKeys;
+
+  const VaultKeyMigrationResult({
+    required this.migratedOrQuarantinedCount,
+    required this.failedKeys,
+  });
+
+  bool get complete => failedKeys.isEmpty;
+}
+
 /// Layanan terpusat untuk mengelola dan menurunkan kunci enkripsi database lokal (SQLCipher).
 ///
 /// Menyediakan:
@@ -420,59 +433,143 @@ class DatabaseKeyService {
     await _secureStorage.delete(key: '${_pinlessMasterVaultPinKey}_$resolvedUid');
   }
 
-  /// Memigrasikan salt brankas & material pinless legacy (unscoped) ke namespace
-  /// [userId] HANYA setelah kepemilikan tunggal [userId] terbukti.
-  Future<void> migrateLegacyVaultSecretsToUser(String userId) async {
-    final safeUid = _sanitizeUid(userId);
-    if (safeUid == null) return;
-
-    for (final space in VaultSpace.values) {
-      final legacyKey = switch (space) {
-        VaultSpace.master => _masterVaultSaltStorageKey,
-        VaultSpace.guest => _guestVaultSaltStorageKey,
-        VaultSpace.duress => _decoyVaultSaltStorageKey,
-      };
-      final scopedKey = '${legacyKey}_$safeUid';
-      try {
-        final legacyVal = await _secureStorage.read(key: legacyKey);
-        if (legacyVal != null && legacyVal.isNotEmpty) {
-          final existingScoped = await _secureStorage.read(key: scopedKey);
-          if (existingScoped == null || existingScoped.isEmpty) {
-            await _secureStorage.write(key: scopedKey, value: legacyVal);
+  /// Mengekstrak seluruh UID pemilik lain dari kunci secret brankas ter-scope (B-6).
+  static Set<String> extractOtherScopedSecretOwners(
+    Iterable<String> keys,
+    String currentUserId,
+  ) {
+    final safeCurrent = _sanitizeUid(currentUserId);
+    final others = <String>{};
+    const prefixes = <String>[
+      _pinlessMasterVaultPinKey,
+      _masterVaultSaltStorageKey,
+      _guestVaultSaltStorageKey,
+      _decoyVaultSaltStorageKey,
+    ];
+    for (final key in keys) {
+      for (final prefix in prefixes) {
+        final fullPrefix = '${prefix}_';
+        if (key.startsWith(fullPrefix)) {
+          final uid = key.substring(fullPrefix.length);
+          if (uid.isNotEmpty && uid != currentUserId && uid != safeCurrent) {
+            others.add(uid);
           }
-          await _secureStorage.delete(key: legacyKey);
         }
-      } catch (_) {}
-    }
-
-    final scopedPinless = '${_pinlessMasterVaultPinKey}_$safeUid';
-    try {
-      final legacyPinless = await _secureStorage.read(
-        key: _pinlessMasterVaultPinKey,
-      );
-      if (legacyPinless != null && legacyPinless.isNotEmpty) {
-        final existingScoped = await _secureStorage.read(key: scopedPinless);
-        if (existingScoped == null || existingScoped.isEmpty) {
-          await _secureStorage.write(key: scopedPinless, value: legacyPinless);
-        }
-        await _secureStorage.delete(key: _pinlessMasterVaultPinKey);
       }
-    } catch (_) {}
+    }
+    return others;
   }
 
-  /// Membersihkan material legacy unscoped (pinless & salt) bila kepemilikan tidak terbukti.
-  Future<void> clearUnscopedLegacyVaultSecrets() async {
-    for (final key in const [
+  /// Apakah masih terdapat salt atau pinless secret legacy (unscoped / karantina).
+  Future<bool> hasAnyUnscopedOrQuarantinedVaultSecrets() async {
+    for (final base in const [
       _pinlessMasterVaultPinKey,
       _masterVaultSaltStorageKey,
       _guestVaultSaltStorageKey,
       _decoyVaultSaltStorageKey,
     ]) {
-      try {
-        await _secureStorage.delete(key: key);
-      } catch (_) {}
+      for (final candidate in [base, 'legacy_quarantine__$base']) {
+        final v = await _secureStorage.read(key: candidate);
+        if (v != null && v.isNotEmpty) return true;
+      }
     }
+    return false;
   }
+
+  /// Memigrasikan salt brankas & material pinless legacy (unscoped atau karantina)
+  /// ke namespace [userId] HANYA setelah kepemilikan [userId] terbukti (B-5, B-6).
+  /// Memverifikasi pasca-kondisi setiap kunci sebelum menghapus sumbernya.
+  Future<VaultKeyMigrationResult> migrateLegacyVaultSecretsToUser(
+    String userId,
+  ) async {
+    final safeUid = _sanitizeUid(userId);
+    if (safeUid == null) {
+      return const VaultKeyMigrationResult(
+        migratedOrQuarantinedCount: 0,
+        failedKeys: ['invalid_user_id'],
+      );
+    }
+
+    var count = 0;
+    final failed = <String>[];
+
+    const bases = <String>[
+      _masterVaultSaltStorageKey,
+      _guestVaultSaltStorageKey,
+      _decoyVaultSaltStorageKey,
+      _pinlessMasterVaultPinKey,
+    ];
+
+    for (final base in bases) {
+      final scopedKey = '${base}_$safeUid';
+      for (final srcKey in <String>['legacy_quarantine__$base', base]) {
+        try {
+          final srcVal = await _secureStorage.read(key: srcKey);
+          if (srcVal == null || srcVal.isEmpty) continue;
+          final existingScoped = await _secureStorage.read(key: scopedKey);
+          if (existingScoped == null || existingScoped.isEmpty) {
+            await _secureStorage.write(key: scopedKey, value: srcVal);
+            final verify = await _secureStorage.read(key: scopedKey);
+            if (verify != srcVal) {
+              failed.add(srcKey);
+              continue;
+            }
+          }
+          await _secureStorage.delete(key: srcKey);
+          count++;
+        } catch (_) {
+          failed.add(srcKey);
+        }
+      }
+    }
+
+    return VaultKeyMigrationResult(
+      migratedOrQuarantinedCount: count,
+      failedKeys: List<String>.unmodifiable(failed),
+    );
+  }
+
+  /// Mengarantina utuh secret brankas unscoped ke namespace `legacy_quarantine__*`
+  /// agar akun baru tidak dapat membacanya namun pemilik sah tetap dapat memulihkan (B-5).
+  Future<VaultKeyMigrationResult> quarantineUnscopedLegacyVaultSecrets() async {
+    var count = 0;
+    final failed = <String>[];
+
+    for (final base in const [
+      _pinlessMasterVaultPinKey,
+      _masterVaultSaltStorageKey,
+      _guestVaultSaltStorageKey,
+      _decoyVaultSaltStorageKey,
+    ]) {
+      final quarantineKey = 'legacy_quarantine__$base';
+      try {
+        final legacyVal = await _secureStorage.read(key: base);
+        if (legacyVal == null || legacyVal.isEmpty) continue;
+        final existingQuarantine = await _secureStorage.read(key: quarantineKey);
+        if (existingQuarantine == null || existingQuarantine.isEmpty) {
+          await _secureStorage.write(key: quarantineKey, value: legacyVal);
+          final verify = await _secureStorage.read(key: quarantineKey);
+          if (verify != legacyVal) {
+            failed.add(base);
+            continue;
+          }
+        }
+        await _secureStorage.delete(key: base);
+        count++;
+      } catch (_) {
+        failed.add(base);
+      }
+    }
+
+    return VaultKeyMigrationResult(
+      migratedOrQuarantinedCount: count,
+      failedKeys: List<String>.unmodifiable(failed),
+    );
+  }
+
+  /// Alias karantina aman untuk memindahkan secret legacy unscoped tanpa menghapus nilainya.
+  Future<VaultKeyMigrationResult> clearUnscopedLegacyVaultSecrets() =>
+      quarantineUnscopedLegacyVaultSecrets();
 
   /// Menghapus seluruh salt & pinless secret milik [userId] saat penghapusan akun (T-E3-4, B-7).
   Future<void> wipeScopedSecretsForUser(String userId) async {

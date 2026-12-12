@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/services.dart' show MissingPluginException;
 import 'package:logger/logger.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_sqlcipher/sqflite.dart';
@@ -10,6 +11,23 @@ import 'aegis_shredder_service.dart';
 import 'aegis_stream_cipher_service.dart';
 import 'database_key_service.dart';
 import 'supabase_service.dart';
+
+/// Hasil migrasi/karantina berkas DB SQLCipher & `.aegis` legacy (B-5, B-6).
+class VaultLegacyMigrationResult {
+  final int migratedDbCount;
+  final int migratedFilesCount;
+  final List<String> skippedExistingDestinations;
+  final List<String> failedPaths;
+
+  const VaultLegacyMigrationResult({
+    required this.migratedDbCount,
+    required this.migratedFilesCount,
+    required this.skippedExistingDestinations,
+    required this.failedPaths,
+  });
+
+  bool get complete => failedPaths.isEmpty && skippedExistingDestinations.isEmpty;
+}
 
 /// Hasil penghapusan brankas per-UID agar kegagalan parsial terlaporkan (B-7).
 class VaultWipeResult {
@@ -54,6 +72,12 @@ class LocalVaultDatabase {
 
   @visibleForTesting
   String? Function()? sessionUserIdResolverForTest;
+
+  @visibleForTesting
+  String? databasesDirPathForTest;
+
+  @visibleForTesting
+  String? appDocsDirPathForTest;
 
   @visibleForTesting
   void setActiveUserIdForTest(String? uid) {
@@ -547,93 +571,328 @@ class LocalVaultDatabase {
     return updated;
   }
 
-  /// Memigrasikan berkas DB SQLCipher legacy (`mekaar_vault*.db`) & direktori
-  /// `.aegis` unscoped (`vault_files/{master,guest,duress}`) ke ruang ter-scope
-  /// milik [userId] HANYA setelah kepemilikan tunggal akun terverifikasi (T-E3-4).
-  Future<void> migrateLegacyVaultForVerifiedOwner(
-    String userId, {
+  Future<String> _resolveDbDir([String? override]) async =>
+      override ?? databasesDirPathForTest ?? await getDatabasesPath();
+
+  Future<String> _resolveAppDocsDir([String? override]) async =>
+      override ??
+      appDocsDirPathForTest ??
+      (await getApplicationDocumentsDirectory()).path;
+
+  /// Mengumpulkan seluruh pemilik UID yang sudah memiliki DB/direktori brankas
+  /// ter-scope pada sistem berkas lokal (B-6). Melempar jika direktori gagal dipindai.
+  Future<Set<String>> listScopedVaultOwnerIds({
     String? databasesDirPath,
     String? appDocsDirPath,
   }) async {
-    final safeUid = sanitizeUserId(userId);
-    if (safeUid == null) return;
+    final owners = <String>{};
+    final dbPath = await _resolveDbDir(databasesDirPath);
+    final dbDir = Directory(dbPath);
+    if (await dbDir.exists()) {
+      await for (final entity in dbDir.list(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = entity.uri.pathSegments.isNotEmpty
+            ? entity.uri.pathSegments.last
+            : entity.path.split(Platform.pathSeparator).last;
+        for (final prefix in const [
+          'mekaar_vault_guest_',
+          'mekaar_vault_decoy_',
+          'mekaar_vault_',
+        ]) {
+          if (name.startsWith(prefix) && name.endsWith('.db')) {
+            final candidate = name.substring(
+              prefix.length,
+              name.length - '.db'.length,
+            );
+            if (candidate.isNotEmpty &&
+                candidate != 'guest' &&
+                candidate != 'decoy') {
+              owners.add(candidate);
+            }
+            break;
+          }
+        }
+      }
+    }
+
+    final resolvedAppDocs = await _resolveAppDocsDir(appDocsDirPath);
+    final vaultFilesRoot = Directory('$resolvedAppDocs/vault_files');
+    if (await vaultFilesRoot.exists()) {
+      await for (final entity in vaultFilesRoot.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final dirName = entity.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ??
+            entity.path.split(Platform.pathSeparator).last;
+        if (dirName.isNotEmpty &&
+            dirName != 'master' &&
+            dirName != 'guest' &&
+            dirName != 'duress' &&
+            dirName != '.legacy_quarantine') {
+          owners.add(dirName);
+        }
+      }
+    }
+
+    return owners;
+  }
+
+  /// Apakah ada berkas DB / folder `.aegis` legacy aktif ataupun di karantina (B-5).
+  Future<bool> hasAnyUnscopedOrQuarantinedLegacyVault({
+    String? databasesDirPath,
+    String? appDocsDirPath,
+  }) async {
+    final dbPath = await _resolveDbDir(databasesDirPath);
+    for (final space in VaultSpace.values) {
+      if (await File('$dbPath/${space.dbFileName}').exists()) return true;
+      if (await File('$dbPath/legacy_vault_quarantine/${space.dbFileName}').exists()) {
+        return true;
+      }
+    }
+
+    final resolvedAppDocs = await _resolveAppDocsDir(appDocsDirPath);
+    for (final space in VaultSpace.values) {
+      for (final dir in [
+        Directory('$resolvedAppDocs/vault_files/${space.folderName}'),
+        Directory('$resolvedAppDocs/vault_files/.legacy_quarantine/${space.folderName}'),
+      ]) {
+        if (await dir.exists() && !(await dir.list(followLinks: false).isEmpty)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _moveFileVerified(
+    File src,
+    File dst,
+    List<String> skippedExistingDestinations,
+    List<String> failedPaths,
+  ) async {
+    if (!await src.exists()) return false;
+    if (await dst.exists()) {
+      skippedExistingDestinations.add(dst.path);
+      return false;
+    }
+    try {
+      await dst.parent.create(recursive: true);
+      final srcLen = await src.length();
+      try {
+        await src.rename(dst.path);
+      } catch (_) {
+        await src.copy(dst.path);
+        final dstLen = await dst.length();
+        if (dstLen != srcLen) {
+          failedPaths.add(src.path);
+          return false;
+        }
+        await src.delete();
+      }
+      if (!await dst.exists()) {
+        failedPaths.add(dst.path);
+        return false;
+      }
+      return true;
+    } catch (e) {
+      _logger.w('Gagal memindahkan berkas brankas ${src.path} -> ${dst.path}: $e');
+      failedPaths.add(src.path);
+      return false;
+    }
+  }
+
+  /// Mengarantina utuh DB SQLCipher & `.aegis` legacy unscoped ke area karantina
+  /// saat login pengguna lain (tidak menghapus dan tidak menimpa data ada) (B-5).
+  Future<VaultLegacyMigrationResult> quarantineLegacyVault({
+    String? databasesDirPath,
+    String? appDocsDirPath,
+  }) async {
+    var movedDb = 0;
+    var movedFiles = 0;
+    final skippedExisting = <String>[];
+    final failedPaths = <String>[];
 
     try {
       await close();
     } catch (_) {}
 
     try {
-      final dbPath = databasesDirPath ?? await getDatabasesPath();
+      final dbPath = await _resolveDbDir(databasesDirPath);
+      final qDbDir = Directory('$dbPath/legacy_vault_quarantine');
       for (final space in VaultSpace.values) {
-        final legacyDbPath = '$dbPath/${space.dbFileName}';
-        final scopedDbPath = '$dbPath/${scopedDbFileName(space, userId)}';
-        final legacyDbFile = File(legacyDbPath);
-        final scopedDbFile = File(scopedDbPath);
-        if (!await scopedDbFile.exists() && await legacyDbFile.exists()) {
-          for (final suffix in const ['', '-wal', '-shm', '-journal']) {
-            final src = File('$legacyDbPath$suffix');
-            final dst = File('$scopedDbPath$suffix');
-            if (await src.exists() && !await dst.exists()) {
-              try {
-                await src.rename(dst.path);
-              } catch (_) {
-                await src.copy(dst.path);
-                await src.delete();
-              }
-            }
-          }
+        final srcBase = '$dbPath/${space.dbFileName}';
+        final dstBase = '${qDbDir.path}/${space.dbFileName}';
+        var spaceMoved = false;
+        for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+          final moved = await _moveFileVerified(
+            File('$srcBase$suffix'),
+            File('$dstBase$suffix'),
+            skippedExisting,
+            failedPaths,
+          );
+          if (moved && suffix.isEmpty) spaceMoved = true;
         }
+        if (spaceMoved) movedDb++;
       }
+    } on MissingPluginException {
+      rethrow;
     } catch (e) {
-      _logger.w('Gagal migrasi DB brankas legacy untuk $safeUid: $e');
+      _logger.w('Gagal mengarantina DB brankas legacy: $e');
+      failedPaths.add('quarantine_db');
     }
 
     try {
-      final resolvedAppDocs =
-          appDocsDirPath ?? (await getApplicationDocumentsDirectory()).path;
+      final resolvedAppDocs = await _resolveAppDocsDir(appDocsDirPath);
       for (final space in VaultSpace.values) {
-        final legacyDir = Directory(
-          '$resolvedAppDocs/vault_files/${space.folderName}',
-        );
+        final legacyDir = Directory('$resolvedAppDocs/vault_files/${space.folderName}');
         if (!await legacyDir.exists()) continue;
-
-        final scopedDir = Directory(
-          scopedVaultFilesPath(resolvedAppDocs, space, userId),
+        final qDir = Directory(
+          '$resolvedAppDocs/vault_files/.legacy_quarantine/${space.folderName}',
         );
-        if (!await scopedDir.exists()) {
-          await scopedDir.create(recursive: true);
-        }
+        await qDir.create(recursive: true);
 
-        await for (final entity in legacyDir.list(
-          recursive: false,
-          followLinks: false,
-        )) {
+        await for (final entity in legacyDir.list(recursive: false, followLinks: false)) {
           if (entity is File) {
-            final fileName =
-                entity.uri.pathSegments.isNotEmpty
-                    ? entity.uri.pathSegments.last
-                    : entity.path.split(Platform.pathSeparator).last;
-            final dstPath = '${scopedDir.path}/$fileName';
-            if (!await File(dstPath).exists()) {
-              try {
-                await entity.rename(dstPath);
-              } catch (_) {
-                await entity.copy(dstPath);
-                await entity.delete();
-              }
-            }
+            final fileName = entity.uri.pathSegments.isNotEmpty
+                ? entity.uri.pathSegments.last
+                : entity.path.split(Platform.pathSeparator).last;
+            final moved = await _moveFileVerified(
+              entity,
+              File('${qDir.path}/$fileName'),
+              skippedExisting,
+              failedPaths,
+            );
+            if (moved) movedFiles++;
           }
         }
-
         try {
           if (await legacyDir.list(followLinks: false).isEmpty) {
             await legacyDir.delete();
           }
         } catch (_) {}
       }
+    } on MissingPluginException {
+      rethrow;
+    } catch (e) {
+      _logger.w('Gagal mengarantina berkas .aegis legacy: $e');
+      failedPaths.add('quarantine_files');
+    }
+
+    return VaultLegacyMigrationResult(
+      migratedDbCount: movedDb,
+      migratedFilesCount: movedFiles,
+      skippedExistingDestinations: List<String>.unmodifiable(skippedExisting),
+      failedPaths: List<String>.unmodifiable(failedPaths),
+    );
+  }
+
+  /// Memigrasikan berkas DB SQLCipher legacy & karantina (`mekaar_vault*.db`)
+  /// beserta `.aegis` unscoped ke ruang ter-scope milik [userId] HANYA setelah
+  /// kepemilikan akun terverifikasi (T-E3-4, B-5, B-6).
+  Future<VaultLegacyMigrationResult> migrateLegacyVaultForVerifiedOwner(
+    String userId, {
+    String? databasesDirPath,
+    String? appDocsDirPath,
+  }) async {
+    final safeUid = sanitizeUserId(userId);
+    if (safeUid == null) {
+      return const VaultLegacyMigrationResult(
+        migratedDbCount: 0,
+        migratedFilesCount: 0,
+        skippedExistingDestinations: [],
+        failedPaths: ['invalid_user_id'],
+      );
+    }
+
+    var movedDb = 0;
+    var movedFiles = 0;
+    final skippedExisting = <String>[];
+    final failedPaths = <String>[];
+
+    try {
+      await close();
+    } catch (_) {}
+
+    try {
+      final dbPath = await _resolveDbDir(databasesDirPath);
+      for (final space in VaultSpace.values) {
+        final scopedDbPath = '$dbPath/${scopedDbFileName(space, userId)}';
+        for (final sourceBase in <String>[
+          '$dbPath/legacy_vault_quarantine/${space.dbFileName}',
+          '$dbPath/${space.dbFileName}',
+        ]) {
+          var spaceMoved = false;
+          for (final suffix in const ['', '-wal', '-shm', '-journal']) {
+            final moved = await _moveFileVerified(
+              File('$sourceBase$suffix'),
+              File('$scopedDbPath$suffix'),
+              skippedExisting,
+              failedPaths,
+            );
+            if (moved && suffix.isEmpty) spaceMoved = true;
+          }
+          if (spaceMoved) movedDb++;
+        }
+      }
+    } on MissingPluginException {
+      rethrow;
+    } catch (e) {
+      _logger.w('Gagal migrasi DB brankas legacy untuk $safeUid: $e');
+      failedPaths.add('migrate_db:$safeUid');
+    }
+
+    try {
+      final resolvedAppDocs = await _resolveAppDocsDir(appDocsDirPath);
+      for (final space in VaultSpace.values) {
+        final scopedDir = Directory(
+          scopedVaultFilesPath(resolvedAppDocs, space, userId),
+        );
+        for (final sourceDir in <Directory>[
+          Directory('$resolvedAppDocs/vault_files/.legacy_quarantine/${space.folderName}'),
+          Directory('$resolvedAppDocs/vault_files/${space.folderName}'),
+        ]) {
+          if (!await sourceDir.exists()) continue;
+          if (!await scopedDir.exists()) {
+            await scopedDir.create(recursive: true);
+          }
+
+          await for (final entity in sourceDir.list(
+            recursive: false,
+            followLinks: false,
+          )) {
+            if (entity is File) {
+              final fileName =
+                  entity.uri.pathSegments.isNotEmpty
+                      ? entity.uri.pathSegments.last
+                      : entity.path.split(Platform.pathSeparator).last;
+              final moved = await _moveFileVerified(
+                entity,
+                File('${scopedDir.path}/$fileName'),
+                skippedExisting,
+                failedPaths,
+              );
+              if (moved) movedFiles++;
+            }
+          }
+
+          try {
+            if (await sourceDir.list(followLinks: false).isEmpty) {
+              await sourceDir.delete();
+            }
+          } catch (_) {}
+        }
+      }
+    } on MissingPluginException {
+      rethrow;
     } catch (e) {
       _logger.w('Gagal migrasi berkas .aegis legacy untuk $safeUid: $e');
+      failedPaths.add('migrate_files:$safeUid');
     }
+
+    return VaultLegacyMigrationResult(
+      migratedDbCount: movedDb,
+      migratedFilesCount: movedFiles,
+      skippedExistingDestinations: List<String>.unmodifiable(skippedExisting),
+      failedPaths: List<String>.unmodifiable(failedPaths),
+    );
   }
 
   /// Menghapus seluruh berkas database SQLCipher brankas (Master, Guest, Duress)

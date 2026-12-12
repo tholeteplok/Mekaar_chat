@@ -67,11 +67,13 @@ class _FakeFunctionsClient extends Fake implements FunctionsClient {
     Future<void>? abortSignal,
   }) async {
     if (functionName == 'login-with-username') {
+      final username = (body is Map ? body['username'] as String? : null) ?? 'user_b';
+      final token = username == 'user_a' ? 'refresh_token_uidA' : 'refresh_token_uidB';
       return FunctionResponse(
         status: 200,
         data: {
           'session': {
-            'refresh_token': 'refresh_token_uidB',
+            'refresh_token': token,
           },
         },
       );
@@ -91,10 +93,11 @@ class _FakeGoTrueClient extends Fake implements GoTrueClient {
     String refreshToken, {
     String? accessToken,
   }) async {
+    final isA = refreshToken == 'refresh_token_uidA';
     _currentUser = User(
-      id: 'uidB',
+      id: isA ? 'uidA' : 'uidB',
       appMetadata: const {'provider': 'email'},
-      userMetadata: const {'username': 'user_b'},
+      userMetadata: {'username': isA ? 'user_a' : 'user_b'},
       aud: 'authenticated',
       createdAt: '2026-12-12T00:00:00Z',
     );
@@ -428,6 +431,182 @@ void main() {
       expect(
         await MekaarSecureStorage.instance.read(key: 'vault_pinless_master_unlock_v1_uidB'),
         isNotNull,
+      );
+    });
+
+    test('B-5 regresi: B login duluan pasca-upgrade, A kemudian memulihkan vault legacy utuh', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_b5_quarantine_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.databasesDirPathForTest = null;
+        LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+
+      final dbDir = Directory('${tmpRoot.path}/dbs')..createSync(recursive: true);
+      final appDocsDir = Directory('${tmpRoot.path}/docs')..createSync(recursive: true);
+      LocalVaultDatabase.instance.databasesDirPathForTest = dbDir.path;
+      LocalVaultDatabase.instance.appDocsDirPathForTest = appDocsDir.path;
+
+      // Material legacy A tertanam lengkap (PIN, duress, salt, pinless, DB, .aegis)
+      final legacyAegisDir = Directory('${appDocsDir.path}/vault_files/master')
+        ..createSync(recursive: true);
+      final legacyFile = File('${legacyAegisDir.path}/recovery_doc.aegis')
+        ..writeAsBytesSync([11, 22, 33, 44]);
+      final legacyDb = File('${dbDir.path}/mekaar_vault.db')
+        ..writeAsBytesSync([99, 88, 77]);
+
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'duress_pin_hash': 'saltD:hashD',
+        'e2ee_identity_private_v1_uidA': 'privA',
+        'vault_pinless_master_unlock_v1': '{"db_key":"kA","aegis_key_b64":"aA"}',
+        'sqlcipher_vault_master_salt_v2': 'c2FsdEE=',
+      });
+      SharedPreferences.setMockInitialValues({
+        'has_pin_set': true,
+        'cached_profile_uidA': '{"id":"uidA"}',
+        'mekaar_vault_pin_lock_enabled': false,
+      });
+
+      // 1. Akun B login duluan lewat alur login publik
+      final repoB = AuthRepository(_FakeSupabaseService(null, _FakeSupabaseClient()));
+      final userB = await repoB.signInWithUsernameOrEmail('user_b', 'PassB123!');
+      expect(userB?.id, equals('uidB'));
+
+      // B tidak pernah membaca material A; material legacy dikarantina utuh (bukan dihapus!)
+      final storage = MekaarSecureStorage.instance;
+      expect(await repoB.isPINSet(), isFalse);
+      expect(await storage.read(key: 'pin_hash'), isNull);
+      expect(await storage.read(key: 'pin_hash_uidB'), isNull);
+      expect(await storage.read(key: 'legacy_quarantine__pin_hash'), equals('saltA:hashA'));
+      expect(await storage.read(key: 'legacy_quarantine__duress_pin_hash'), equals('saltD:hashD'));
+      expect(
+        await storage.read(key: 'legacy_quarantine__vault_pinless_master_unlock_v1'),
+        equals('{"db_key":"kA","aegis_key_b64":"aA"}'),
+      );
+      expect(legacyDb.existsSync(), isFalse);
+      expect(legacyFile.existsSync(), isFalse);
+      expect(File('${dbDir.path}/legacy_vault_quarantine/mekaar_vault.db').existsSync(), isTrue);
+      expect(File('${appDocsDir.path}/vault_files/.legacy_quarantine/master/recovery_doc.aegis').existsSync(), isTrue);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('last_local_auth_user_id'), equals('uidB'));
+      expect(prefs.getString('legacy_vault_migration_status'), equals('quarantined'));
+
+      // 2. Pemilik sah (A) login berikutnya lewat alur login publik -> memulihkan seluruh vault utuh
+      final repoA = AuthRepository(_FakeSupabaseService(null, _FakeSupabaseClient()));
+      final userA = await repoA.signInWithUsernameOrEmail('user_a', 'PassA123!');
+      expect(userA?.id, equals('uidA'));
+
+      expect(await repoA.isPINSet(), isTrue);
+      expect(await storage.read(key: 'pin_hash_uidA'), equals('saltA:hashA'));
+      expect(await storage.read(key: 'duress_pin_hash_uidA'), equals('saltD:hashD'));
+      expect(await storage.read(key: 'sqlcipher_vault_master_salt_v2_uidA'), equals('c2FsdEE='));
+      expect(
+        await storage.read(key: 'vault_pinless_master_unlock_v1_uidA'),
+        equals('{"db_key":"kA","aegis_key_b64":"aA"}'),
+      );
+      expect(
+        File('${dbDir.path}/${LocalVaultDatabase.scopedDbFileName(VaultSpace.master, 'uidA')}').existsSync(),
+        isTrue,
+      );
+      expect(
+        File('${LocalVaultDatabase.scopedVaultFilesPath(appDocsDir.path, VaultSpace.master, 'uidA')}/recovery_doc.aegis').existsSync(),
+        isTrue,
+      );
+      expect(await storage.read(key: 'legacy_quarantine__pin_hash'), isNull);
+      expect(prefs.getString('legacy_vault_migration_status'), equals('migrated'));
+      expect(prefs.getString('last_local_auth_user_id'), equals('uidA'));
+    });
+
+    test('B-6: cache-B-saja tanpa jejak A & error readAll() menghasilkan karantina (tidak bermigrasi ke pengklaim)', () async {
+      // 1. Cache profil uidB saja tanpa bukti kriptografis/E2EE -> unknown -> dikarantina
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'vault_pinless_master_unlock_v1': '{"db_key":"kA","aegis_key_b64":"aA"}',
+      });
+      SharedPreferences.setMockInitialValues({
+        'cached_profile_uidB': '{"id":"uidB"}',
+        'has_pin_set': true,
+      });
+
+      final repoB = AuthRepository(_FakeSupabaseService('uidB'));
+      await repoB.clearStaleLocalStateIfUserChanged('uidB');
+
+      final storage = MekaarSecureStorage.instance;
+      expect(await repoB.isPINSet(), isFalse);
+      expect(await storage.read(key: 'pin_hash_uidB'), isNull);
+      expect(await storage.read(key: 'legacy_quarantine__pin_hash'), equals('saltA:hashA'));
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('legacy_vault_migration_status'), equals('quarantined'));
+
+      // 2. Error saat readAll() meskipun E2EE uidA ada -> fail-closed unknown -> tidak migrasi, status tertahan karantina
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'e2ee_identity_private_v1_uidA': 'privA',
+      });
+      SharedPreferences.setMockInitialValues({'has_pin_set': true});
+
+      final repoAWithError = AuthRepository(_FakeSupabaseService('uidA'))
+        ..secureReadAllForTest = () async => throw Exception('Keystore locked');
+      await repoAWithError.clearStaleLocalStateIfUserChanged('uidA');
+
+      final prefs2 = await SharedPreferences.getInstance();
+      expect(await storage.read(key: 'pin_hash_uidA'), isNull);
+      expect(await storage.read(key: 'legacy_quarantine__pin_hash'), equals('saltA:hashA'));
+      expect(prefs2.getString('legacy_vault_migration_status'), equals('quarantined'));
+
+      // Login berikutnya saat Keystore pulih -> mengulang & memulihkan material uidA tuntas
+      final repoARecovered = AuthRepository(_FakeSupabaseService('uidA'));
+      await repoARecovered.clearStaleLocalStateIfUserChanged('uidA');
+      expect(await storage.read(key: 'pin_hash_uidA'), equals('saltA:hashA'));
+      expect(await storage.read(key: 'legacy_quarantine__pin_hash'), isNull);
+      expect(prefs2.getString('legacy_vault_migration_status'), equals('migrated'));
+    });
+
+    test('B-6: konflik tujuan DB/berkas sudah ada melaporkan skippedExistingDestinations & tidak menandai migrated diam-diam', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_b6_collision_');
+      addTearDown(() async {
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+
+      final dbDir = Directory('${tmpRoot.path}/dbs')..createSync(recursive: true);
+      final appDocsDir = Directory('${tmpRoot.path}/docs')..createSync(recursive: true);
+
+      // Siapkan DB tujuan uidA SUDAH ADA sekaligus legacy mekaar_vault.db masih ada
+      final existingScopedDb = File(
+        '${dbDir.path}/${LocalVaultDatabase.scopedDbFileName(VaultSpace.master, 'uidA')}',
+      )..writeAsBytesSync([1, 1, 1]);
+      final remainingLegacyDb = File('${dbDir.path}/mekaar_vault.db')
+        ..writeAsBytesSync([2, 2, 2]);
+
+      final res = await LocalVaultDatabase.instance.migrateLegacyVaultForVerifiedOwner(
+        'uidA',
+        databasesDirPath: dbDir.path,
+        appDocsDirPath: appDocsDir.path,
+      );
+
+      expect(res.complete, isFalse);
+      expect(res.skippedExistingDestinations, contains(existingScopedDb.path));
+      expect(remainingLegacyDb.existsSync(), isTrue);
+      expect(existingScopedDb.existsSync(), isTrue);
+    });
+
+    test('Struktural B-5: setPIN tidak menyentuh legacy_vault_migration_status & penulis tunggal hanya clearStale/recover', () {
+      final src = File('lib/data/repositories/auth_repository.dart').readAsStringSync();
+      final setPinIdx = src.indexOf('Future<void> setPIN(String pin)');
+      final hasLegacyIdx = src.indexOf('Future<bool> hasLegacyUnsaltedPinHash()');
+      final setPinBody = src.substring(setPinIdx, hasLegacyIdx);
+      expect(setPinBody, isNot(contains('_kLegacyMigrationStatusKey')));
+      expect(setPinBody, isNot(contains('_writeLegacyMigrationStatus')));
+      expect(
+        RegExp(r'_writeLegacyMigrationStatus\s*\(').allMatches(src).length,
+        lessThanOrEqualTo(5),
       );
     });
   });

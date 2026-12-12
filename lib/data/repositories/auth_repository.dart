@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:isolate';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'dart:math' as math;
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -29,9 +30,18 @@ enum SuspendedPinGateDecision {
   blockVerificationError,
 }
 
+enum LegacyOwnershipProof {
+  proven,
+  conflict,
+  unknown,
+}
+
 class AuthRepository {
   final SupabaseService _supabaseService;
   final FlutterSecureStorage _secureStorage = MekaarSecureStorage.instance;
+
+  @visibleForTesting
+  Future<Map<String, String>> Function()? secureReadAllForTest;
 
   AuthRepository(this._supabaseService);
 
@@ -903,6 +913,8 @@ class AuthRepository {
   static const _kHasPinSetPrefix = 'has_pin_set_';
   static const _kHasPinSetKey = 'has_pin_set';
   static const _kLastLocalAuthUserKey = 'last_local_auth_user_id';
+  static const _kLegacyMigrationStatusKey = 'legacy_vault_migration_status';
+  static const _kLegacyQuarantinePrefix = 'legacy_quarantine__';
 
   String _scopedKey(String baseKey, [String? userId]) {
     final uid = userId ?? _supabaseService.currentUserId;
@@ -941,16 +953,20 @@ class AuthRepository {
     return null;
   }
 
+  Future<void> _writeLegacyMigrationStatus(
+    SharedPreferences prefs,
+    String status,
+  ) async {
+    await prefs.setString(_kLegacyMigrationStatusKey, status);
+  }
+
   /// Menghapus atau memigrasikan residu PIN, mode buka kunci, brankas, & cache
-  /// sesi lama dengan pembuktian kepemilikan ketat (PM-09, T-E3-3, T-E3-4).
+  /// sesi lama dengan pembuktian kepemilikan 3-keadaan & karantina utuh (PM-09, T-E3-3, T-E3-4, B-5, B-6).
   ///
-  /// - Saat `last_local_auth_user_id` kosong (skenario upgrade pra-per-UID):
-  ///   material legacy HANYA dimigrasikan ke `<newUserId>` apabila kepemilikan
-  ///   tunggal [newUserId] terbukti (ada jejak profil/kunci E2EE milik [newUserId]
-  ///   atau sesi aktif cold-start, DAN tidak ada jejak UID lain di perangkat).
-  ///   Jika tidak terbukti atau konflik dengan akun lain, material legacy
-  ///   diperlakukan sebagai asing/tercemar dan dibersihkan sebelum menyimpan
-  ///   `last_local_auth_user_id = newUserId`.
+  /// Status migrasi legacy (`legacy_vault_migration_status`) terpisah dari penanda
+  /// login terakhir (`last_local_auth_user_id`). Selama material legacy atau karantina
+  /// masih ada, login berikutnya mengevaluasi ulang kepemilikan secara idempoten;
+  /// pada `conflict`/`unknown`, material dikarantina utuh tanpa dihapus atau ditimpa.
   Future<void> clearStaleLocalStateIfUserChanged(
     String newUserId, {
     bool isExistingColdSession = false,
@@ -973,94 +989,11 @@ class AuthRepository {
       final prefs = await SharedPreferences.getInstance();
       final prevUserId = prefs.getString(_kLastLocalAuthUserKey);
 
-      if (prevUserId == null || prevUserId.isEmpty) {
-        final hasOwnProof = await _hasSoleLegacyOwnershipProof(
-          prefs: prefs,
-          userId: newUserId,
-          isExistingColdSession: isExistingColdSession,
-        );
-        if (hasOwnProof) {
-          for (final base in legacySecureKeys) {
-            try {
-              final legacyVal = await _secureStorage
-                  .read(key: base)
-                  .timeout(const Duration(seconds: 1));
-              if (legacyVal != null && legacyVal.isNotEmpty) {
-                final scopedKey = _scopedKey(base, newUserId);
-                final existingScoped = await _secureStorage
-                    .read(key: scopedKey)
-                    .timeout(const Duration(seconds: 1));
-                if (existingScoped == null || existingScoped.isEmpty) {
-                  await _secureStorage
-                      .write(key: scopedKey, value: legacyVal)
-                      .timeout(const Duration(seconds: 1));
-                }
-              }
-              await _secureStorage
-                  .delete(key: base)
-                  .timeout(const Duration(seconds: 1));
-            } catch (_) {}
-          }
-
-          if (prefs.containsKey(_kHasPinSetKey) &&
-              !prefs.containsKey('$_kHasPinSetPrefix$newUserId')) {
-            final legacyHasPin = prefs.getBool(_kHasPinSetKey);
-            if (legacyHasPin != null) {
-              await prefs.setBool('$_kHasPinSetPrefix$newUserId', legacyHasPin);
-            }
-          }
-          await prefs.remove(_kHasPinSetKey);
-
-          const vaultLockBase = 'mekaar_vault_pin_lock_enabled';
-          if (prefs.containsKey(vaultLockBase) &&
-              !prefs.containsKey('${vaultLockBase}_$newUserId')) {
-            final legacyVaultLock = prefs.getBool(vaultLockBase);
-            if (legacyVaultLock != null) {
-              await prefs.setBool(
-                '${vaultLockBase}_$newUserId',
-                legacyVaultLock,
-              );
-            }
-          }
-          await prefs.remove(vaultLockBase);
-
-          try {
-            await DatabaseKeyService.instance.migrateLegacyVaultSecretsToUser(
-              newUserId,
-            );
-          } catch (_) {}
-          try {
-            await LocalVaultDatabase.instance
-                .migrateLegacyVaultForVerifiedOwner(newUserId);
-          } catch (_) {}
-        } else {
-          // Kepemilikan tidak terbukti atau konflik dengan akun lain -> bersihkan
-          // material unscoped agar akun baru tidak mewarisi PIN/vault asing.
-          for (final key in legacySecureKeys) {
-            try {
-              await _secureStorage
-                  .delete(key: key)
-                  .timeout(const Duration(seconds: 1));
-            } catch (_) {}
-          }
-          await prefs.remove(_kHasPinSetKey);
-          await prefs.remove('mekaar_vault_pin_lock_enabled');
-          try {
-            await DatabaseKeyService.instance.clearUnscopedLegacyVaultSecrets();
-          } catch (_) {}
-        }
-        await prefs.setString(_kLastLocalAuthUserKey, newUserId);
-        return;
-      }
-
-      if (prevUserId != newUserId) {
-        for (final key in legacySecureKeys) {
-          try {
-            await _secureStorage
-                .delete(key: key)
-                .timeout(const Duration(seconds: 1));
-          } catch (_) {}
-        }
+      // 1. Jika akun berganti, bersihkan sesi runtime & cache akun sebelumnya
+      //    tanpa pernah membuang material karantina legacy.
+      if (prevUserId != null &&
+          prevUserId.isNotEmpty &&
+          prevUserId != newUserId) {
         for (final prevScoped in [
           _scopedKey('last_unlock_mode', prevUserId),
           _scopedKey('last_unlock_was_duress', prevUserId),
@@ -1072,7 +1005,6 @@ class AuthRepository {
                 .timeout(const Duration(seconds: 1));
           } catch (_) {}
         }
-        await prefs.remove(_kHasPinSetKey);
         E2eeService.instance.clearSession();
         GroupE2eeService.instance.clearSession();
         GroupKeyDistributionService.instance.clearSession();
@@ -1089,60 +1021,360 @@ class AuthRepository {
           await DatabaseKeyService.instance.lockVault();
         } catch (_) {}
       }
+
+      // 2. Evaluasi & tangani material legacy/karantina secara idempoten selama belum 'migrated'
+      final currentLegacyStatus = prefs.getString(_kLegacyMigrationStatusKey);
+      if (currentLegacyStatus != 'migrated') {
+        final hasLegacy = await _hasAnyLegacyOrQuarantinedMaterial(
+          prefs: prefs,
+          legacySecureKeys: legacySecureKeys,
+        );
+        if (!hasLegacy) {
+          await _writeLegacyMigrationStatus(prefs, 'migrated');
+        } else {
+          final proof = await _evaluateLegacyOwnershipProof(
+            prefs: prefs,
+            userId: newUserId,
+            isExistingColdSession: isExistingColdSession,
+          );
+
+          if (proof == LegacyOwnershipProof.proven) {
+            final migratedClean = await _migrateLegacyAndQuarantinedToUser(
+              prefs: prefs,
+              userId: newUserId,
+              legacySecureKeys: legacySecureKeys,
+            );
+            await _writeLegacyMigrationStatus(
+              prefs,
+              migratedClean ? 'migrated' : 'pending',
+            );
+          } else {
+            // conflict atau unknown -> karantina utuh tanpa menghapus secret (B-5, B-6)
+            final quarantinedClean = await _quarantineAllActiveLegacyMaterial(
+              prefs: prefs,
+              legacySecureKeys: legacySecureKeys,
+            );
+            await _writeLegacyMigrationStatus(
+              prefs,
+              quarantinedClean ? 'quarantined' : 'pending',
+            );
+          }
+        }
+      }
+
       await prefs.setString(_kLastLocalAuthUserKey, newUserId);
     } catch (_) {}
   }
 
-  Future<bool> _hasSoleLegacyOwnershipProof({
+  Future<bool> _hasAnyLegacyOrQuarantinedMaterial({
     required SharedPreferences prefs,
-    required String userId,
-    required bool isExistingColdSession,
+    required List<String> legacySecureKeys,
   }) async {
-    var hasProofForUser = isExistingColdSession ||
-        prefs.containsKey('$_kProfileCachePrefix$userId');
+    if (prefs.containsKey(_kHasPinSetKey) ||
+        prefs.containsKey('$_kLegacyQuarantinePrefix$_kHasPinSetKey') ||
+        prefs.containsKey('mekaar_vault_pin_lock_enabled') ||
+        prefs.containsKey('${_kLegacyQuarantinePrefix}mekaar_vault_pin_lock_enabled')) {
+      return true;
+    }
 
-    for (final k in prefs.getKeys()) {
-      if (k.startsWith(_kProfileCachePrefix)) {
-        final other = k.substring(_kProfileCachePrefix.length);
-        if (other.isNotEmpty && other != userId) return false;
-      } else if (k.startsWith(_kHasPinSetPrefix)) {
-        final other = k.substring(_kHasPinSetPrefix.length);
-        if (other.isNotEmpty && other != userId) return false;
+    for (final base in legacySecureKeys) {
+      try {
+        final v = await _secureStorage.read(key: base).timeout(const Duration(seconds: 1));
+        if (v != null && v.isNotEmpty) return true;
+        final qv = await _secureStorage
+            .read(key: '$_kLegacyQuarantinePrefix$base')
+            .timeout(const Duration(seconds: 1));
+        if (qv != null && qv.isNotEmpty) return true;
+      } catch (_) {
+        return true;
       }
     }
 
     try {
-      final e2eePriv = await _secureStorage
-          .read(key: 'e2ee_identity_private_v1_$userId')
-          .timeout(const Duration(seconds: 1));
-      final edSeed = await _secureStorage
-          .read(key: 'e2ee_ed25519_identity_seed_v1_$userId')
-          .timeout(const Duration(seconds: 1));
-      if ((e2eePriv != null && e2eePriv.isNotEmpty) ||
-          (edSeed != null && edSeed.isNotEmpty)) {
-        hasProofForUser = true;
+      if (await DatabaseKeyService.instance.hasAnyUnscopedOrQuarantinedVaultSecrets()) {
+        return true;
       }
-    } catch (_) {}
+    } catch (_) {
+      return true;
+    }
 
     try {
-      final allSecure = await _secureStorage
-          .readAll()
-          .timeout(const Duration(seconds: 1));
-      for (final key in allSecure.keys) {
-        for (final prefix in const [
-          'e2ee_identity_private_v1_',
-          'e2ee_ed25519_identity_seed_v1_',
-          'pin_hash_',
-        ]) {
-          if (key.startsWith(prefix)) {
-            final other = key.substring(prefix.length);
-            if (other.isNotEmpty && other != userId) return false;
+      if (await LocalVaultDatabase.instance.hasAnyUnscopedOrQuarantinedLegacyVault()) {
+        return true;
+      }
+    } on MissingPluginException {
+      // Abaikan di lingkungan unit test tanpa channel filesystem plugin
+    } catch (_) {
+      return true;
+    }
+
+    return false;
+  }
+
+  Future<bool> _migrateLegacyAndQuarantinedToUser({
+    required SharedPreferences prefs,
+    required String userId,
+    required List<String> legacySecureKeys,
+  }) async {
+    var allClean = true;
+
+    for (final base in legacySecureKeys) {
+      for (final srcKey in <String>['$_kLegacyQuarantinePrefix$base', base]) {
+        try {
+          final srcVal = await _secureStorage
+              .read(key: srcKey)
+              .timeout(const Duration(seconds: 1));
+          if (srcVal == null || srcVal.isEmpty) continue;
+
+          final scopedKey = _scopedKey(base, userId);
+          final existingScoped = await _secureStorage
+              .read(key: scopedKey)
+              .timeout(const Duration(seconds: 1));
+          if (existingScoped == null || existingScoped.isEmpty) {
+            await _secureStorage
+                .write(key: scopedKey, value: srcVal)
+                .timeout(const Duration(seconds: 1));
+            final verifyScoped = await _secureStorage
+                .read(key: scopedKey)
+                .timeout(const Duration(seconds: 1));
+            if (verifyScoped != srcVal) {
+              allClean = false;
+              continue;
+            }
+          }
+          await _secureStorage
+              .delete(key: srcKey)
+              .timeout(const Duration(seconds: 1));
+        } catch (_) {
+          allClean = false;
+        }
+      }
+    }
+
+    for (final srcPref in <String>['$_kLegacyQuarantinePrefix$_kHasPinSetKey', _kHasPinSetKey]) {
+      if (prefs.containsKey(srcPref)) {
+        if (!prefs.containsKey('$_kHasPinSetPrefix$userId')) {
+          final legacyHasPin = prefs.getBool(srcPref);
+          if (legacyHasPin != null) {
+            await prefs.setBool('$_kHasPinSetPrefix$userId', legacyHasPin);
+          }
+        }
+        await prefs.remove(srcPref);
+      }
+    }
+
+    const vaultLockBase = 'mekaar_vault_pin_lock_enabled';
+    for (final srcPref in <String>['$_kLegacyQuarantinePrefix$vaultLockBase', vaultLockBase]) {
+      if (prefs.containsKey(srcPref)) {
+        if (!prefs.containsKey('${vaultLockBase}_$userId')) {
+          final legacyVaultLock = prefs.getBool(srcPref);
+          if (legacyVaultLock != null) {
+            await prefs.setBool('${vaultLockBase}_$userId', legacyVaultLock);
+          }
+        }
+        await prefs.remove(srcPref);
+      }
+    }
+
+    try {
+      final keyRes =
+          await DatabaseKeyService.instance.migrateLegacyVaultSecretsToUser(userId);
+      if (!keyRes.complete) allClean = false;
+    } catch (_) {
+      allClean = false;
+    }
+
+    try {
+      final vaultRes = await LocalVaultDatabase.instance
+          .migrateLegacyVaultForVerifiedOwner(userId);
+      if (!vaultRes.complete) allClean = false;
+    } on MissingPluginException {
+      // Tidak gagal di lingkungan unit test tanpa channel plugin
+    } catch (_) {
+      allClean = false;
+    }
+
+    return allClean;
+  }
+
+  Future<bool> _quarantineAllActiveLegacyMaterial({
+    required SharedPreferences prefs,
+    required List<String> legacySecureKeys,
+  }) async {
+    var allClean = true;
+
+    for (final key in legacySecureKeys) {
+      final quarantineKey = '$_kLegacyQuarantinePrefix$key';
+      try {
+        final legacyVal = await _secureStorage
+            .read(key: key)
+            .timeout(const Duration(seconds: 1));
+        if (legacyVal == null || legacyVal.isEmpty) continue;
+        final existingQuarantine = await _secureStorage
+            .read(key: quarantineKey)
+            .timeout(const Duration(seconds: 1));
+        if (existingQuarantine == null || existingQuarantine.isEmpty) {
+          await _secureStorage
+              .write(key: quarantineKey, value: legacyVal)
+              .timeout(const Duration(seconds: 1));
+          final verify = await _secureStorage
+              .read(key: quarantineKey)
+              .timeout(const Duration(seconds: 1));
+          if (verify != legacyVal) {
+            allClean = false;
+            continue;
+          }
+        }
+        await _secureStorage.delete(key: key).timeout(const Duration(seconds: 1));
+      } catch (_) {
+        allClean = false;
+      }
+    }
+
+    if (prefs.containsKey(_kHasPinSetKey)) {
+      final val = prefs.getBool(_kHasPinSetKey);
+      if (val != null && !prefs.containsKey('$_kLegacyQuarantinePrefix$_kHasPinSetKey')) {
+        await prefs.setBool('$_kLegacyQuarantinePrefix$_kHasPinSetKey', val);
+      }
+      await prefs.remove(_kHasPinSetKey);
+    }
+
+    const vaultLockBase = 'mekaar_vault_pin_lock_enabled';
+    if (prefs.containsKey(vaultLockBase)) {
+      final val = prefs.getBool(vaultLockBase);
+      if (val != null && !prefs.containsKey('$_kLegacyQuarantinePrefix$vaultLockBase')) {
+        await prefs.setBool('$_kLegacyQuarantinePrefix$vaultLockBase', val);
+      }
+      await prefs.remove(vaultLockBase);
+    }
+
+    try {
+      final keyRes = await DatabaseKeyService.instance.quarantineUnscopedLegacyVaultSecrets();
+      if (!keyRes.complete) allClean = false;
+    } catch (_) {
+      allClean = false;
+    }
+
+    try {
+      final vaultRes = await LocalVaultDatabase.instance.quarantineLegacyVault();
+      if (!vaultRes.complete) allClean = false;
+    } on MissingPluginException {
+      // Tidak gagal di lingkungan unit test tanpa channel plugin
+    } catch (_) {
+      allClean = false;
+    }
+
+    return allClean;
+  }
+
+  Future<LegacyOwnershipProof> _evaluateLegacyOwnershipProof({
+    required SharedPreferences prefs,
+    required String userId,
+    required bool isExistingColdSession,
+  }) async {
+    // Cache profil/has_pin saja (tanpa identitas E2EE / PIN lokal / cold session)
+    // bukan bukti kepemilikan tunggal material kriptografis (B-6).
+    var hasStrongProofForUser = isExistingColdSession;
+    final safeTargetUid = LocalVaultDatabase.sanitizeUserId(userId) ?? userId;
+
+    // 1. Pindai seluruh SharedPreferences per-UID
+    const prefsPrefixes = <String>[
+      _kProfileCachePrefix,
+      _kHasPinSetPrefix,
+      'mekaar_vault_pin_lock_enabled_',
+      'last_seen_security_event_',
+      'local_security_event_markers_',
+    ];
+    for (final k in prefs.getKeys()) {
+      for (final prefix in prefsPrefixes) {
+        if (k.startsWith(prefix)) {
+          final other = k.substring(prefix.length);
+          if (other.isNotEmpty && other != userId && other != safeTargetUid) {
+            return LegacyOwnershipProof.conflict;
           }
         }
       }
-    } catch (_) {}
+      for (final multiPrefix in const ['pinned_rooms_', 'e2ee_key_trust_']) {
+        if (k.startsWith(multiPrefix)) {
+          final rest = k.substring(multiPrefix.length);
+          if (!rest.startsWith('${userId}_') && !rest.startsWith('${safeTargetUid}_')) {
+            return LegacyOwnershipProof.conflict;
+          }
+        }
+      }
+    }
 
-    return hasProofForUser;
+    // 2. Pindai seluruh FlutterSecureStorage ter-scope (fail-closed -> unknown pada error/timeout)
+    final Map<String, String> allSecure;
+    try {
+      allSecure = await (secureReadAllForTest != null
+          ? secureReadAllForTest!()
+          : _secureStorage.readAll().timeout(const Duration(seconds: 1)));
+    } catch (_) {
+      return LegacyOwnershipProof.unknown;
+    }
+
+    const authScopedPrefixes = <String>[
+      'e2ee_identity_private_v1_',
+      'e2ee_ed25519_identity_seed_v1_',
+      'pin_hash_',
+      'duress_pin_hash_',
+      'decoy_pin_hash_',
+      'last_unlock_mode_',
+      'last_unlock_was_duress_',
+      'pin_attempts_',
+      'pin_locked_until_',
+      'mekaar_vault_failed_attempts_',
+      'mekaar_vault_locked_until_',
+      '2fa_verified_session_',
+    ];
+
+    for (final key in allSecure.keys) {
+      for (final prefix in authScopedPrefixes) {
+        if (key.startsWith(prefix)) {
+          final owner = key.substring(prefix.length);
+          if (owner.isNotEmpty && owner != userId && owner != safeTargetUid) {
+            return LegacyOwnershipProof.conflict;
+          }
+          if ((owner == userId || owner == safeTargetUid) &&
+              (prefix == 'e2ee_identity_private_v1_' ||
+                  prefix == 'e2ee_ed25519_identity_seed_v1_' ||
+                  prefix == 'pin_hash_') &&
+              (allSecure[key]?.isNotEmpty ?? false)) {
+            hasStrongProofForUser = true;
+          }
+        }
+      }
+    }
+
+    final otherVaultSecretOwners = DatabaseKeyService.extractOtherScopedSecretOwners(
+      allSecure.keys,
+      userId,
+    );
+    if (otherVaultSecretOwners.isNotEmpty) {
+      return LegacyOwnershipProof.conflict;
+    }
+
+    // 3. Pindai direktori DB SQLCipher & vault_files/<uid>/ ter-scope
+    try {
+      final fsOwners = await LocalVaultDatabase.instance.listScopedVaultOwnerIds();
+      for (final owner in fsOwners) {
+        if (owner != userId && owner != safeTargetUid) {
+          return LegacyOwnershipProof.conflict;
+        }
+        if (owner == userId || owner == safeTargetUid) {
+          hasStrongProofForUser = true;
+        }
+      }
+    } on MissingPluginException {
+      // Abaikan di lingkungan unit test tanpa channel plugin filesystem
+    } catch (_) {
+      return LegacyOwnershipProof.unknown;
+    }
+
+    return hasStrongProofForUser
+        ? LegacyOwnershipProof.proven
+        : LegacyOwnershipProof.unknown;
   }
 
   /// Simpan atau hapus flag fast-cache status PIN di SharedPreferences (<1ms)
@@ -1385,6 +1617,49 @@ class AuthRepository {
       final salt = _extractSalt(storedHash);
       final enteredHash = await _hashPIN(pin, salt: salt);
       return storedHash == enteredHash;
+    }
+
+    // B-5 & B-6: Bila material legacy berada dalam karantina karena konflik/ambigu,
+    // verifikasi PIN Master yang cocok secara kriptografis membuktikan kepemilikan
+    // dan memulihkan vault legacy utuh ke akun [effectiveUid].
+    final effectiveUid = userId ?? _supabaseService.currentUserId;
+    if (effectiveUid != null && effectiveUid.isNotEmpty) {
+      try {
+        final quarantinedHash = await _secureStorage
+            .read(key: '${_kLegacyQuarantinePrefix}pin_hash')
+            .timeout(const Duration(seconds: 1));
+        if (quarantinedHash != null &&
+            quarantinedHash.isNotEmpty &&
+            quarantinedHash.contains(':')) {
+          final salt = _extractSalt(quarantinedHash);
+          final enteredHash = await _hashPIN(pin, salt: salt);
+          if (quarantinedHash == enteredHash) {
+            final prefs = await SharedPreferences.getInstance();
+            final recovered = await _migrateLegacyAndQuarantinedToUser(
+              prefs: prefs,
+              userId: effectiveUid,
+              legacySecureKeys: const [
+                'pin_hash',
+                'duress_pin_hash',
+                'decoy_pin_hash',
+                'last_unlock_mode',
+                'last_unlock_was_duress',
+                'pin_attempts',
+                'pin_locked_until',
+                'mekaar_vault_failed_attempts',
+                'mekaar_vault_locked_until',
+                '2fa_verified_session',
+              ],
+            );
+            await _writeLegacyMigrationStatus(
+              prefs,
+              recovered ? 'migrated' : 'quarantined',
+            );
+            await _setFastPinCache(effectiveUid, true);
+            return true;
+          }
+        }
+      } catch (_) {}
     }
 
     return false;
