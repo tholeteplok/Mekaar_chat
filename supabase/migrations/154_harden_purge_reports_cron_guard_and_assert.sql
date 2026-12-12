@@ -81,10 +81,15 @@ BEGIN
     END IF;
   ELSIF v_job.active IS DISTINCT FROM true
         OR v_job.schedule IS DISTINCT FROM v_expected_schedule
-        OR v_job.command IS DISTINCT FROM v_expected_command THEN
+        OR v_job.command IS DISTINCT FROM v_expected_command
+        OR COALESCE(v_job.username, '') NOT IN ('postgres', 'supabase_admin') THEN
     UPDATE cron.job
     SET schedule = v_expected_schedule,
         command = v_expected_command,
+        username = CASE
+          WHEN COALESCE(username, '') IN ('postgres', 'supabase_admin') THEN username
+          ELSE 'postgres'
+        END,
         active = true
     WHERE jobid = v_job.jobid;
   END IF;
@@ -101,9 +106,10 @@ BEGIN
 
   IF v_job.active IS NOT TRUE
      OR v_job.schedule IS DISTINCT FROM v_expected_schedule
-     OR v_job.command IS DISTINCT FROM v_expected_command THEN
-    RAISE EXCEPTION 'T-2 ASSERT GAGAL: job purge menyimpang (active=%, schedule=%, command=%).',
-      v_job.active, v_job.schedule, v_job.command;
+     OR v_job.command IS DISTINCT FROM v_expected_command
+     OR COALESCE(v_job.username, '') NOT IN ('postgres', 'supabase_admin') THEN
+    RAISE EXCEPTION 'T-2 ASSERT GAGAL: job purge menyimpang (active=%, schedule=%, command=%, username=%).',
+      v_job.active, v_job.schedule, v_job.command, v_job.username;
   END IF;
 END
 $cron_assert$;

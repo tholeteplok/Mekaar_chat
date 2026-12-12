@@ -86,6 +86,7 @@ DECLARE
   v_cron_schedule TEXT;
   v_cron_command TEXT;
   v_cron_active BOOLEAN;
+  v_cron_username TEXT;
 
   v_setup_ok BOOLEAN := false;
   v_purge_fixture_ok BOOLEAN := false;
@@ -513,7 +514,9 @@ BEGIN
   END;
 
   BEGIN
-    IF v_audit_before = v_audit_after THEN
+    IF NOT v_purge_fixture_ok OR v_purge_1 < 0 THEN
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Audit Logs', 'purge tidak menyentuh admin_audit_logs', 'FAIL', 'Prasyarat eksekusi purge gagal — tidak boleh PASS palsu dari perbandingan 0=0');
+    ELSIF v_audit_before = v_audit_after THEN
       INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Audit Logs', 'purge tidak menyentuh admin_audit_logs', 'PASS', format('count sebelum=%s, sesudah=%s', v_audit_before, v_audit_after));
     ELSE
       INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Audit Logs', 'purge tidak menyentuh admin_audit_logs', 'FAIL', format('count berubah: sebelum=%s, sesudah=%s', v_audit_before, v_audit_after));
@@ -536,36 +539,43 @@ BEGIN
        OR has_function_privilege('authenticated', 'public.resolve_suspended_user_by_email(text)', 'EXECUTE')
        OR has_function_privilege('anon', 'public.resolve_suspended_user_by_google_sub(text)', 'EXECUTE')
        OR has_function_privilege('authenticated', 'public.resolve_suspended_user_by_google_sub(text)', 'EXECUTE') THEN
-      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Keamanan Grant', 'grant: anon dan authenticated ditolak memanggil RPC E1, sub-first, dan purge', 'FAIL', 'Terdapat privilege EXECUTE bocor ke anon/authenticated');
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Keamanan Grant', 'grant: anon dan authenticated ditolak, service_role diizinkan memanggil RPC E1 & purge', 'FAIL', 'Terdapat privilege EXECUTE bocor ke anon/authenticated');
+    ELSIF NOT has_function_privilege('service_role', 'public.delete_account_atomic(uuid)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.purge_anonymized_user_reports()', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.verify_suspended_user_password(text, text)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.resolve_suspended_user_by_email(text)', 'EXECUTE')
+       OR NOT has_function_privilege('service_role', 'public.resolve_suspended_user_by_google_sub(text)', 'EXECUTE') THEN
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Keamanan Grant', 'grant: anon dan authenticated ditolak, service_role diizinkan memanggil RPC E1 & purge', 'FAIL', 'service_role kehilangan EXECUTE pada satu atau lebih RPC E1 / purge');
     ELSE
-      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Keamanan Grant', 'grant: anon dan authenticated ditolak memanggil RPC E1, sub-first, dan purge', 'PASS', 'anon dan authenticated tidak memiliki EXECUTE pada seluruh RPC E1, T-1 sub-first, & purge');
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Keamanan Grant', 'grant: anon dan authenticated ditolak, service_role diizinkan memanggil RPC E1 & purge', 'PASS', 'anon=false, authenticated=false, service_role=true pada seluruh RPC E1, T-1 sub-first, & purge');
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Keamanan Grant', 'grant: anon dan authenticated ditolak memanggil RPC E1, sub-first, dan purge', 'FAIL', SQLERRM);
+    INSERT INTO _probe_e1_results VALUES (DEFAULT, 'Keamanan Grant', 'grant: anon dan authenticated ditolak, service_role diizinkan memanggil RPC E1 & purge', 'FAIL', SQLERRM);
   END;
 
   BEGIN
     IF to_regclass('cron.job') IS NULL THEN
-      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, & perintah kanonis', 'FAIL', 'Tabel cron.job tidak tersedia di instance ini');
+      INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, perintah & username kanonis', 'FAIL', 'Tabel cron.job tidak tersedia di instance ini');
     ELSE
-      SELECT jobname, schedule, command, active
-      INTO v_cron_jobname, v_cron_schedule, v_cron_command, v_cron_active
+      SELECT jobname, schedule, command, active, username
+      INTO v_cron_jobname, v_cron_schedule, v_cron_command, v_cron_active, v_cron_username
       FROM cron.job
       WHERE jobname = 'purge_anonymized_user_reports_job'
       LIMIT 1;
 
       IF NOT FOUND THEN
-        INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, & perintah kanonis', 'FAIL', 'Job purge_anonymized_user_reports_job tidak ditemukan di cron.job');
+        INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, perintah & username kanonis', 'FAIL', 'Job purge_anonymized_user_reports_job tidak ditemukan di cron.job');
       ELSIF COALESCE(v_cron_active, false) IS NOT TRUE
          OR trim(COALESCE(v_cron_schedule, '')) <> '30 3 * * *'
-         OR trim(COALESCE(v_cron_command, '')) <> 'SELECT public.purge_anonymized_user_reports();' THEN
-        INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, & perintah kanonis', 'FAIL', format('job=%s, schedule=%s, command=%s, active=%s', v_cron_jobname, v_cron_schedule, v_cron_command, v_cron_active));
+         OR trim(COALESCE(v_cron_command, '')) <> 'SELECT public.purge_anonymized_user_reports();'
+         OR COALESCE(v_cron_username, '') NOT IN ('postgres', 'supabase_admin') THEN
+        INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, perintah & username kanonis', 'FAIL', format('job=%s, schedule=%s, command=%s, active=%s, username=%s', v_cron_jobname, v_cron_schedule, v_cron_command, v_cron_active, v_cron_username));
       ELSE
-        INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, & perintah kanonis', 'PASS', format('job=%s, schedule=%s, command=%s, active=%s', v_cron_jobname, v_cron_schedule, v_cron_command, v_cron_active));
+        INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, perintah & username kanonis', 'PASS', format('job=%s, schedule=%s, command=%s, active=%s, username=%s', v_cron_jobname, v_cron_schedule, v_cron_command, v_cron_active, v_cron_username));
       END IF;
     END IF;
   EXCEPTION WHEN OTHERS THEN
-    INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, & perintah kanonis', 'FAIL', SQLERRM);
+    INSERT INTO _probe_e1_results VALUES (DEFAULT, 'pg_cron', 'pg_cron: job purge laporan terjadwal, aktif, jadwal 30 3 * * *, perintah & username kanonis', 'FAIL', SQLERRM);
   END;
 END;
 $probe$;

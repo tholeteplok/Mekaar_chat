@@ -55,6 +55,8 @@ DECLARE
   v_deleted_ok BOOLEAN := false;
   v_anon_exec BOOLEAN;
   v_auth_exec BOOLEAN;
+  v_svc_ok BOOLEAN;
+  v_cron_user TEXT;
 BEGIN
   -- --------------------------------------------------------------------------
   -- Bagian 0: Prasyarat migrasi 150-156 live (eksplisit, sebelum dinilai)
@@ -75,7 +77,19 @@ BEGIN
       SELECT pg_get_functiondef('public.purge_anonymized_user_reports()'::regprocedure) INTO v_def_purge;
       IF v_def_purge ILIKE '%reporter_id IS NULL OR reported_user_id IS NULL%'
          AND v_def_purge ILIKE '%session_user IN (%postgres%' THEN
-        INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'PASS', 'Definisi purge memuat predikat OR & penjaga postgres/supabase_admin');
+        IF to_regclass('cron.job') IS NOT NULL THEN
+          SELECT username INTO v_cron_user
+          FROM cron.job
+          WHERE jobname = 'purge_anonymized_user_reports_job'
+          LIMIT 1;
+          IF COALESCE(v_cron_user, '') IN ('postgres', 'supabase_admin') THEN
+            INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'PASS', format('Definisi purge memuat predikat OR, penjaga postgres/supabase_admin, & cron username=%s', v_cron_user));
+          ELSE
+            INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'FAIL', format('cron.job username menyimpang: %s', COALESCE(v_cron_user, '<null>')));
+          END IF;
+        ELSE
+          INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'PASS', 'Definisi purge memuat predikat OR & penjaga postgres/supabase_admin');
+        END IF;
       ELSE
         INSERT INTO _probe_b_results VALUES (DEFAULT, 'Prasyarat', 'migrasi 151+154 live: purge anonim parsial (OR) & penjaga cron B-8', 'FAIL', 'Predikat OR (151) atau penjaga postgres B-8 (154) belum aktif');
       END IF;
@@ -269,14 +283,16 @@ BEGIN
       INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', format('Fixture/setup atau delete_account_atomic gagal (%s) — skenario tidak menilai produk, bukan bukti cacat', v_res));
     ELSE
       SELECT reactions INTO v_rx FROM public.messages WHERE id = v_msg_no_part;
-      IF v_rx::text LIKE '%' || v_u_del::text || '%' THEN
+      IF NOT FOUND OR v_rx IS NULL THEN
+        INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', 'Baris v_msg_no_part hilang atau reactions NULL');
+      ELSIF v_rx::text LIKE '%' || v_u_del::text || '%' THEN
         INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', format('UID masih tertinggal di v_msg_no_part: %s', v_rx));
       ELSIF NOT COALESCE((v_rx->'❤️') ? v_u_peer::text, false) THEN
         INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', format('Reaksi peer ikut terhapus: %s', v_rx));
       ELSE
         SELECT reactions INTO v_rx FROM public.messages WHERE id = v_msg_soft_left;
-        IF v_rx <> '{}'::jsonb THEN
-          INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', format('Reaksi room soft-left tersisa: %s', v_rx));
+        IF NOT FOUND OR v_rx IS DISTINCT FROM '{}'::jsonb THEN
+          INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'FAIL', format('Baris v_msg_soft_left hilang/NULL atau reaksi tersisa: %s', COALESCE(v_rx::text, '<NULL>')));
         ELSE
           INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi', 'reaksi tanpa baris partisipan bersih & soft-left bersih', 'PASS', 'UID ter-scrub dari room tanpa baris partisipan & room soft-left');
         END IF;
@@ -291,7 +307,9 @@ BEGIN
       INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi Hold', 'reaksi pada pesan ber-legal-hold dipertahankan utuh', 'FAIL', format('Fixture/setup atau delete_account_atomic gagal (%s) — skenario tidak menilai produk, bukan bukti cacat', v_res));
     ELSE
       SELECT reactions INTO v_rx FROM public.messages WHERE id = v_msg_hold_rx;
-      IF NOT COALESCE((v_rx->'❤️') ? v_u_del::text, false) OR NOT COALESCE((v_rx->'❤️') ? v_u_hold::text, false) THEN
+      IF NOT FOUND OR v_rx IS NULL
+         OR NOT COALESCE((v_rx->'❤️') ? v_u_del::text, false)
+         OR NOT COALESCE((v_rx->'❤️') ? v_u_hold::text, false) THEN
         INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi Hold', 'reaksi pada pesan ber-legal-hold dipertahankan utuh', 'FAIL', format('Reaksi pesan hold berubah: %s', v_rx));
       ELSE
         INSERT INTO _probe_b_results VALUES (DEFAULT, 'B-9 Reaksi Hold', 'reaksi pada pesan ber-legal-hold dipertahankan utuh', 'PASS', format('reactions=%s', v_rx));
@@ -372,13 +390,19 @@ BEGIN
       OR has_function_privilege('authenticated', 'public.decode_uri_component_once(text)', 'EXECUTE')
       OR has_function_privilege('authenticated', 'public.delete_account_atomic(uuid)', 'EXECUTE')
       OR has_function_privilege('authenticated', 'public.resolve_suspended_user_by_google_sub(text)', 'EXECUTE')
-      OR has_function_privilege('authenticated', 'public.verify_suspended_user_password(text,text)', 'EXECUTE')
-    INTO v_anon_exec, v_auth_exec;
+      OR has_function_privilege('authenticated', 'public.verify_suspended_user_password(text,text)', 'EXECUTE'),
+      has_function_privilege('service_role', 'public.filter_unheld_chat_media_paths(text[],boolean)', 'EXECUTE')
+      AND has_function_privilege('service_role', 'public.decode_uri_component_once(text)', 'EXECUTE')
+      AND has_function_privilege('service_role', 'public.delete_account_atomic(uuid)', 'EXECUTE')
+      AND has_function_privilege('service_role', 'public.admin_set_legal_hold(uuid,boolean,text,uuid,text)', 'EXECUTE')
+      AND has_function_privilege('service_role', 'public.resolve_suspended_user_by_google_sub(text)', 'EXECUTE')
+      AND has_function_privilege('service_role', 'public.verify_suspended_user_password(text,text)', 'EXECUTE')
+    INTO v_anon_exec, v_auth_exec, v_svc_ok;
 
-    IF v_anon_exec OR v_auth_exec THEN
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'FAIL', format('anon_exec=%s, auth_exec=%s', v_anon_exec, v_auth_exec));
+    IF v_anon_exec OR v_auth_exec OR NOT v_svc_ok THEN
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'FAIL', format('anon_exec=%s, auth_exec=%s, service_role_ok=%s', v_anon_exec, v_auth_exec, v_svc_ok));
     ELSE
-      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'PASS', 'anon=false pada semua, authenticated=false pada seluruh internal RPC/helper (152-156)');
+      INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'PASS', 'anon=false, authenticated=false, service_role=true pada seluruh internal RPC/helper (152-156)');
     END IF;
   EXCEPTION WHEN OTHERS THEN
     INSERT INTO _probe_b_results VALUES (DEFAULT, 'Grant 152-156', 'REVOKE/GRANT fungsi B-1, B-9, & T-1..T-6 ketat sesuai katalog', 'FAIL', SQLERRM);

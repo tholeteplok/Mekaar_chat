@@ -421,10 +421,8 @@ void main() {
           contains('purge_anonymized_user_reports_job'),
         );
         expect(sql154, contains("'30 3 * * *'"));
-        expect(
-          sql154,
-          contains("'SELECT public.purge_anonymized_user_reports();'"),
-        );
+        expect(sql154, contains("'SELECT public.purge_anonymized_user_reports();'"));
+        expect(sql154, contains("COALESCE(v_job.username, '') NOT IN ('postgres', 'supabase_admin')"));
         expect(sql154, contains('T-2 ASSERT GAGAL'));
         expect(
           sql154,
@@ -524,6 +522,8 @@ void main() {
         expect(probeE1, contains("session_user IN (%postgres%"));
         expect(probeE1, contains('resolve_suspended_user_by_google_sub(text)'));
         expect(probeE1, contains('v_purge_fixture_ok'));
+        expect(probeE1, contains("COALESCE(v_cron_username, '') NOT IN ('postgres', 'supabase_admin')"));
+        expect(probeE1, contains("NOT has_function_privilege('service_role'"));
 
         final probeB = File(
           'supabase/probes/probe_bagian_b_server_2026-12-12.sql',
@@ -534,6 +534,8 @@ void main() {
         expect(probeB, contains('blobs/a%20b.bin'));
         expect(probeB, contains('filter_unheld_chat_media_paths(text[],boolean)'));
         expect(probeB, contains('v_deleted_ok'));
+        expect(probeB, contains("v_rx IS DISTINCT FROM '{}'::jsonb"));
+        expect(probeB, contains('NOT v_svc_ok'));
       },
     );
   });
