@@ -19,31 +19,14 @@ export default function AuditLogsPage() {
       setLoading(true);
       const supabase = createClient();
 
-      let query = supabase
-        .from("admin_audit_logs")
-        .select(`
-          id,
-          admin_id,
-          action_type,
-          target_user_id,
-          reason,
-          ip_address,
-          metadata,
-          created_at,
-          admin:profiles!admin_audit_logs_admin_id_fkey(full_name),
-          target:profiles!admin_audit_logs_target_user_id_fkey(full_name)
-        `)
-        .order("created_at", { ascending: false })
-        .limit(100);
-
-      if (actionFilter !== "ALL") {
-        query = query.eq("action_type", actionFilter);
-      }
-
-      const { data, error } = await query;
+      const { data, error } = await supabase.rpc("admin_list_audit_logs", {
+        p_action_type: actionFilter,
+        p_limit: 100,
+        p_offset: 0,
+      });
       if (error) throw error;
 
-      setLogs((data as any) || []);
+      setLogs((data as AuditLogItem[]) || []);
     } catch (err) {
       console.error("[AuditLogs fetch error]", err);
     } finally {
@@ -61,6 +44,9 @@ export default function AuditLogsPage() {
     { value: "UNSUSPEND", label: "PELEPASAN BEKU" },
     { value: "ENABLE_LEGAL_HOLD", label: "AKTIFKAN LEGAL HOLD" },
     { value: "DISABLE_LEGAL_HOLD", label: "NONAKTIFKAN LEGAL HOLD" },
+    { value: "UPDATE_REPORT_STATUS", label: "UBAH STATUS LAPORAN" },
+    { value: "SET_ADMIN", label: "BERIKAN ADMIN" },
+    { value: "REVOKE_ADMIN", label: "CABUT ADMIN" },
     { value: "PURGE", label: "PEMBERSIHAN" },
   ];
 

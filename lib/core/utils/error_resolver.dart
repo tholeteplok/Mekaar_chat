@@ -55,6 +55,20 @@ class ErrorResolver {
 
     final errStr = error.toString().toLowerCase();
 
+    // 0. Penolakan spesifik operasi sensitif (hapus akun / legal hold / SOS)
+    if (errStr.contains('legal_hold_blocked')) {
+      return 'Akun Anda sedang dalam penahanan bukti hukum (Legal Hold) sehingga penghapusan akun diblokir sementara.';
+    }
+    if (errStr.contains('invalid_password')) {
+      return 'Kata sandi yang dimasukkan tidak sesuai.';
+    }
+    if (errStr.contains('account_suspended')) {
+      return 'Akun yang sedang dalam status penangguhan tidak dapat dihapus langsung. Hubungi tim dukungan.';
+    }
+    if (errStr.contains('active_sos_blocked')) {
+      return 'Akhiri sesi SOS darurat aktif terlebih dahulu sebelum menghapus akun.';
+    }
+
     // 1. Timeout / Realtime subscribe timeout
     if (errStr.contains('timedout') ||
         errStr.contains('timeout') ||

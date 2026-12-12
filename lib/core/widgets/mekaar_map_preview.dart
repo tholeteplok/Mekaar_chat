@@ -4,6 +4,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../constants/colors.dart';
+import 'animations.dart';
 
 /// Peta OSM terbungkus card — satu sumber implementasi preview lokasi.
 ///
@@ -113,10 +114,20 @@ class MekaarMapPreview extends StatelessWidget {
     );
 
     if (!interactive && onTap != null) {
-      map = GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      map = Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: 'Buka peta untuk memilih lokasi',
         onTap: onTap,
-        child: AbsorbPointer(child: map),
+        child: MekaarFocusable(
+          borderRadius: borderRadius ?? BorderRadius.circular(24),
+          onActivate: onTap,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: AbsorbPointer(child: map),
+          ),
+        ),
       );
     }
 

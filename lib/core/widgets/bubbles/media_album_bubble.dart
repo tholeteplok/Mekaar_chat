@@ -13,6 +13,7 @@ import '../../constants/comic_theme_tokens.dart';
 import '../../constants/icons.dart';
 import '../../constants/motion.dart';
 import '../../theme/chat_preset_resolver.dart';
+import '../animations.dart';
 import '../avatar.dart';
 import '../comic_theme_widgets.dart';
 import 'bubble_media_helper.dart';
@@ -150,16 +151,39 @@ class MediaAlbumBubble extends ConsumerWidget {
     final allowHero = !isScreenProtected;
     final sharedCaption = _extractSharedCaption();
     final receiptStatus = _resolveReceiptStatus(latest);
-    final metaColor = spec.textColor.withValues(alpha: 0.72);
+    final gradColors = spec.gradient is LinearGradient
+        ? (spec.gradient! as LinearGradient).colors
+        : const <Color>[];
+    final canvasBg = MekaarColors.backgroundOf(context);
+    final baseBg1 = MekaarColors.compositeOver(spec.backgroundColor, canvasBg);
+    final baseBg2 = gradColors.length >= 2
+        ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+        : null;
+    final scrimColor = isComic ? null : spec.contentScrimColor;
+    final isCustomColors = !isComic && chatPref.useCustomBubbleColors;
+    final bg1 = scrimColor != null
+        ? MekaarColors.compositeOver(scrimColor, baseBg1)
+        : baseBg1;
+    final bg2 = baseBg2 != null
+        ? (scrimColor != null
+              ? MekaarColors.compositeOver(scrimColor, baseBg2)
+              : baseBg2)
+        : null;
+    final metaColor = MekaarColors.metaInkFor(bg1, bg2);
     final albumWidth = (MediaQuery.sizeOf(context).width * 0.72).clamp(
       210.0,
       300.0,
     );
 
-    final bubbleBody = GestureDetector(
-      onTap: isSelectionMode ? onSelectionTap : null,
-      onLongPress: onSelectionLongPress,
-      child: ThemedBubbleContainer(
+    final canFocusBubble = isSelectionMode || onSelectionLongPress != null;
+    final bubbleBody = MekaarFocusable(
+      enabled: canFocusBubble,
+      borderRadius: BorderRadius.circular(14),
+      onActivate: isSelectionMode ? onSelectionTap : onSelectionLongPress,
+      child: GestureDetector(
+        onTap: isSelectionMode ? onSelectionTap : null,
+        onLongPress: onSelectionLongPress,
+        child: ThemedBubbleContainer(
         spec: spec,
         isMe: isMe,
         isSelected: isSelected,
@@ -179,13 +203,18 @@ class MediaAlbumBubble extends ConsumerWidget {
                         senderKey: latest.senderId,
                         onTap: onSenderTap,
                       )
-                    : Text(
-                        senderName!,
-                        style: resolveBubbleTextStyle(
-                          color: MekaarColors.primaryOf(context),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          fontFamily: activeFontFamily,
+                    : BubbleContentScrim(
+                        scrimColor: isCustomColors ? scrimColor : null,
+                        child: Text(
+                          senderName!,
+                          style: resolveBubbleTextStyle(
+                            color: isCustomColors
+                                ? spec.textColor
+                                : MekaarColors.primaryOf(context),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            fontFamily: activeFontFamily,
+                          ),
                         ),
                       ),
               ),
@@ -225,46 +254,59 @@ class MediaAlbumBubble extends ConsumerWidget {
                   child: _buildCollageGrid(context, albumWidth, allowHero),
                 ),
               ),
-            if (sharedCaption.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 8, 6, 2),
-                child: Text(
-                  sharedCaption,
-                  style: resolveBubbleTextStyle(
-                    color: spec.textColor,
-                    fontSize: 14.5,
-                    height: 1.38,
-                    fontFamily: activeFontFamily,
-                  ),
-                ),
-              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 4, 4, 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text(
-                    _timeFormat.format(latest.createdAt.toLocal()),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: metaColor,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (isMe && showReadReceipts && receiptStatus != null) ...[
-                    const SizedBox(width: 4),
-                    ReadReceiptIcon(
-                      status: receiptStatus,
-                      color: metaColor,
-                      readColor: isComic ? comicPalette.readCheck : null,
+              padding: const EdgeInsets.fromLTRB(6, 6, 4, 2),
+              child: BubbleContentScrim(
+                scrimColor: scrimColor,
+                child: Column(
+                  crossAxisAlignment: isMe
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (sharedCaption.isNotEmpty) ...[
+                      Text(
+                        sharedCaption,
+                        style: resolveBubbleTextStyle(
+                          color: spec.textColor,
+                          fontSize: 14.5,
+                          height: 1.38,
+                          fontFamily: activeFontFamily,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          _timeFormat.format(latest.createdAt.toLocal()),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: metaColor,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (isMe && showReadReceipts && receiptStatus != null) ...[
+                          const SizedBox(width: 4),
+                          ReadReceiptIcon(
+                            status: receiptStatus,
+                            color: metaColor,
+                            readColor: isComic
+                                ? comicPalette.readCheck
+                                : MekaarColors.readReceiptColorFor(bg1, bg2),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
-                ],
+                ),
               ),
             ),
           ],
         ),
+      ),
       ),
     );
 
@@ -284,12 +326,34 @@ class MediaAlbumBubble extends ConsumerWidget {
                 onTap: onSenderTap,
               )
             else
-              GestureDetector(
+              Semantics(
+                button: onSenderTap != null,
+                excludeSemantics: true,
+                label: 'Lihat profil ${senderName ?? 'pengirim'}',
                 onTap: onSenderTap,
-                child: Avatar(
-                  initial: senderName ?? '?',
-                  imageUrl: senderAvatarUrl,
-                  size: 30,
+                child: MekaarFocusable(
+                  enabled: onSenderTap != null,
+                  borderRadius: BorderRadius.circular(999),
+                  onActivate: onSenderTap,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onSenderTap,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: onSenderTap != null ? 48 : 0,
+                        minHeight: onSenderTap != null ? 48 : 0,
+                      ),
+                      child: Center(
+                        widthFactor: 1.0,
+                        heightFactor: 1.0,
+                        child: Avatar(
+                          initial: senderName ?? '?',
+                          imageUrl: senderAvatarUrl,
+                          size: 30,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             const SizedBox(width: 6),
@@ -442,11 +506,29 @@ class MediaAlbumBubble extends ConsumerWidget {
           ],
         );
       }
-      return GestureDetector(
+      final tileCaption = (payload?.caption ?? parseMediaPayload(msg).caption).trim();
+      return Semantics(
+        button: true,
+        image: true,
+        excludeSemantics: true,
+        label: extraCount != null && extraCount > 0
+            ? 'Foto ${index + 1} dari ${messages.length}, dan $extraCount foto lainnya'
+            : 'Foto ${index + 1} dari ${messages.length}${tileCaption.isNotEmpty ? ': $tileCaption' : ''}',
         onTap: isSelectionMode
             ? onSelectionTap
             : () => _openAlbumViewer(context, index, allowHero),
-        child: img,
+        child: MekaarFocusable(
+          borderRadius: BorderRadius.circular(10),
+          onActivate: isSelectionMode
+              ? onSelectionTap
+              : () => _openAlbumViewer(context, index, allowHero),
+          child: GestureDetector(
+            onTap: isSelectionMode
+                ? onSelectionTap
+                : () => _openAlbumViewer(context, index, allowHero),
+            child: img,
+          ),
+        ),
       );
     }
 

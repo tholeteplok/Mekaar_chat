@@ -15,11 +15,13 @@ import '../../constants/dimensions.dart';
 import '../../constants/icons.dart';
 import '../../constants/media_attachment_limits.dart';
 import '../../constants/motion.dart';
+import '../animations.dart';
 import '../comic_theme_widgets.dart';
 import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 import 'full_screen_image_viewer.dart';
 import 'read_receipt_icon.dart';
+import 'themed_bubble_container.dart';
 import 'view_once_store.dart';
 
 /// Bungkus image bubble agar pesan "Sekali Lihat" tersembunyi setelah dibuka
@@ -37,6 +39,7 @@ class ImageBubble extends ConsumerWidget {
   final ReadReceiptStatus? receiptStatus;
   final String caption;
   final Widget? metaWidget;
+  final Color? contentScrimColor;
   final VoidCallback onViewOnceOpened;
   final VoidCallback? onSaveToVault;
 
@@ -53,6 +56,7 @@ class ImageBubble extends ConsumerWidget {
     this.receiptStatus,
     this.caption = '',
     this.metaWidget,
+    this.contentScrimColor,
     required this.onViewOnceOpened,
     this.onSaveToVault,
   });
@@ -109,44 +113,55 @@ class ImageBubble extends ConsumerWidget {
             return _viewOnceHidden(textColor);
           }
           final payload = parseMediaPayload(message);
+          Future<void> handleViewOnceTap() async {
+            onViewOnceOpened();
+            try {
+              ref
+                  .read(chatActionsProvider)
+                  .markViewOnceOpened(message.id);
+            } catch (_) {}
+
+            if (ctx.mounted && message.mediaUrl != null) {
+              final file = await getOrDecryptMedia(
+                messageId: message.id,
+                url: message.mediaUrl,
+                isEncrypted: message.isEncrypted,
+                fileKeyB64: payload.fileKeyB64,
+              );
+              if (file != null && ctx.mounted) {
+                await Navigator.push(
+                  ctx,
+                  MaterialPageRoute(
+                    builder: (_) => FullScreenImageViewer(
+                      imageProvider: FileImage(file),
+                      tempFileToPurge: file,
+                    ),
+                  ),
+                );
+                if (file.existsSync()) {
+                  unawaited(
+                    AegisShredderService.instance.shredFile(file.path),
+                  );
+                }
+              }
+            }
+          }
+
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              GestureDetector(
-                onTap: () async {
-                  onViewOnceOpened();
-                  try {
-                    ref
-                        .read(chatActionsProvider)
-                        .markViewOnceOpened(message.id);
-                  } catch (_) {}
-
-                  if (ctx.mounted && message.mediaUrl != null) {
-                    final file = await getOrDecryptMedia(
-                      messageId: message.id,
-                      url: message.mediaUrl,
-                      isEncrypted: message.isEncrypted,
-                      fileKeyB64: payload.fileKeyB64,
-                    );
-                    if (file != null && ctx.mounted) {
-                      await Navigator.push(
-                        ctx,
-                        MaterialPageRoute(
-                          builder: (_) => FullScreenImageViewer(
-                            imageProvider: FileImage(file),
-                            tempFileToPurge: file,
-                          ),
-                        ),
-                      );
-                      if (file.existsSync()) {
-                        unawaited(
-                          AegisShredderService.instance.shredFile(file.path),
-                        );
-                      }
-                    }
-                  }
-                },
-                child: Container(
+              Semantics(
+                button: true,
+                image: true,
+                excludeSemantics: true,
+                label: 'Foto sekali lihat, ketuk untuk membuka',
+                onTap: handleViewOnceTap,
+                child: MekaarFocusable(
+                  borderRadius: BorderRadius.circular(MekaarRadius.sub),
+                  onActivate: handleViewOnceTap,
+                  child: GestureDetector(
+                    onTap: handleViewOnceTap,
+                    child: Container(
                   height: 180,
                   width: 220,
                   decoration: BoxDecoration(
@@ -173,11 +188,16 @@ class ImageBubble extends ConsumerWidget {
                   ),
                 ),
               ),
+              ),
+              ),
               if (payload.caption.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(
-                  payload.caption,
-                  style: TextStyle(color: textColor, fontSize: 14),
+                BubbleContentScrim(
+                  scrimColor: contentScrimColor,
+                  child: Text(
+                    payload.caption,
+                    style: TextStyle(color: textColor, fontSize: 14),
+                  ),
                 ),
               ],
             ],
@@ -246,41 +266,54 @@ class ImageBubble extends ConsumerWidget {
         if (file == null) {
           final isExpired = !isSticker &&
               MediaAttachmentLimits.isServerMediaExpired(message.createdAt);
-          return GestureDetector(
-            onTap: isExpired
-                ? () => MekaarSnackbar.warning(
-                      context,
-                      MediaAttachmentLimits.expiredMediaMessage,
-                    )
-                : null,
-            child: Container(
-              height: isSticker ? 120 : 180,
-              width: isSticker ? 120 : 220,
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration: BoxDecoration(
-                color: MekaarColors.surface2Of(context),
-                borderRadius: borderRadius,
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(
-                    MekaarIcons.brokenImage,
-                    color: MekaarColors.textMutedOf(context),
+          void handleExpiredTap() {
+            MekaarSnackbar.warning(
+              context,
+              MediaAttachmentLimits.expiredMediaMessage,
+            );
+          }
+
+          return Semantics(
+            button: isExpired,
+            excludeSemantics: isExpired,
+            label: isExpired ? 'Media kedaluwarsa' : null,
+            onTap: isExpired ? handleExpiredTap : null,
+            child: MekaarFocusable(
+              enabled: isExpired,
+              borderRadius: borderRadius,
+              onActivate: isExpired ? handleExpiredTap : null,
+              child: GestureDetector(
+                onTap: isExpired ? handleExpiredTap : null,
+                child: Container(
+                  height: isSticker ? 120 : 180,
+                  width: isSticker ? 120 : 220,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: MekaarColors.surface2Of(context),
+                    borderRadius: borderRadius,
                   ),
-                  if (isExpired) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      'Dihapus dari server (> ${MediaAttachmentLimits.serverRetentionDays} hari)',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        MekaarIcons.brokenImage,
                         color: MekaarColors.textMutedOf(context),
                       ),
-                    ),
-                  ],
-                ],
+                      if (isExpired) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Dihapus dari server (> ${MediaAttachmentLimits.serverRetentionDays} hari)',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: MekaarColors.textMutedOf(context),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           );
@@ -417,34 +450,56 @@ class ImageBubble extends ConsumerWidget {
           2.0,
           MekaarComicMetrics.panelRadius - MekaarComicMetrics.mediaBorderWidth,
         );
-        return GestureDetector(
+        return Semantics(
+          button: true,
+          image: true,
+          excludeSemantics: true,
+          label: 'Foto obrolan',
           onTap: () => _openViewer(context, file, heroTag: heroTag),
-          child: Container(
-            decoration: ComicPanelDecoration.panel(
-              backgroundColor: palette.paperBg,
-              borderColor: isMe
-                  ? palette.outgoingBorder
-                  : palette.incomingBorder,
-              shadowColor: palette.hardShadow,
-              borderWidth: MekaarComicMetrics.mediaBorderWidth,
-              borderRadius: BorderRadius.circular(
-                MekaarComicMetrics.panelRadius,
+          child: MekaarFocusable(
+            borderRadius: BorderRadius.circular(MekaarComicMetrics.panelRadius),
+            onActivate: () => _openViewer(context, file, heroTag: heroTag),
+            child: GestureDetector(
+              onTap: () => _openViewer(context, file, heroTag: heroTag),
+              child: Container(
+                decoration: ComicPanelDecoration.panel(
+                  backgroundColor: palette.paperBg,
+                  borderColor: isMe
+                      ? palette.outgoingBorder
+                      : palette.incomingBorder,
+                  shadowColor: palette.hardShadow,
+                  borderWidth: MekaarComicMetrics.mediaBorderWidth,
+                  borderRadius: BorderRadius.circular(
+                    MekaarComicMetrics.panelRadius,
+                  ),
+                  shadowOffset: MekaarComicMetrics.shadowOffset,
+                ),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(innerRad),
+                  child: contentStack,
+                ),
               ),
-              shadowOffset: MekaarComicMetrics.shadowOffset,
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(innerRad),
-              child: contentStack,
             ),
           ),
         );
       }
 
-      return GestureDetector(
+      return Semantics(
+        button: true,
+        image: true,
+        excludeSemantics: true,
+        label: 'Foto obrolan',
         onTap: () => _openViewer(context, file, heroTag: heroTag),
-        child: ClipRRect(
+        child: MekaarFocusable(
           borderRadius: borderRadius,
-          child: contentStack,
+          onActivate: () => _openViewer(context, file, heroTag: heroTag),
+          child: GestureDetector(
+            onTap: () => _openViewer(context, file, heroTag: heroTag),
+            child: ClipRRect(
+              borderRadius: borderRadius,
+              child: contentStack,
+            ),
+          ),
         ),
       );
     }
@@ -498,9 +553,18 @@ class ImageBubble extends ConsumerWidget {
       );
     }
 
-    return GestureDetector(
+    return Semantics(
+      button: true,
+      image: true,
+      excludeSemantics: true,
+      label: hasCaption ? 'Foto: $caption' : 'Foto obrolan',
       onTap: () => _openViewer(context, file, heroTag: heroTag),
-      child: Column(
+      child: MekaarFocusable(
+        borderRadius: borderRadius,
+        onActivate: () => _openViewer(context, file, heroTag: heroTag),
+        child: GestureDetector(
+          onTap: () => _openViewer(context, file, heroTag: heroTag),
+          child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -508,28 +572,33 @@ class ImageBubble extends ConsumerWidget {
           if (hasCaption)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 7, 10, 4),
-              child: Column(
-                crossAxisAlignment: isMe
-                    ? CrossAxisAlignment.end
-                    : CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    caption,
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 15,
-                      height: 1.35,
+              child: BubbleContentScrim(
+                scrimColor: isComic ? null : contentScrimColor,
+                child: Column(
+                  crossAxisAlignment: isMe
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      caption,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 15,
+                        height: 1.35,
+                      ),
                     ),
-                  ),
-                  if (metaWidget != null) ...[
-                    const SizedBox(height: 2),
-                    metaWidget!,
+                    if (metaWidget != null) ...[
+                      const SizedBox(height: 2),
+                      metaWidget!,
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
         ],
+      ),
+      ),
       ),
     );
   }

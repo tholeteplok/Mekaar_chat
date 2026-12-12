@@ -149,6 +149,24 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
     } catch (_) {}
   }
 
+  Future<void> _seekByStep(int direction) async {
+    if (_duration <= Duration.zero) return;
+    final stepMs = (_duration.inMilliseconds ~/ 10).clamp(2000, 15000);
+    final nextMs = (_position.inMilliseconds + direction * stepMs)
+        .clamp(0, _duration.inMilliseconds);
+    final target = Duration(milliseconds: nextMs);
+    if (mounted) {
+      setState(() => _position = target);
+    }
+    try {
+      await _player.seek(target);
+    } catch (_) {
+      if (mounted) {
+        MekaarSnackbar.error(context, 'Pesan suara tidak dapat diputar');
+      }
+    }
+  }
+
   Future<void> _handleWaveformTap(TapUpDetails details) async {
     if (_duration <= Duration.zero) {
       await _togglePlay();
@@ -266,20 +284,32 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
   }
 
   Widget _buildPlayerRow(BuildContext context) {
-    final accentColor = MekaarColors.accentOf(context);
+    final accentColor = MekaarColors.navActiveInkOf(context);
     final mainColor = widget.isMe ? widget.textColor : accentColor;
     final activeWave = widget.isMe ? widget.textColor : accentColor;
     final inactiveWave = widget.isMe
         ? widget.textColor.withValues(alpha: 0.50)
         : MekaarColors.textMutedOf(context).withValues(alpha: 0.50);
+    final speedChipBg = widget.isMe
+        ? (MekaarColors.contrastRatio(Colors.white, widget.textColor) >= 4.5
+              ? Colors.white.withValues(alpha: 0.92)
+              : Colors.black.withValues(alpha: 0.35))
+        : MekaarColors.surface2Of(context);
+    final speedChipInk = widget.isMe
+        ? (MekaarColors.contrastRatio(Colors.white, widget.textColor) >= 4.5
+              ? AppColors.darkBlue
+              : Colors.white)
+        : MekaarColors.navActiveInkOf(context);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         Semantics(
           button: true,
+          excludeSemantics: true,
           label: _isPlaying ? 'Jeda pesan suara' : 'Putar pesan suara',
           value: _label(),
+          onTap: _togglePlay,
           child: Material(
             color: Colors.transparent,
             child: InkWell(
@@ -313,31 +343,55 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
           ),
         ),
         const SizedBox(width: 4),
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: _handleWaveformTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: SizedBox(
-              width: _waveformWidth,
-              height: 20,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: List.generate(15, (index) {
-                  final played = (index / 15) <= _progress;
-                  return Container(
-                    width: 3,
-                    height: (4 + (index % 4) * 3.0).toDouble(),
-                    margin: const EdgeInsets.symmetric(horizontal: 1),
-                    decoration: BoxDecoration(
-                      color: played ? activeWave : inactiveWave,
-                      borderRadius: BorderRadius.circular(MekaarRadius.xxs),
+        Builder(
+          builder: (context) {
+            final canSeek = _duration > Duration.zero;
+            final currentPct = (_progress * 100).round().clamp(0, 100);
+            final stepPct = canSeek
+                ? (((_duration.inMilliseconds ~/ 10).clamp(2000, 15000) /
+                            _duration.inMilliseconds) *
+                        100)
+                    .round()
+                    .clamp(1, 100)
+                : 10;
+            final nextPct = (currentPct + stepPct).clamp(0, 100);
+            final prevPct = (currentPct - stepPct).clamp(0, 100);
+            return Semantics(
+              slider: true,
+              label: 'Posisi pemutaran pesan suara',
+              value: '$currentPct%',
+              increasedValue: canSeek ? '$nextPct%' : null,
+              decreasedValue: canSeek ? '$prevPct%' : null,
+              onIncrease: canSeek ? () => _seekByStep(1) : null,
+              onDecrease: canSeek ? () => _seekByStep(-1) : null,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: _handleWaveformTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 14),
+                  child: SizedBox(
+                    width: _waveformWidth,
+                    height: 20,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: List.generate(15, (index) {
+                        final played = (index / 15) <= _progress;
+                        return Container(
+                          width: 3,
+                          height: (4 + (index % 4) * 3.0).toDouble(),
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                          decoration: BoxDecoration(
+                            color: played ? activeWave : inactiveWave,
+                            borderRadius: BorderRadius.circular(MekaarRadius.xxs),
+                          ),
+                        );
+                      }),
                     ),
-                  );
-                }),
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          },
         ),
         const SizedBox(width: 8),
         Text(
@@ -353,22 +407,32 @@ class _VoiceBubblePlayerState extends ConsumerState<VoiceBubblePlayer> {
         const SizedBox(width: 6),
         Semantics(
           button: true,
+          excludeSemantics: true,
           label: 'Kecepatan putar ${formatVoicePlaybackRate(_playbackRate)}',
+          onTap: _cyclePlaybackRate,
           child: InkWell(
             onTap: _cyclePlaybackRate,
             borderRadius: BorderRadius.circular(MekaarRadius.pill),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-              decoration: BoxDecoration(
-                color: mainColor.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(MekaarRadius.pill),
-              ),
-              child: Text(
-                formatVoicePlaybackRate(_playbackRate),
-                style: TextStyle(
-                  color: mainColor,
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+              child: Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: speedChipBg,
+                    borderRadius: BorderRadius.circular(MekaarRadius.pill),
+                  ),
+                  child: Text(
+                    formatVoicePlaybackRate(_playbackRate),
+                    style: TextStyle(
+                      color: speedChipInk,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
               ),
             ),

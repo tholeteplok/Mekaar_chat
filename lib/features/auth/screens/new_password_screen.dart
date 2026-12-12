@@ -11,9 +11,57 @@ import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
+import '../providers/auth_provider.dart';
+import '../providers/password_change_alert_listener.dart';
 
 class NewPasswordScreen extends ConsumerStatefulWidget {
-  const NewPasswordScreen({super.key});
+  final Future<void> Function(String newPassword)? onUpdatePassword;
+  final Future<void> Function()? onSignOut;
+  final VoidCallback? onNavigateToLogin;
+  final Future<Map<String, dynamic>?> Function(String uid, String eventMarker)?
+      onPersistSecurityEvent;
+
+  const NewPasswordScreen({
+    super.key,
+    this.onUpdatePassword,
+    this.onSignOut,
+    this.onNavigateToLogin,
+    this.onPersistSecurityEvent,
+  });
+
+  @visibleForTesting
+  static String requirePasswordResetUserId(String? uid) {
+    final clean = uid?.trim();
+    if (clean == null || clean.isEmpty) {
+      throw StateError(
+        'UID sesi pemulihan tidak tersedia untuk menulis penanda PASSWORD_CHANGED.',
+      );
+    }
+    return clean;
+  }
+
+  /// T-4 (B-3): Pastikan penulisan penanda `PASSWORD_CHANGED` memverifikasi
+  /// hasil baris & nilai (menolak 0-baris atau ketidakcocokan alih-alih menelan error).
+  static Future<void> persistVerifiedPasswordChangedMarker({
+    required String userId,
+    required String eventMarker,
+    required Future<Map<String, dynamic>?> Function(
+      String uid,
+      String marker,
+    )
+        patchFn,
+  }) async {
+    await PasswordChangeAlertListener.recordLocalSecurityEventPersisted(
+      userId,
+      eventMarker,
+    );
+    final row = await patchFn(userId, eventMarker);
+    if (row == null || row['last_security_event'] != eventMarker) {
+      throw StateError(
+        'Penulisan penanda PASSWORD_CHANGED mengembalikan 0 baris atau nilai tidak cocok.',
+      );
+    }
+  }
 
   @override
   ConsumerState<NewPasswordScreen> createState() => _NewPasswordScreenState();
@@ -35,9 +83,38 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
     super.dispose();
   }
 
+  Future<void> _performSignOut() async {
+    if (widget.onSignOut != null) {
+      await widget.onSignOut!();
+      return;
+    }
+    try {
+      await ref.read(authRepositoryProvider).save2faVerified(false);
+    } catch (_) {}
+    final client = Supabase.instance.client;
+    try {
+      await client.auth.signOut(scope: SignOutScope.global);
+    } catch (_) {
+      await client.auth.signOut();
+    }
+  }
+
+  void _navigateToLogin() {
+    if (widget.onNavigateToLogin != null) {
+      widget.onNavigateToLogin!();
+      return;
+    }
+    Navigator.pushNamedAndRemoveUntil(
+      context,
+      AppRoutes.login,
+      (route) => false,
+    );
+  }
+
   Future<void> _submit() async {
-    if (!_formKey.currentState!.validate()) return;
-    if (_passwordController.text != _confirmController.text) {
+    if (_isLoading || !_formKey.currentState!.validate()) return;
+    final trimmedPassword = _passwordController.text.trim();
+    if (trimmedPassword != _confirmController.text.trim()) {
       MekaarSnackbar.error(context, 'Password tidak sama');
       return;
     }
@@ -46,23 +123,71 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
     setState(() => _isLoading = true);
 
     try {
-      await Supabase.instance.client.auth.updateUser(
-        UserAttributes(password: _passwordController.text.trim()),
-      );
+      if (widget.onUpdatePassword != null) {
+        await widget.onUpdatePassword!(trimmedPassword);
+      } else {
+        final client = Supabase.instance.client;
+        final uid = NewPasswordScreen.requirePasswordResetUserId(
+          client.auth.currentUser?.id,
+        );
+        await client.auth.updateUser(
+          UserAttributes(password: trimmedPassword),
+        );
+
+        // PM-08 & B-3 & T-4: Kirim sinyal peristiwa keamanan unik & verifikasi baris+nilai;
+        // kegagalan/0-baris/uid kosong tidak boleh ditelan.
+        final eventMarker =
+            'PASSWORD_CHANGED:${DateTime.now().toUtc().microsecondsSinceEpoch}';
+        final patchFn = widget.onPersistSecurityEvent ??
+            (String targetUid, String marker) async {
+              return await client
+                  .from('profiles')
+                  .update({'last_security_event': marker})
+                  .eq('id', targetUid)
+                  .select('last_security_event')
+                  .maybeSingle();
+            };
+        await NewPasswordScreen.persistVerifiedPasswordChangedMarker(
+          userId: uid,
+          eventMarker: eventMarker,
+          patchFn: patchFn,
+        );
+      }
+
+      await _performSignOut();
 
       if (!mounted) return;
 
       HapticService.trigger(MekaarHapticIntent.success);
       MekaarSnackbar.success(context, 'Password berhasil diubah.');
 
-      Navigator.pushNamedAndRemoveUntil(
-        context,
-        AppRoutes.login,
-        (route) => false,
-      );
-    } catch (e) {
+      _navigateToLogin();
+    } catch (_) {
+      // Sesi pemulihan tetap dipertahankan agar pengguna dapat mencoba lagi
       if (!mounted) return;
-      MekaarSnackbar.error(context, 'Gagal mengubah password: $e');
+      MekaarSnackbar.error(
+        context,
+        'Gagal mengubah password. Silakan coba lagi.',
+      );
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _cancelRecovery() async {
+    if (_isLoading) return;
+    FocusScope.of(context).unfocus();
+    setState(() => _isLoading = true);
+    try {
+      await _performSignOut();
+      if (!mounted) return;
+      _navigateToLogin();
+    } catch (_) {
+      if (!mounted) return;
+      MekaarSnackbar.error(
+        context,
+        'Gagal membatalkan sesi pemulihan. Silakan coba lagi.',
+      );
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -130,6 +255,9 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                         color: textSecondary,
                       ),
                       suffixIcon: IconButton(
+                        tooltip: _obscurePassword
+                            ? 'Tampilkan kata sandi'
+                            : 'Sembunyikan kata sandi',
                         icon: Icon(
                           _obscurePassword
                               ? SolarIconsOutline.eyeClosed
@@ -181,6 +309,9 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                         color: textSecondary,
                       ),
                       suffixIcon: IconButton(
+                        tooltip: _obscureConfirm
+                            ? 'Tampilkan konfirmasi kata sandi'
+                            : 'Sembunyikan konfirmasi kata sandi',
                         icon: Icon(
                           _obscureConfirm
                               ? SolarIconsOutline.eyeClosed
@@ -234,6 +365,13 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
                               ),
                             )
                           : const Text('Simpan Password Baru'),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Center(
+                    child: TextButton(
+                      onPressed: _isLoading ? null : _cancelRecovery,
+                      child: const Text('Batalkan'),
                     ),
                   ),
                 ],

@@ -1536,7 +1536,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           title: MekaarCopy.sosDisableDialogTitle,
           message:
-              'Tombol darurat SOS di layar obrolan dan layar kunci akan disembunyikan. '
+              'Tombol darurat SOS di layar Guardian dan layar PIN akan disembunyikan. '
               'PIN Darurat (Duress PIN) akan dinonaktifkan, dan siaga sinyal GPS ke Guardian '
               'tidak akan dapat disiarkan jika Anda dalam bahaya.',
           actions: [

@@ -357,9 +357,19 @@ class _SOSActiveScreenState extends ConsumerState<SOSActiveScreen> {
     );
 
     if (onTap != null) {
-      return GestureDetector(
+      return Semantics(
+        button: true,
+        excludeSemantics: true,
+        label: '$label, $sublabel',
         onTap: onTap,
-        child: chip,
+        child: MekaarFocusable(
+          borderRadius: BorderRadius.circular(16),
+          onActivate: onTap,
+          child: GestureDetector(
+            onTap: onTap,
+            child: chip,
+          ),
+        ),
       );
     }
     return chip;

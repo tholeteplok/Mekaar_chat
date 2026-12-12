@@ -74,65 +74,76 @@ class _SettingsExpandableCardState extends State<SettingsExpandableCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          InkWell(
+          Semantics(
+            button: true,
+            expanded: _isExpanded,
+            excludeSemantics: true,
+            label:
+                '${widget.title}, ${widget.subtitle ?? (_isExpanded ? 'terbuka, ketuk untuk menutup' : 'tertutup, ketuk untuk melihat detail')}',
             onTap: () {
               HapticService.trigger(MekaarHapticIntent.selection);
               setState(() => _isExpanded = !_isExpanded);
             },
-            borderRadius: BorderRadius.circular(12),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: effectiveColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              onTap: () {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                setState(() => _isExpanded = !_isExpanded);
+              },
+              borderRadius: BorderRadius.circular(12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: effectiveColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Icon(
+                        widget.icon,
+                        color: effectiveColor,
+                        size: 20,
+                      ),
                     ),
-                    child: Icon(
-                      widget.icon,
-                      color: effectiveColor,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          style: MekaarTypography.bodyMD.copyWith(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15.5,
-                            color: MekaarColors.textPrimaryOf(context),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            widget.title,
+                            style: MekaarTypography.bodyMD.copyWith(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15.5,
+                              color: MekaarColors.textPrimaryOf(context),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          widget.subtitle ??
-                              (_isExpanded
-                                  ? 'Ketuk untuk menutup'
-                                  : 'Ketuk untuk melihat detail'),
-                          style: MekaarTypography.subtitle.copyWith(
-                            fontSize: 12,
-                            color: MekaarColors.textSecondaryOf(context),
+                          const SizedBox(height: 2),
+                          Text(
+                            widget.subtitle ??
+                                (_isExpanded
+                                    ? 'Ketuk untuk menutup'
+                                    : 'Ketuk untuk melihat detail'),
+                            style: MekaarTypography.subtitle.copyWith(
+                              fontSize: 12,
+                              color: MekaarColors.textSecondaryOf(context),
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  AnimatedRotation(
-                    turns: _isExpanded ? 0.5 : 0.0,
-                    duration: MekaarMotion.fast,
-                    child: Icon(
-                      SolarIconsOutline.altArrowDown,
-                      color: MekaarColors.textSecondaryOf(context),
-                      size: 18,
+                    AnimatedRotation(
+                      turns: _isExpanded ? 0.5 : 0.0,
+                      duration: MekaarMotion.fast,
+                      child: Icon(
+                        SolarIconsOutline.altArrowDown,
+                        color: MekaarColors.textSecondaryOf(context),
+                        size: 18,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
@@ -247,72 +258,89 @@ class SettingsSwitchTile extends StatelessWidget {
         ? MekaarColors.sosRed.withValues(alpha: 0.12)
         : (iconBgColor ?? effectiveIconColor.withValues(alpha: 0.12));
 
-    return InkWell(
-      onTap: onChanged == null
-          ? null
-          : () {
-              HapticService.trigger(MekaarHapticIntent.selection);
-              onChanged!(!value);
-            },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
-        child: Row(
-          children: [
-            // Icon Badge dengan background tint lembut & padding proporsional tipis
-            MekaarIconBadge(
-              circle: true,
-              size: 38,
-              iconSize: 22,
-              icon: icon,
-              color: effectiveIconColor,
-              backgroundColor: effectiveIconBgColor,
-            ),
-            const SizedBox(width: 14),
-            // Title & Subtitle
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    title,
-                    style: MekaarTypography.bodyMD.copyWith(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: isDestructive
-                          ? MekaarColors.sosRed
-                          : MekaarColors.textPrimaryOf(context),
-                    ),
-                  ),
-                  if (subtitle != null && subtitle!.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle!,
-                      style: MekaarTypography.subtitle.copyWith(
-                        color: MekaarColors.textSecondaryOf(context),
-                      ),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                ],
+    final semanticLabel = subtitle != null && subtitle!.isNotEmpty
+        ? '$title, $subtitle'
+        : title;
+
+    final VoidCallback? handleToggleTap = onChanged == null
+        ? null
+        : () {
+            HapticService.trigger(MekaarHapticIntent.selection);
+            onChanged!(!value);
+          };
+
+    return Semantics(
+      toggled: value,
+      excludeSemantics: true,
+      enabled: onChanged != null,
+      label: semanticLabel,
+      onTap: handleToggleTap,
+      child: InkWell(
+        onTap: handleToggleTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 11),
+          child: Row(
+            children: [
+              // Icon Badge dengan background tint lembut & padding proporsional tipis
+              MekaarIconBadge(
+                circle: true,
+                size: 38,
+                iconSize: 22,
+                icon: icon,
+                color: effectiveIconColor,
+                backgroundColor: effectiveIconBgColor,
               ),
-            ),
-            const SizedBox(width: 12),
-            Switch.adaptive(
-              value: value,
-              onChanged: onChanged == null
-                  ? null
-                  : (val) {
-                      HapticService.trigger(MekaarHapticIntent.selection);
-                      onChanged!(val);
-                    },
-              activeThumbColor: themePrimary,
-              activeTrackColor: themePrimary.withValues(alpha: 0.35),
-              inactiveThumbColor: MekaarColors.textMutedOf(context),
-              inactiveTrackColor: MekaarColors.surface2Of(context),
-            ),
-          ],
+              const SizedBox(width: 14),
+              // Title & Subtitle
+              Expanded(
+                child: ExcludeSemantics(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        style: MekaarTypography.bodyMD.copyWith(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: isDestructive
+                              ? MekaarColors.errorTextOf(context)
+                              : MekaarColors.textPrimaryOf(context),
+                        ),
+                      ),
+                      if (subtitle != null && subtitle!.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: MekaarTypography.subtitle.copyWith(
+                            color: MekaarColors.textSecondaryOf(context),
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              ExcludeSemantics(
+                child: Switch.adaptive(
+                  value: value,
+                  onChanged: onChanged == null
+                      ? null
+                      : (val) {
+                          HapticService.trigger(MekaarHapticIntent.selection);
+                          onChanged!(val);
+                        },
+                  activeThumbColor: themePrimary,
+                  activeTrackColor: themePrimary.withValues(alpha: 0.35),
+                  inactiveThumbColor: MekaarColors.textMutedOf(context),
+                  inactiveTrackColor: MekaarColors.surface2Of(context),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

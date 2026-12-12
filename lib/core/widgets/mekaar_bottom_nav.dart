@@ -59,19 +59,21 @@ class MekaarBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final navBgColor =
-        (isDark ? MekaarColors.cardDark : Colors.white).withValues(
-      alpha: isDark ? 0.65 : 0.55,
-    );
+    final navBgColor = (isDark ? MekaarColors.cardDark : Colors.white)
+        .withValues(alpha: 0.96);
     final navBorderColor = isDark
-        ? Colors.white.withValues(alpha: 0.10)
-        : Colors.black.withValues(alpha: 0.06);
-    final effectiveActive = activeColor ?? Theme.of(context).colorScheme.primary;
-    final effectiveInactive = inactiveColor ??
-        (isDark ? MekaarColors.textMutedOf(context) : Colors.black45);
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.08);
+    final effectiveActive = activeColor ?? MekaarColors.navActiveInkOf(context);
+    final effectiveInactive =
+        inactiveColor ?? MekaarColors.navInactiveInkOf(context);
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
 
     final totalWidth = items.length * _tabWidth;
+    final maxAllowedWidth = (MediaQuery.sizeOf(context).width - 24).clamp(
+      totalWidth,
+      double.infinity,
+    );
 
     // Clamp currentIndex untuk safety.
     final safeIndex =
@@ -83,8 +85,11 @@ class MekaarBottomNav extends StatelessWidget {
         alignment: Alignment.bottomCenter,
         child: Container(
           margin: const EdgeInsets.only(bottom: 16),
-          width: totalWidth,
-          height: _barHeight,
+          constraints: BoxConstraints(
+            minWidth: totalWidth,
+            maxWidth: maxAllowedWidth,
+            minHeight: _barHeight,
+          ),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(_barCornerRadius),
             boxShadow: [
@@ -120,26 +125,39 @@ class MekaarBottomNav extends StatelessWidget {
                         final unreadLabel = (item.unreadCount != null && item.unreadCount! > 0)
                             ? ', ${item.unreadCount! > 99 ? 'lebih dari 99' : item.unreadCount} belum dibaca'
                             : '';
+                        void handleNavTap() {
+                          if (safeIndex != index) {
+                            HapticService.trigger(MekaarHapticIntent.selection);
+                            onTap(index);
+                          }
+                        }
+
                         return Expanded(
                           child: Semantics(
                             button: true,
+                            excludeSemantics: true,
                             selected: isActive,
                             label: '${item.label}$unreadLabel',
                             hint: 'Ketuk untuk membuka menu ${item.label}',
+                            onTap: handleNavTap,
                             child: PressableScale(
                               scale: 0.94,
-                              onTap: () {
-                                if (safeIndex != index) {
-                                  HapticService.trigger(MekaarHapticIntent.selection);
-                                  onTap(index);
-                                }
-                              },
-                              child: SizedBox(
-                                height: _barHeight,
-                                child: Center(
-                                  child: Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    children: [
+                              onTap: handleNavTap,
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: _barHeight,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 8,
+                                    horizontal: 2,
+                                  ),
+                                  child: ExcludeSemantics(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.center,
+                                      children: [
                                       Stack(
                                         clipBehavior: Clip.none,
                                         children: [
@@ -212,21 +230,21 @@ class MekaarBottomNav extends StatelessWidget {
                                               : effectiveInactive,
                                           letterSpacing: -0.2,
                                         ),
-                                        child: Padding(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 2,
-                                          ),
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 2,
+                                            ),
                                             child: Text(
                                               item.label,
-                                              maxLines: 1,
-                                              softWrap: false,
+                                              maxLines: 2,
+                                              softWrap: true,
+                                              textAlign: TextAlign.center,
+                                              overflow: TextOverflow.ellipsis,
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               ),

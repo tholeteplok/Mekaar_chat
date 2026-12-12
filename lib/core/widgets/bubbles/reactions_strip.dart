@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../constants/colors.dart';
 import '../../constants/motion.dart';
+import '../animations.dart';
 import '../comic_theme_widgets.dart';
 
 /// Komponen animasi reaksi emoji yang muncul saat tap/update
@@ -84,15 +85,40 @@ class _PopReactionState extends State<PopReaction>
       ),
     );
 
-    return GestureDetector(
+    final scaledBadge = context.reduceMotion
+        ? badge
+        : ScaleTransition(
+            scale: Tween<double>(begin: 0.4, end: 1).animate(curved),
+            child: badge,
+          );
+
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: 'Reaksi ${widget.emoji}, ${widget.count}',
       onTap: widget.onTap,
       onLongPress: widget.onLongPress,
-      child: context.reduceMotion
-          ? badge
-          : ScaleTransition(
-              scale: Tween<double>(begin: 0.4, end: 1).animate(curved),
-              child: badge,
+      child: MekaarFocusable(
+        enabled: widget.onTap != null || widget.onLongPress != null,
+        borderRadius: BorderRadius.circular(14),
+        onActivate: widget.onTap ?? widget.onLongPress,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: 48,
+              minHeight: 48,
             ),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: scaledBadge,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

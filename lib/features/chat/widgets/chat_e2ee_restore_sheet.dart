@@ -5,6 +5,7 @@ import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/services/e2ee_service.dart';
@@ -22,10 +23,11 @@ class ChatE2eeRestoreSheet {
     required String roomId,
     required bool isGroup,
   }) async {
-    await showModalBottomSheet<void>(
+    await MekaarBottomSheet.show<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
+      showDragHandle: false,
+      showCloseButton: false,
+      padding: EdgeInsets.zero,
       builder: (_) => _ChatE2eeRestoreSheetBody(
         parentRef: ref,
         roomId: roomId,
@@ -187,41 +189,42 @@ class _ChatE2eeRestoreSheetBodyState extends State<_ChatE2eeRestoreSheetBody> {
                             ? null
                             : () async {
                                 final confirmed =
-                                    await MekaarDialog.showConfirmation<bool>(
+                                    await MekaarDialog.showTypedConfirmation(
                                   context: ctx,
                                   title: 'Reset Kunci E2EE?',
                                   message:
                                       'Kunci enkripsi lama akan dihapus dan dibuatkan kunci baru. Riwayat pesan terenkripsi lama mungkin tidak dapat didekripsi.',
+                                  requiredPhrase: 'RESET ENKRIPSI',
+                                  confirmLabel: 'Ya, Reset',
                                   isDestructive: true,
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(ctx, false),
-                                      child: const Text('Batal'),
-                                    ),
-                                    FilledButton(
-                                      onPressed: () => Navigator.pop(ctx, true),
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: MekaarColors.sosCoral,
-                                      ),
-                                      child: const Text('Ya, Reset'),
-                                    ),
-                                  ],
                                 );
-                                if (confirmed == true && context.mounted) {
+                                if (confirmed && context.mounted) {
                                   setSheetState(() => _isLoading = true);
-                                  await E2eeService.instance.forceResetIdentity();
-                                  ref
-                                      .read(authProvider.notifier)
-                                      .setE2eeNeedsRestore(false);
-                                  ref
-                                      .read(e2eeRoomStatusProvider(roomId).notifier)
-                                      .retry(isGroup: isGroup);
-                                  if (ctx.mounted) Navigator.pop(ctx);
-                                  if (context.mounted) {
-                                    MekaarSnackbar.success(
-                                      context,
-                                      'Kunci enkripsi baru berhasil dibuat.',
-                                    );
+                                  try {
+                                    await E2eeService.instance
+                                        .forceResetIdentity();
+                                    ref
+                                        .read(authProvider.notifier)
+                                        .setE2eeNeedsRestore(false);
+                                    ref
+                                        .read(e2eeRoomStatusProvider(roomId)
+                                            .notifier)
+                                        .retry(isGroup: isGroup);
+                                    if (ctx.mounted) Navigator.pop(ctx);
+                                    if (context.mounted) {
+                                      MekaarSnackbar.success(
+                                        context,
+                                        'Kunci enkripsi baru berhasil dibuat.',
+                                      );
+                                    }
+                                  } catch (_) {
+                                    if (ctx.mounted) {
+                                      setSheetState(() => _isLoading = false);
+                                      MekaarSnackbar.error(
+                                        ctx,
+                                        'Gagal mereset kunci enkripsi. Periksa koneksi Anda lalu coba lagi.',
+                                      );
+                                    }
                                   }
                                 }
                               },

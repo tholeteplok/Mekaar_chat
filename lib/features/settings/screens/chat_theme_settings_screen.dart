@@ -20,6 +20,7 @@ import '../../../core/widgets/mekaar_section_header.dart';
 import '../../../core/widgets/mekaar_sliding_segment_bar.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../providers/chat_theme_provider.dart';
@@ -136,7 +137,10 @@ class _ChatThemeSettingsScreenState
   }
 
   Future<void> _pickImageFromGallery() async {
-    final XFile? image = await _picker.pickImage(source: ImageSource.gallery);
+    final XFile? image = await _picker.pickImage(
+      source: ImageSource.gallery,
+      requestFullMetadata: false,
+    );
     if (image != null) {
       await ref
           .read(chatThemeProvider.notifier)
@@ -428,9 +432,7 @@ class _ChatThemeSettingsScreenState
               borderRadius: BorderRadius.circular(12),
               child: Stack(
                 children: [
-                  Positioned.fill(
-                    child: ChatPresetResolver.buildWallpaper(pref, context),
-                  ),
+                  ChatPresetResolver.buildWallpaper(pref, context),
                   Padding(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 10,
@@ -447,10 +449,13 @@ class _ChatThemeSettingsScreenState
                             spec: incomingSpec,
                             isMe: false,
                             constraints: const BoxConstraints(maxWidth: 240),
-                            child: Text(
-                              'Halo! Lokasimu aman terkendali?',
-                              style: incomingSpec.textStyle.copyWith(
-                                fontSize: 13 * pref.textScale,
+                            child: BubbleContentScrim(
+                              scrimColor: incomingSpec.contentScrimColor,
+                              child: Text(
+                                'Halo! Lokasimu aman terkendali?',
+                                style: incomingSpec.textStyle.copyWith(
+                                  fontSize: 13 * pref.textScale,
+                                ),
                               ),
                             ),
                           ),
@@ -463,10 +468,13 @@ class _ChatThemeSettingsScreenState
                             spec: outgoingSpec,
                             isMe: true,
                             constraints: const BoxConstraints(maxWidth: 240),
-                            child: Text(
-                              'Aman! Rute pelindung aktif 🛡️',
-                              style: outgoingSpec.textStyle.copyWith(
-                                fontSize: 13 * pref.textScale,
+                            child: BubbleContentScrim(
+                              scrimColor: outgoingSpec.contentScrimColor,
+                              child: Text(
+                                'Aman! Rute pelindung aktif 🛡️',
+                                style: outgoingSpec.textStyle.copyWith(
+                                  fontSize: 13 * pref.textScale,
+                                ),
                               ),
                             ),
                           ),
@@ -1105,40 +1113,27 @@ class _ChatThemeSettingsScreenState
           const SizedBox(height: 14),
 
           // Switch Aktifkan Gradasi 2 Warna
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Gunakan Gradasi 2 Warna',
-                style: MekaarTypography.bodyMD.copyWith(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: textPrimary,
-                ),
-              ),
-              Switch(
-                value: isGradActive,
-                activeTrackColor: AppColors.blue.withValues(alpha: 0.5),
-                activeThumbColor: AppColors.blue,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                onChanged: (val) {
-                  setState(() {
-                    _enableGradient = val;
-                  });
-                  if (_isOutgoingColorTab) {
-                    notifier.setCustomOutgoingColors(
-                      color1: targetC1,
-                      color2: val ? (targetC2 ?? '#7F77DD') : null,
-                    );
-                  } else {
-                    notifier.setCustomIncomingColors(
-                      color1: targetC1,
-                      color2: val ? (targetC2 ?? '#94A3B8') : null,
-                    );
-                  }
-                },
-              ),
-            ],
+          MekaarSwitchTile(
+            title: 'Gunakan Gradasi 2 Warna',
+            value: isGradActive,
+            activeColor: MekaarColors.primaryOf(context),
+            padding: EdgeInsets.zero,
+            onChanged: (val) {
+              setState(() {
+                _enableGradient = val;
+              });
+              if (_isOutgoingColorTab) {
+                notifier.setCustomOutgoingColors(
+                  color1: targetC1,
+                  color2: val ? (targetC2 ?? '#7F77DD') : null,
+                );
+              } else {
+                notifier.setCustomIncomingColors(
+                  color1: targetC1,
+                  color2: val ? (targetC2 ?? '#94A3B8') : null,
+                );
+              }
+            },
           ),
           const SizedBox(height: 10),
 
@@ -1158,50 +1153,62 @@ class _ChatThemeSettingsScreenState
             children: _kColorSwatches.map((hex) {
               final color = _parseHex(hex);
               final isSelected = targetC1.toUpperCase() == hex.toUpperCase();
+              void selectColor1() {
+                HapticService.trigger(MekaarHapticIntent.selection);
+                if (_isOutgoingColorTab) {
+                  notifier.setCustomOutgoingColors(
+                    color1: hex,
+                    color2: isGradActive ? targetC2 : null,
+                  );
+                } else {
+                  notifier.setCustomIncomingColors(
+                    color1: hex,
+                    color2: isGradActive ? targetC2 : null,
+                  );
+                }
+              }
 
-              return GestureDetector(
-                onTap: () {
-                  HapticService.trigger(MekaarHapticIntent.selection);
-                  if (_isOutgoingColorTab) {
-                    notifier.setCustomOutgoingColors(
-                      color1: hex,
-                      color2: isGradActive ? targetC2 : null,
-                    );
-                  } else {
-                    notifier.setCustomIncomingColors(
-                      color1: hex,
-                      color2: isGradActive ? targetC2 : null,
-                    );
-                  }
-                },
-                child: Container(
-                  width: 30,
-                  height: 30,
-                  decoration: BoxDecoration(
-                    color: color,
-                    shape: BoxShape.circle,
-                    border: Border.all(
-                      color: isSelected ? Colors.white : Colors.black26,
-                      width: isSelected ? 2.5 : 1.0,
+              return Semantics(
+                button: true,
+                excludeSemantics: true,
+                selected: isSelected,
+                label: 'Pilih warna gelembung $hex',
+                onTap: selectColor1,
+                child: MekaarFocusable(
+                  borderRadius: BorderRadius.circular(999),
+                  onActivate: selectColor1,
+                  child: GestureDetector(
+                    onTap: selectColor1,
+                    child: Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: color,
+                        shape: BoxShape.circle,
+                        border: Border.all(
+                          color: isSelected ? Colors.white : Colors.black26,
+                          width: isSelected ? 2.5 : 1.0,
+                        ),
+                        boxShadow: isSelected
+                            ? [
+                                BoxShadow(
+                                  color: color.withValues(alpha: 0.6),
+                                  blurRadius: 5,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: isSelected
+                          ? Icon(
+                              MekaarIcons.check,
+                              size: 14,
+                              color: color.computeLuminance() < 0.45
+                                  ? Colors.white
+                                  : Colors.black,
+                            )
+                          : null,
                     ),
-                    boxShadow: isSelected
-                        ? [
-                            BoxShadow(
-                              color: color.withValues(alpha: 0.6),
-                              blurRadius: 5,
-                            ),
-                          ]
-                        : null,
                   ),
-                  child: isSelected
-                      ? Icon(
-                          MekaarIcons.check,
-                          size: 14,
-                          color: color.computeLuminance() < 0.45
-                              ? Colors.white
-                              : Colors.black,
-                        )
-                      : null,
                 ),
               );
             }).toList(),
@@ -1227,50 +1234,62 @@ class _ChatThemeSettingsScreenState
                 final isSelected =
                     targetC2 != null &&
                     targetC2.toUpperCase() == hex.toUpperCase();
+                void selectColor2() {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  if (_isOutgoingColorTab) {
+                    notifier.setCustomOutgoingColors(
+                      color1: targetC1,
+                      color2: hex,
+                    );
+                  } else {
+                    notifier.setCustomIncomingColors(
+                      color1: targetC1,
+                      color2: hex,
+                    );
+                  }
+                }
 
-                return GestureDetector(
-                  onTap: () {
-                    HapticService.trigger(MekaarHapticIntent.selection);
-                    if (_isOutgoingColorTab) {
-                      notifier.setCustomOutgoingColors(
-                        color1: targetC1,
-                        color2: hex,
-                      );
-                    } else {
-                      notifier.setCustomIncomingColors(
-                        color1: targetC1,
-                        color2: hex,
-                      );
-                    }
-                  },
-                  child: Container(
-                    width: 30,
-                    height: 30,
-                    decoration: BoxDecoration(
-                      color: color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: isSelected ? Colors.white : Colors.black26,
-                        width: isSelected ? 2.5 : 1.0,
+                return Semantics(
+                  button: true,
+                  excludeSemantics: true,
+                  selected: isSelected,
+                  label: 'Pilih warna akhir gradasi $hex',
+                  onTap: selectColor2,
+                  child: MekaarFocusable(
+                    borderRadius: BorderRadius.circular(999),
+                    onActivate: selectColor2,
+                    child: GestureDetector(
+                      onTap: selectColor2,
+                      child: Container(
+                        width: 30,
+                        height: 30,
+                        decoration: BoxDecoration(
+                          color: color,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: isSelected ? Colors.white : Colors.black26,
+                            width: isSelected ? 2.5 : 1.0,
+                          ),
+                          boxShadow: isSelected
+                              ? [
+                                  BoxShadow(
+                                    color: color.withValues(alpha: 0.6),
+                                    blurRadius: 5,
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: isSelected
+                            ? Icon(
+                                MekaarIcons.check,
+                                size: 14,
+                                color: color.computeLuminance() < 0.45
+                                    ? Colors.white
+                                    : Colors.black,
+                              )
+                            : null,
                       ),
-                      boxShadow: isSelected
-                          ? [
-                              BoxShadow(
-                                color: color.withValues(alpha: 0.6),
-                                blurRadius: 5,
-                              ),
-                            ]
-                          : null,
                     ),
-                    child: isSelected
-                        ? Icon(
-                            MekaarIcons.check,
-                            size: 14,
-                            color: color.computeLuminance() < 0.45
-                                ? Colors.white
-                                : Colors.black,
-                          )
-                        : null,
                   ),
                 );
               }).toList(),

@@ -59,7 +59,7 @@ class MekaarOnboardingTokens {
     MekaarOnboardingSlideData(
       title: 'Selamat Datang di Mekaar',
       desc:
-          'Aplikasi obrolan pribadi dengan perlindungan keselamatan terintegrasi, tombol SOS satu sentuhan, dan privasi penuh.',
+          'Aplikasi obrolan pribadi dengan perlindungan keselamatan terintegrasi, tombol SOS tahan dua detik di layar Guardian dan layar PIN, dan privasi penuh.',
       lottieAsset: lottieWelcome,
       fallbackIllustration: MikaIllustrationType.onboardingWelcome,
       themeColor: AppColors.blue,

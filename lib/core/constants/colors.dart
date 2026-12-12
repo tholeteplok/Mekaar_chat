@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/force_dark_scope.dart';
@@ -75,10 +77,19 @@ class MekaarColors {
   static const Color stealthWarning = Color(0xFFF59E0B); // Amber 500
   static const Color stealthDanger = Color(0xFFEF4444); // Red 500
 
+  /// Tinta nyaris-hitam untuk warna kustom ber-luminansi menengah (AK-06).
+  /// Titik potong kontrasnya terhadap putih di seluruh sRGB mencapai ≥ 4.5013:1
+  /// tanpa zona mati.
+  static const Color nearBlackInk = Color(0xFF060606);
+
   /// Tinta gelap teal untuk teks/ikon di atas permukaan terang
   /// (safeTeal #2DD4BF hanya ≈1.8:1 di atas putih).
   static const Color safeTealInk = Color(0xFF0C6B60);
   static const Color warnAmber = AppColors.warnAmber;
+  static const Color warnAmberInk = Color(0xFF92400E);
+  static const Color navActiveLightInk = Color(0xFF0B57D0);
+  static const Color navInactiveLightInk = Color(0xFF334155);
+  static const Color navInactiveDarkInk = Color(0xFFCBD5E1);
 
   // ── Surfaces & Text Tokens ──
   static const Color textPrimaryLight = AppColors.darkBlue;
@@ -227,14 +238,263 @@ class MekaarColors {
 
   static Color outgoingBubbleBorderOf(BuildContext c) => Colors.transparent;
 
+  /// Warna teks peringatan adaptif kontras WCAG AA (>= 4.5:1) di terang & gelap.
+  static Color warnTextOf(BuildContext c) =>
+      isDarkContext(c) ? warnAmber : warnAmberInk;
+
+  /// Warna item navigasi aktif/nonaktif dengan kontras worst-case >= 4.5:1 di atas nav frosted.
+  static Color navActiveInkOf(BuildContext c) =>
+      isDarkContext(c) ? cyan : navActiveLightInk;
+
+  static Color navInactiveInkOf(BuildContext c) =>
+      isDarkContext(c) ? navInactiveDarkInk : navInactiveLightInk;
+
+  /// Warna teks destruktif di atas permukaan gelap yang memenuhi kontras WCAG AA (>= 4.5:1).
+  static const Color errorDarkInk = Color(0xFFFF8A8A);
+
+  /// Warna teks destruktif adaptif yang memenuhi rasio kontras WCAG AA (>= 4.5:1)
+  /// pada tema terang maupun gelap (AK-13).
+  static Color errorTextOf(BuildContext c) =>
+      isDarkContext(c) ? errorDarkInk : AppColors.sosDeep;
+
+  /// Mengompositkan [foreground] (termasuk alpha) di atas [background].
+  static Color compositeOver(Color foreground, Color background) =>
+      Color.alphaBlend(foreground, background);
+
+  /// Menghitung rasio kontras WCAG 2.1 antara [foreground] (dikompositkan alpha-nya)
+  /// dan [background].
+  static double contrastRatioComposited(Color foreground, Color background) =>
+      contrastRatio(Color.alphaBlend(foreground, background), background);
+
+  /// Menghitung rasio kontras WCAG 2.1 antara dua warna (`1.0` s.d. `21.0`).
+  static double contrastRatio(Color a, Color b) {
+    final la = a.computeLuminance();
+    final lb = b.computeLuminance();
+    final lighter = la > lb ? la : lb;
+    final darker = la > lb ? lb : la;
+    return (lighter + 0.05) / (darker + 0.05);
+  }
+
+  static double _worstContrast(Color ink, Color bg1, [Color? bg2]) {
+    final c1 = contrastRatio(ink, bg1);
+    if (bg2 == null || bg1 == bg2) return c1;
+
+    const int steps = 64;
+    var minRatio = c1;
+    var minIdx = 0;
+
+    for (var i = 1; i <= steps; i++) {
+      final t = i / steps;
+      final sample = Color.lerp(bg1, bg2, t)!;
+      final ratio = contrastRatio(ink, sample);
+      if (ratio < minRatio) {
+        minRatio = ratio;
+        minIdx = i;
+      }
+    }
+
+    // Perhalus pencarian minimum interior di sekitar titik sampel terendah
+    var lo = math.max(0.0, (minIdx - 1) / steps);
+    var hi = math.min(1.0, (minIdx + 1) / steps);
+    for (var iter = 0; iter < 18; iter++) {
+      final t1 = lo + (hi - lo) / 3.0;
+      final t2 = hi - (hi - lo) / 3.0;
+      final r1 = contrastRatio(ink, Color.lerp(bg1, bg2, t1)!);
+      final r2 = contrastRatio(ink, Color.lerp(bg1, bg2, t2)!);
+      if (r1 < minRatio) minRatio = r1;
+      if (r2 < minRatio) minRatio = r2;
+      if (r1 < r2) {
+        hi = t2;
+      } else {
+        lo = t1;
+      }
+    }
+
+    return minRatio;
+  }
+
+  /// Mengevaluasi rasio kontras terburuk [ink] di seluruh interior gradien
+  /// antara [bg1] dan [bg2] (AK-06).
+  static double worstContrastForGradient(Color ink, Color bg1, [Color? bg2]) =>
+      _worstContrast(ink, bg1, bg2);
+
+  static Color _quantize8Bit(Color c) => Color(c.toARGB32());
+
+  static double _worstContrastWithScrim(
+    Color ink,
+    Color bg1,
+    Color? bg2,
+    Color scrim,
+  ) {
+    final scrimQ = _quantize8Bit(scrim);
+    final bg1Q = _quantize8Bit(bg1);
+    final b1Float = Color.alphaBlend(scrim, bg1);
+    final b1Q = _quantize8Bit(Color.alphaBlend(scrimQ, bg1Q));
+    var minRatio = math.min(contrastRatio(ink, b1Float), contrastRatio(ink, b1Q));
+    if (bg2 == null || bg1 == bg2) {
+      return minRatio;
+    }
+    const int steps = 64;
+    var minIdx = 0;
+    for (var i = 1; i <= steps; i++) {
+      final t = i / steps;
+      final stop = Color.lerp(bg1, bg2, t)!;
+      final blendedFloat = Color.alphaBlend(scrim, stop);
+      final blendedQ = _quantize8Bit(
+        Color.alphaBlend(scrimQ, _quantize8Bit(stop)),
+      );
+      final ratio = math.min(
+        contrastRatio(ink, blendedFloat),
+        contrastRatio(ink, blendedQ),
+      );
+      if (ratio < minRatio) {
+        minRatio = ratio;
+        minIdx = i;
+      }
+    }
+    var lo = math.max(0.0, (minIdx - 1) / steps);
+    var hi = math.min(1.0, (minIdx + 1) / steps);
+    for (var iter = 0; iter < 16; iter++) {
+      final t1 = lo + (hi - lo) / 3.0;
+      final t2 = hi - (hi - lo) / 3.0;
+      final s1 = Color.lerp(bg1, bg2, t1)!;
+      final s2 = Color.lerp(bg1, bg2, t2)!;
+      final r1 = math.min(
+        contrastRatio(ink, Color.alphaBlend(scrim, s1)),
+        contrastRatio(ink, _quantize8Bit(Color.alphaBlend(scrimQ, _quantize8Bit(s1)))),
+      );
+      final r2 = math.min(
+        contrastRatio(ink, Color.alphaBlend(scrim, s2)),
+        contrastRatio(ink, _quantize8Bit(Color.alphaBlend(scrimQ, _quantize8Bit(s2)))),
+      );
+      if (r1 < minRatio) minRatio = r1;
+      if (r2 < minRatio) minRatio = r2;
+      if (r1 < r2) {
+        hi = t2;
+      } else {
+        lo = t1;
+      }
+    }
+    return minRatio;
+  }
+
+  /// Memilih tinta ([lightInk] atau [darkInk]) dengan rasio kontras terburuk
+  /// paling tinggi terhadap [background1] (serta seluruh interior gradien ke [background2]) (AK-06).
+  static Color pickContrastingInk(
+    Color background1, [
+    Color? background2,
+    Color lightInk = Colors.white,
+    Color darkInk = AppColors.darkBlue,
+  ]) {
+    final lightWorst = _worstContrast(lightInk, background1, background2);
+    final darkWorst = _worstContrast(darkInk, background1, background2);
+    return lightWorst >= darkWorst ? lightInk : darkInk;
+  }
+
+  /// Tinta metadata/timestamp bubble dengan kontras optimal terhadap latar solid atau gradien (AK-07).
+  static Color metaInkFor(
+    Color bubbleBg, [
+    Color? bubbleBg2,
+    Color darkInk = nearBlackInk,
+  ]) =>
+      pickContrastingInk(bubbleBg, bubbleBg2, Colors.white, darkInk);
+
+  /// Menilai warna/gradien bubble kustom tanpa menggeser warna pilihan pengguna.
+  /// - Untuk warna solid sRGB, putih vs [nearBlackInk] (`#060606`) selalu ≥ 4.5013:1.
+  /// - Untuk gradien ekstrem yang melintasi zona terang-gelap dan gagal mencapai
+  ///   [minContrast] pada titik interior mana pun, [meetsContrast] bernilai `false`
+  ///   dan [contentScrim] menyediakan scrim minimal khusus area teks/meta (Opsi A).
+  static ({
+    Color color1,
+    Color? color2,
+    Color ink,
+    double worstContrast,
+    bool meetsContrast,
+    Color? contentScrim,
+  }) ensureContrastGradient(
+    Color rawColor1,
+    Color? rawColor2, {
+    required Color canvasBg,
+    double minContrast = 4.5,
+    Color lightInk = Colors.white,
+    Color darkInk = nearBlackInk,
+  }) {
+    final eff1 = Color.alphaBlend(rawColor1, canvasBg);
+    final eff2 = rawColor2 != null ? Color.alphaBlend(rawColor2, canvasBg) : null;
+    final ink = pickContrastingInk(eff1, eff2, lightInk, darkInk);
+    final worst = _worstContrast(ink, eff1, eff2);
+    final meets = worst >= minContrast;
+
+    Color? contentScrim;
+    if (!meets) {
+      // Pengecualian terdokumentasi Keputusan 1A (diratifikasi bersyarat 12 Des 2026):
+      // (a) alpha scrim diselesaikan menargetkan >= 4,6:1 sesudah kuantisasi 8-bit;
+      // (b) pratinjau pemilih warna/tema wajib menampilkan scrim yang sama via jalur resolver.
+      const double scrimTargetContrast = 4.6;
+      final effectiveTarget = math.max(minContrast, scrimTargetContrast);
+      final baseScrim = ink == lightInk ? Colors.black : Colors.white;
+      var loAlpha = 5;
+      var hiAlpha = 255;
+      while (loAlpha < hiAlpha) {
+        final midAlpha = (loAlpha + hiAlpha) >> 1;
+        final candidate = baseScrim.withAlpha(midAlpha);
+        final ratio = _worstContrastWithScrim(ink, eff1, eff2, candidate);
+        if (ratio >= effectiveTarget) {
+          hiAlpha = midAlpha;
+        } else {
+          loAlpha = midAlpha + 1;
+        }
+      }
+      contentScrim = baseScrim.withAlpha(hiAlpha);
+    }
+
+    return (
+      color1: rawColor1,
+      color2: rawColor2,
+      ink: ink,
+      worstContrast: worst,
+      meetsContrast: meets,
+      contentScrim: contentScrim,
+    );
+  }
+
+  /// Memilih warna centang dibaca yang kontras (>= 3.0:1) terhadap seluruh interior
+  /// latar bubble (AK-07).
+  static Color readReceiptColorFor(Color bubbleBg, [Color? bubbleBg2]) {
+    const lightMint = Color(0xFFA7F3D0);
+    const candidates = [
+      lightMint,
+      successInk,
+      textOnTeal,
+      nearBlackInk,
+      AppColors.darkBlue,
+      Colors.white,
+    ];
+
+    final lightMintRatio = _worstContrast(lightMint, bubbleBg, bubbleBg2);
+    final successInkRatio = _worstContrast(successInk, bubbleBg, bubbleBg2);
+    if (lightMintRatio >= 3.0 || successInkRatio >= 3.0) {
+      return lightMintRatio >= successInkRatio ? lightMint : successInk;
+    }
+
+    var best = candidates.first;
+    var bestRatio = -1.0;
+    for (final c in candidates) {
+      final r = _worstContrast(c, bubbleBg, bubbleBg2);
+      if (r > bestRatio) {
+        bestRatio = r;
+        best = c;
+      }
+    }
+    return best;
+  }
+
   /// Warna teks pada gelembung keluar (outgoing).
-  /// Otomatis beralih ke warna gelap kontras tinggi (AppColors.darkBlue)
-  /// jika warna latar gelembung memiliki luminansi terang (luminance > 0.5)
-  /// untuk memenuhi standar aksesibilitas kontras WCAG AA.
+  /// Memilih tinta putih atau gelap berdasarkan rasio kontras WCAG AA
+  /// tertinggi terhadap [bubbleColor] (AK-06).
   static Color outgoingTextOf(BuildContext c, [Color? bubbleColor]) {
     if (bubbleColor != null) {
-      final luminance = bubbleColor.computeLuminance();
-      return luminance > 0.5 ? AppColors.darkBlue : Colors.white;
+      return pickContrastingInk(bubbleColor);
     }
     return Colors.white;
   }

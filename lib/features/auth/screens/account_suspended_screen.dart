@@ -5,26 +5,54 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/dimensions.dart';
+import '../../../core/constants/icons.dart';
+import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
+import '../../../core/routes/app_routes.dart';
+import '../../../core/utils/error_resolver.dart';
+import '../../../data/repositories/auth_repository.dart';
+import '../../../core/widgets/custom_card.dart';
+import '../../../core/widgets/mekaar_dialog.dart';
+import '../../../core/widgets/mekaar_pin_verification_sheet.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
+import '../../../core/widgets/mekaar_snackbar.dart';
 import '../providers/auth_provider.dart';
 
 /// Layar Pembekuan Akun (*Account Suspended Screen*)
 /// Tampil jika `is_suspended == true` di profil Supabase pengguna.
-class AccountSuspendedScreen extends ConsumerWidget {
+class AccountSuspendedScreen extends ConsumerStatefulWidget {
   final String? reason;
   final String? suspendedAt;
+  final String? userId;
+  final String? email;
+  final bool isGoogleOnly;
+  final bool? serverHasPin;
+  final bool serverHasPinIsFresh;
 
   const AccountSuspendedScreen({
     super.key,
     this.reason,
     this.suspendedAt,
+    this.userId,
+    this.email,
+    this.isGoogleOnly = false,
+    this.serverHasPin,
+    this.serverHasPinIsFresh = false,
   });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AccountSuspendedScreen> createState() =>
+      _AccountSuspendedScreenState();
+}
+
+class _AccountSuspendedScreenState
+    extends ConsumerState<AccountSuspendedScreen> {
+  bool _isDeleting = false;
+
+  @override
+  Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
-    final displayReason = reason ??
+    final displayReason = widget.reason ??
         authState.profile?.suspensionReason ??
         'Terdapat indikasi pelanggaran kebijakan keselamatan atau ketentuan komunitas Mekaar.';
 
@@ -32,13 +60,15 @@ class AccountSuspendedScreen extends ConsumerWidget {
       flat: true,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+          padding: const EdgeInsets.symmetric(
+            horizontal: MekaarSpacing.xxl,
+            vertical: MekaarSpacing.xxxl,
+          ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const Spacer(),
-              // Badge Ikon Suspensi Terpusat
               Container(
                 width: 72,
                 height: 72,
@@ -53,38 +83,30 @@ class AccountSuspendedScreen extends ConsumerWidget {
                   color: MekaarColors.sosCoral,
                 ),
               ),
-              const SizedBox(height: 24),
-              // Judul Pembekuan
+              const SizedBox(height: MekaarSpacing.xxl),
               Text(
                 'Akun Anda Dibekukan',
                 style: MekaarTypography.headingLG.copyWith(
-                  color: MekaarColors.sosCoral,
+                  color: MekaarColors.errorTextOf(context),
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 12),
-              // Alasan Suspensi Card
-              // Kartu ber-latar gelap tetap di kedua mode; teks dipatok ke
-              // token gelap agar selalu terbaca.
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: MekaarColors.cardDark.withValues(alpha: 0.6),
-                  borderRadius: BorderRadius.circular(MekaarRadius.md),
-                  border: Border.all(
-                    color: MekaarColors.sosRed.withValues(alpha: 0.3),
-                  ),
+              const SizedBox(height: MekaarSpacing.md),
+              CustomCard(
+                color: MekaarColors.cardDark.withValues(alpha: 0.85),
+                border: Border.all(
+                  color: MekaarColors.sosRed.withValues(alpha: 0.35),
                 ),
+                padding: MekaarSpacing.card,
                 child: Column(
                   children: [
                     Text(
                       'ALASAN PEMBEKUAN:',
                       style: MekaarTypography.overline.copyWith(
-                        color: MekaarColors.sosCoral,
+                        color: MekaarColors.errorDarkInk,
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: MekaarSpacing.xs),
                     Text(
                       displayReason,
                       style: MekaarTypography.bodySM.copyWith(
@@ -96,7 +118,7 @@ class AccountSuspendedScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: MekaarSpacing.lg),
               Text(
                 'Sistem RLS dan akses ruang chat Anda telah dikunci demi keamanan pengguna lain. Jika Anda merasa ini adalah kekeliruan, Anda dapat mengajukan banding ke tim keselamatan.',
                 style: MekaarTypography.bodySM.copyWith(
@@ -106,12 +128,13 @@ class AccountSuspendedScreen extends ConsumerWidget {
                 textAlign: TextAlign.center,
               ),
               const Spacer(),
-              // Tombol Banding / Dukungan
               SizedBox(
                 width: double.infinity,
-                height: 48,
+                height: MekaarSizes.touchTargetMin,
                 child: ElevatedButton.icon(
-                  onPressed: () => _launchSupportEmail(context, displayReason),
+                  onPressed: _isDeleting
+                      ? null
+                      : () => _launchSupportEmail(context, displayReason),
                   icon: const Icon(SolarIconsOutline.chatRoundDots, size: 20),
                   label: Text(
                     'Hubungi Tim Keselamatan (Banding)',
@@ -125,26 +148,63 @@ class AccountSuspendedScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 12),
-              // Tombol Keluar
+              const SizedBox(height: MekaarSpacing.md),
               SizedBox(
                 width: double.infinity,
-                height: 48,
+                height: MekaarSizes.touchTargetMin,
                 child: OutlinedButton.icon(
-                  onPressed: () async {
-                    await ref.read(authProvider.notifier).logout();
-                  },
-                  icon: const Icon(SolarIconsOutline.logout, size: 20, color: MekaarColors.sosRed),
+                  onPressed: _isDeleting ? null : _confirmDeleteSuspendedAccount,
+                  icon: Icon(
+                    MekaarIcons.delete,
+                    size: 20,
+                    color: MekaarColors.errorTextOf(context),
+                  ),
+                  label: _isDeleting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Text(
+                          MekaarCopy.deleteAccountTitle,
+                          style: MekaarTypography.labelLG.copyWith(
+                            color: MekaarColors.errorTextOf(context),
+                          ),
+                        ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: MekaarColors.errorTextOf(context)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(MekaarRadius.base),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: MekaarSpacing.md),
+              SizedBox(
+                width: double.infinity,
+                height: MekaarSizes.touchTargetMin,
+                child: TextButton.icon(
+                  onPressed: _isDeleting
+                      ? null
+                      : () async {
+                          final nav = Navigator.of(context);
+                          await ref.read(authProvider.notifier).logout();
+                          if (mounted) {
+                            nav.pushNamedAndRemoveUntil(
+                              AppRoutes.login,
+                              (route) => false,
+                            );
+                          }
+                        },
+                  icon: Icon(
+                    SolarIconsOutline.logout,
+                    size: 20,
+                    color: MekaarColors.textSecondaryOf(context),
+                  ),
                   label: Text(
                     'Keluar dari Akun',
                     style: MekaarTypography.labelLG.copyWith(
-                      color: MekaarColors.sosRed,
-                    ),
-                  ),
-                  style: OutlinedButton.styleFrom(
-                    side: const BorderSide(color: MekaarColors.sosRed),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
+                      color: MekaarColors.textSecondaryOf(context),
                     ),
                   ),
                 ),
@@ -156,22 +216,252 @@ class AccountSuspendedScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _confirmDeleteSuspendedAccount() async {
+    final confirmed = await MekaarDialog.showConfirmation<bool>(
+      context: context,
+      title: MekaarCopy.deleteAccountConfirmTitle,
+      message: MekaarCopy.deleteAccountConfirmMessage,
+      isDestructive: true,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: MekaarColors.sosDeep,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Lanjutkan'),
+        ),
+      ],
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final authNotifier = ref.read(authProvider.notifier);
+    final authState = ref.read(authProvider);
+    final effectiveUserId = widget.userId ?? authState.user?.id;
+    final effectiveEmail =
+        widget.email ?? authState.user?.email ?? authState.profile?.email;
+    final isGoogleOnly =
+        widget.isGoogleOnly || authNotifier.isGoogleOnlyAccount;
+
+    final gateDecision = await authNotifier.evaluateSuspendedDeletePinGate(
+      userId: effectiveUserId,
+      serverHasPin: widget.serverHasPin ?? authState.profile?.hasPin,
+      serverHasPinIsFresh:
+          widget.serverHasPin != null && widget.serverHasPinIsFresh,
+    );
+    if (!mounted) return;
+
+    switch (gateDecision) {
+      case SuspendedPinGateDecision.requireMasterPin:
+        final pinVerified = await MekaarPinVerificationSheet.verify(
+          context,
+          title: MekaarCopy.deleteAccountPinTitle,
+          subtitle: MekaarCopy.deleteAccountPinSubtitle,
+          allowDuress: false,
+          allowDecoy: false,
+          bindToActiveSession: true,
+          targetUserId: effectiveUserId,
+        );
+        if (!pinVerified || !mounted || ref.read(authProvider).isDecoyActive) {
+          return;
+        }
+        break;
+      case SuspendedPinGateDecision.blockMissingLocalPin:
+        await MekaarDialog.showConfirmation<void>(
+          context: context,
+          title: 'PIN Master Diperlukan',
+          message:
+              'Akun ini dilindungi PIN Master, tetapi PIN tidak tersimpan di perangkat ini. Demi keamanan, penghapusan akun harus dilakukan dari perangkat yang memiliki PIN Master terdaftar.',
+          isDestructive: true,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Mengerti'),
+            ),
+          ],
+        );
+        return;
+      case SuspendedPinGateDecision.blockVerificationError:
+        MekaarSnackbar.error(
+          context,
+          'Gagal memverifikasi status PIN Master secara aman. Pastikan koneksi stabil atau gunakan perangkat yang memiliki PIN terdaftar.',
+        );
+        return;
+      case SuspendedPinGateDecision.allowPasswordOrGoogleOnly:
+        break;
+    }
+
+    if (isGoogleOnly) {
+      final confirmGoogle = await MekaarDialog.showConfirmation<bool>(
+        context: context,
+        title: MekaarCopy.deleteAccountGoogleTitle,
+        message: MekaarCopy.deleteAccountGoogleMessage,
+        isDestructive: true,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: MekaarColors.sosDeep,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(MekaarCopy.deleteAccountGoogleAction),
+          ),
+        ],
+      );
+      if (confirmGoogle != true || !mounted) return;
+
+      setState(() => _isDeleting = true);
+      try {
+        final googleIdToken = await authNotifier.reauthenticateWithGoogle();
+        if (googleIdToken == null || googleIdToken.isEmpty || !mounted) {
+          if (mounted) setState(() => _isDeleting = false);
+          return;
+        }
+        final nav = Navigator.of(context);
+        await authNotifier.deleteAccountWithVerification(
+          googleIdToken: googleIdToken,
+          suspendedDeletion: true,
+          userId: effectiveUserId,
+        );
+        if (mounted) {
+          nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+        }
+      } catch (e) {
+        if (mounted) {
+          setState(() => _isDeleting = false);
+          MekaarSnackbar.error(
+            context,
+            'Gagal menghapus akun: ${ErrorResolver.resolve(e)}',
+          );
+        }
+      }
+      return;
+    }
+
+    String? identifier = effectiveEmail;
+    String? password;
+    if (identifier == null || identifier.trim().isEmpty) {
+      final creds = await _promptIdentifierAndPassword();
+      if (creds == null || !mounted) return;
+      identifier = creds.identifier;
+      password = creds.password;
+    } else {
+      password = await MekaarDialog.showPasswordPrompt(
+        context: context,
+        title: MekaarCopy.deleteAccountPasswordTitle,
+        message: MekaarCopy.deleteAccountPasswordMessage,
+        hintText: MekaarCopy.deleteAccountPasswordHint,
+        confirmLabel: MekaarCopy.deleteAccountPasswordAction,
+        isDestructive: true,
+      );
+    }
+
+    if (password == null || password.isEmpty || !mounted) return;
+
+    setState(() => _isDeleting = true);
+    try {
+      final nav = Navigator.of(context);
+      await authNotifier.deleteAccountWithVerification(
+        password: password,
+        suspendedDeletion: true,
+        identifier: identifier,
+        userId: effectiveUserId,
+      );
+      if (mounted) {
+        nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isDeleting = false);
+        MekaarSnackbar.error(
+          context,
+          'Gagal menghapus akun: ${ErrorResolver.resolve(e)}',
+        );
+      }
+    }
+  }
+
+  Future<({String identifier, String password})?>
+      _promptIdentifierAndPassword() async {
+    final idController = TextEditingController();
+    final passController = TextEditingController();
+    final result =
+        await MekaarDialog.showConfirmation<({String identifier, String password})>(
+      context: context,
+      barrierDismissible: false,
+      isDestructive: true,
+      title: MekaarCopy.deleteAccountPasswordTitle,
+      message:
+          'Masukkan email atau username beserta kata sandi akun Anda untuk mengonfirmasi penghapusan akun permanen.',
+      customContent: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: idController,
+            decoration: const InputDecoration(
+              labelText: 'Email atau username',
+            ),
+          ),
+          const SizedBox(height: MekaarSpacing.sm),
+          TextField(
+            controller: passController,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: MekaarCopy.deleteAccountPasswordHint,
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: MekaarColors.sosDeep,
+            foregroundColor: Colors.white,
+          ),
+          onPressed: () {
+            final id = idController.text.trim();
+            final pw = passController.text;
+            if (id.isEmpty || pw.isEmpty) return;
+            Navigator.pop(context, (identifier: id, password: pw));
+          },
+          child: const Text(MekaarCopy.deleteAccountPasswordAction),
+        ),
+      ],
+    );
+    idController.dispose();
+    passController.dispose();
+    return result;
+  }
+
   Future<void> _launchSupportEmail(BuildContext context, String reason) async {
     final uri = Uri(
       scheme: 'mailto',
       path: 'mekaar.chat@gmail.com',
       queryParameters: {
         'subject': 'Permohonan Banding Pembekuan Akun Mekaar',
-        'body': 'Halo Tim Keselamatan Mekaar,\n\nSaya ingin mengajukan banding atas pembekuan akun saya dengan rincian:\nAlasan: $reason\n\nPenjelasan Tambahan:\n',
+        'body':
+            'Halo Tim Keselamatan Mekaar,\n\nSaya ingin mengajukan banding atas pembekuan akun saya dengan rincian:\nAlasan: $reason\n\nPenjelasan Tambahan:\n',
       },
     );
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri);
     } else if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Tidak ditemukan aplikasi email di perangkat ini.'),
-        ),
+      MekaarSnackbar.info(
+        context,
+        'Tidak ditemukan aplikasi email di perangkat ini.',
       );
     }
   }

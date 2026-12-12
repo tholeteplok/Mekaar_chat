@@ -4,6 +4,7 @@ import 'package:lottie/lottie.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/onboarding_tokens.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mika_illustration.dart';
 
 /// Item Maskot Lottie untuk Panggung Konveyor Paralaks Onboarding MEKAAR.
@@ -120,19 +121,25 @@ class _MekaarLottieParallaxItemState extends State<MekaarLottieParallaxItem>
     return Semantics(
       label: widget.semanticLabel ?? 'Maskot Mika',
       button: true,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: _onTapMascot,
-        child: AnimatedBuilder(
-          animation: _bounceAnimation,
-          builder: (context, child) {
-            return Transform.scale(
-              scale: _bounceAnimation.value,
-              alignment: Alignment.bottomCenter,
-              child: child,
-            );
-          },
-          child: lottieWidget,
+      excludeSemantics: true,
+      onTap: _onTapMascot,
+      child: MekaarFocusable(
+        borderRadius: BorderRadius.circular(16),
+        onActivate: _onTapMascot,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _onTapMascot,
+          child: AnimatedBuilder(
+            animation: _bounceAnimation,
+            builder: (context, child) {
+              return Transform.scale(
+                scale: _bounceAnimation.value,
+                alignment: Alignment.bottomCenter,
+                child: child,
+              );
+            },
+            child: lottieWidget,
+          ),
         ),
       ),
     );

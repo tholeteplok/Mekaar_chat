@@ -53,14 +53,43 @@ class _FakeGoTrueClient extends Fake implements GoTrueClient {
   }
 }
 
+class _FakeFunctionsClient extends Fake implements FunctionsClient {
+  final List<String> calledFunctions = [];
+  final Map<String, Future<FunctionResponse> Function(Object? body)>
+      functionHandlers = {};
+
+  @override
+  Future<FunctionResponse> invoke(
+    String functionName, {
+    Map<String, String>? headers,
+    Object? body,
+    Iterable<MultipartFile>? files,
+    Map<String, dynamic>? queryParameters,
+    HttpMethod method = HttpMethod.post,
+    String? region,
+    Future<void>? abortSignal,
+  }) async {
+    calledFunctions.add(functionName);
+    final handler = functionHandlers[functionName];
+    if (handler == null) {
+      return FunctionResponse(status: 200, data: {'deleted': true});
+    }
+    return handler(body);
+  }
+}
+
 class _FakeRpcSupabaseClient extends Fake implements SupabaseClient {
   final List<String> calledRpcs = [];
   final Map<String, Future<dynamic> Function(Map<String, dynamic>?)>
       rpcHandlers = {};
   final _FakeGoTrueClient fakeAuth = _FakeGoTrueClient();
+  final _FakeFunctionsClient fakeFunctions = _FakeFunctionsClient();
 
   @override
   GoTrueClient get auth => fakeAuth;
+
+  @override
+  FunctionsClient get functions => fakeFunctions;
 
   @override
   PostgrestFilterBuilder<T> rpc<T>(
@@ -280,9 +309,13 @@ void main() {
   });
 
   group('L6-5: AuthRepository.deleteAccount & Migration 125 SQL Contract', () {
-    test('calls delete_my_account RPC and clears prefs on success', () async {
+    test('calls delete-account Edge Function and clears prefs on success', () async {
       final client = _FakeRpcSupabaseClient();
-      client.rpcHandlers['delete_my_account'] = (_) async => true;
+      Object? capturedBody;
+      client.fakeFunctions.functionHandlers['delete-account'] = (body) async {
+        capturedBody = body;
+        return FunctionResponse(status: 200, data: {'deleted': true});
+      };
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('cached_profile_owner_user_1', '{"id":"owner_user_1"}');
@@ -290,9 +323,10 @@ void main() {
       await prefs.setStringList('pinned_rooms_owner_user_1_master', ['room_1']);
 
       final repo = AuthRepository(_FakeSupabaseService(client));
-      await repo.deleteAccount();
+      await repo.deleteAccount(password: 'SecretPass123!');
 
-      expect(client.calledRpcs, ['delete_my_account']);
+      expect(client.fakeFunctions.calledFunctions, ['delete-account']);
+      expect(capturedBody, {'password': 'SecretPass123!'});
       expect(prefs.getString('cached_profile_owner_user_1'), isNull);
       expect(prefs.getString('e2ee_key_trust_owner_user_1_peer_1'), isNull);
       expect(prefs.getStringList('pinned_rooms_owner_user_1_master'), isNull);
@@ -300,15 +334,22 @@ void main() {
 
     test('rethrows LEGAL_HOLD_BLOCKED without clearing local profile or trust cache', () async {
       final client = _FakeRpcSupabaseClient();
-      client.rpcHandlers['delete_my_account'] =
-          (_) async => throw Exception('LEGAL_HOLD_BLOCKED');
+      client.fakeFunctions.functionHandlers['delete-account'] = (_) async {
+        throw const FunctionException(
+          status: 403,
+          details: {
+            'code': 'LEGAL_HOLD_BLOCKED',
+            'error': 'Akun sedang dalam penahanan bukti hukum.',
+          },
+        );
+      };
 
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('cached_profile_owner_user_1', '{"id":"owner_user_1"}');
 
       final repo = AuthRepository(_FakeSupabaseService(client));
       await expectLater(
-        repo.deleteAccount,
+        () => repo.deleteAccount(password: 'SecretPass123!'),
         throwsA(
           isA<Exception>().having(
             (e) => e.toString(),

@@ -165,9 +165,9 @@ class _AboutMekaarScreenState extends ConsumerState<AboutMekaarScreen> {
           ),
           (
             icon: SolarIconsBold.database,
-            title: 'Sanitasi Metadata Storage',
+            title: 'Sanitasi Metadata Server & Foto',
             desc:
-                'Media obrolan tersimpan sebagai blob biner acak (.bin) tanpa memuat nama file asli, roomId, atau userId pada server.',
+                'Server hanya menyimpan blob acak (.bin) tanpa nama berkas, roomId, atau userId. Foto dari galeri/kamera di-encode ulang tanpa EXIF/GPS; video dikompresi ulang lewat muxer sistem; berkas yang dikirim lewat Dokumen tetap utuh.',
           ),
           (
             icon: SolarIconsBold.bellOff,
@@ -194,9 +194,9 @@ class _AboutMekaarScreenState extends ConsumerState<AboutMekaarScreen> {
         items: [
           (
             icon: SolarIconsBold.dangerSquare,
-            title: 'Focused SOS 72px',
+            title: 'Focused SOS tahan 2 detik',
             desc:
-                'Tombol darurat instan (< 200 ms) dengan transmisi paket koordinat ringan (< 1 KB) bertanda tangan digital yang lolos di sinyal 1-bar.',
+                'Tombol darurat tahan dua detik dengan transmisi paket koordinat ringan (< 1 KB) bertanda tangan digital yang lolos di sinyal 1-bar.',
           ),
           (
             icon: SolarIconsBold.shieldUser,

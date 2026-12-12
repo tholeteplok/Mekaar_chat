@@ -292,6 +292,7 @@ class NearbyFriendsCanvas extends ConsumerWidget {
                 const SizedBox(width: 6),
                 // Refresh Action
                 IconButton(
+                  tooltip: 'Muat ulang teman sekitar',
                   onPressed: state.isLoading
                       ? null
                       : () => ref

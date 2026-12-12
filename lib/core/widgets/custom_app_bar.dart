@@ -4,6 +4,7 @@ import '../constants/colors.dart';
 import '../constants/comic_theme_tokens.dart';
 import '../constants/icons.dart';
 import '../constants/typography.dart';
+import 'animations.dart';
 import 'avatar.dart';
 import 'comic_theme_widgets.dart';
 import 'mekaar_glass_blur_container.dart';
@@ -113,8 +114,12 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                 ),
               ],
       ),
-      child: SizedBox(
-        height: kToolbarHeight,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          minHeight: _toolbarHeightForScale(
+            MediaQuery.textScalerOf(context).scale(1.0),
+          ),
+        ),
         child: Row(
           children: [
             if (canPop)
@@ -141,14 +146,36 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                   onTap: onAvatarTap,
                 )
               else
-                GestureDetector(
+                Semantics(
+                  button: onAvatarTap != null,
+                  excludeSemantics: true,
+                  label: 'Buka info $title',
                   onTap: onAvatarTap,
-                  child: Avatar(
-                    initial: avatarInitial,
-                    imageUrl: avatarUrl,
-                    size: 38,
-                    isGuardian: isGuardian,
-                    heroTag: avatarHeroTag,
+                  child: MekaarFocusable(
+                    enabled: onAvatarTap != null,
+                    borderRadius: BorderRadius.circular(999),
+                    onActivate: onAvatarTap,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: onAvatarTap,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        child: Center(
+                          widthFactor: 1.0,
+                          heightFactor: 1.0,
+                          child: Avatar(
+                            initial: avatarInitial,
+                            imageUrl: avatarUrl,
+                            size: 38,
+                            isGuardian: isGuardian,
+                            heroTag: avatarHeroTag,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               const SizedBox(width: 10),
@@ -201,7 +228,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: isOnline
-                                    ? MekaarColors.success
+                                    ? MekaarColors.successTextOf(context)
                                     : (subtitleColor ??
                                           MekaarColors.textMutedOf(context)),
                               ),
@@ -215,7 +242,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w400,
                                 color: isOnline && showOnlineIndicator
-                                    ? MekaarColors.success
+                                    ? MekaarColors.successTextOf(context)
                                     : (subtitleColor ??
                                           MekaarColors.textMutedOf(context)),
                               ),
@@ -282,9 +309,12 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
               hint: onAvatarTap != null ? 'Ketuk untuk membuka profil' : null,
               child: MekaarGlassBlurContainer(
                 isFloating: true,
-                height: 50,
+                constraints: const BoxConstraints(minHeight: 50),
                 borderRadius: BorderRadius.circular(25),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
                 border: glassBorder,
                 customColor: glassBackgroundColor,
                 child: InkWell(
@@ -306,6 +336,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
                             Row(
                               mainAxisSize: MainAxisSize.min,
@@ -313,6 +344,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                                 Flexible(
                                   child: Text(
                                     title,
+                                    maxLines: 1,
                                     style: Theme.of(context).textTheme.headlineSmall
                                         ?.copyWith(
                                           fontSize: 16,
@@ -347,10 +379,11 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                                     ),
                                     const SizedBox(width: 4),
                                   ],
-                                  Expanded(
+                                  Flexible(
                                     child: Text(
                                       subtitle ??
                                           (isOnline ? 'Online' : 'Offline'),
+                                      maxLines: 1,
                                       style: TextStyle(
                                         fontSize: 12,
                                         fontWeight: FontWeight.w400,
@@ -409,7 +442,9 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   // ── Mode Standard: AppBar biasa dengan GlassBlur ─────────────────────────
   Widget _buildStandard(BuildContext context, bool canPop) {
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
     return AppBar(
+      toolbarHeight: _toolbarHeightForScale(textScale),
       titleSpacing: 0,
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -445,14 +480,37 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
         children: [
           if (avatarInitial != null || avatarUrl != null) ...[
             const SizedBox(width: 8),
-            GestureDetector(
+            Semantics(
+              container: true,
+              button: onAvatarTap != null,
+              excludeSemantics: true,
+              label: 'Buka info $title',
               onTap: onAvatarTap,
-              child: Avatar(
-                initial: avatarInitial,
-                imageUrl: avatarUrl,
-                size: 38,
-                isGuardian: isGuardian,
-                heroTag: avatarHeroTag,
+              child: MekaarFocusable(
+                enabled: onAvatarTap != null,
+                borderRadius: BorderRadius.circular(999),
+                onActivate: onAvatarTap,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onAvatarTap,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      minWidth: 48,
+                      minHeight: 48,
+                    ),
+                    child: Center(
+                      widthFactor: 1.0,
+                      heightFactor: 1.0,
+                      child: Avatar(
+                        initial: avatarInitial,
+                        imageUrl: avatarUrl,
+                        size: 38,
+                        isGuardian: isGuardian,
+                        heroTag: avatarHeroTag,
+                      ),
+                    ),
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 12),
@@ -472,6 +530,7 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                     Flexible(
                       child: Text(
                         title,
+                        maxLines: 1,
                         style:
                             Theme.of(context).textTheme.headlineSmall?.copyWith(
                                   fontSize: 16,
@@ -501,14 +560,18 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
                         ),
                         const SizedBox(width: 5),
                       ],
-                      Text(
-                        subtitle ?? (isOnline ? 'Online' : 'Offline'),
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w400,
-                          color: isOnline && showOnlineIndicator
-                              ? MekaarColors.success
-                              : MekaarColors.textMutedOf(context),
+                      Flexible(
+                        child: Text(
+                          subtitle ?? (isOnline ? 'Online' : 'Offline'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w400,
+                            color: isOnline && showOnlineIndicator
+                                ? MekaarColors.success
+                                : MekaarColors.textMutedOf(context),
+                          ),
                         ),
                       ),
                     ],
@@ -523,7 +586,21 @@ class CustomAppBar extends StatelessWidget implements PreferredSizeWidget {
     );
   }
 
+  double _toolbarHeightForScale(double scale) {
+    final effectiveScale = scale.clamp(1.0, 2.5);
+    final base = isFloating ? (kToolbarHeight + 20.0) : kToolbarHeight;
+    return (base + 48.0 * (effectiveScale - 1.0)).ceilToDouble();
+  }
+
+  /// Menghitung ukuran preferensi [CustomAppBar] mengikuti [MediaQuery.textScalerOf].
+  Size preferredSizeFor(BuildContext context) {
+    final scale = MediaQuery.textScalerOf(context).scale(1.0);
+    return Size.fromHeight(_toolbarHeightForScale(scale));
+  }
+
   @override
-  Size get preferredSize =>
-      Size.fromHeight(isFloating ? (kToolbarHeight + 20.0) : kToolbarHeight);
+  Size get preferredSize {
+    final scale = WidgetsBinding.instance.platformDispatcher.textScaleFactor;
+    return Size.fromHeight(_toolbarHeightForScale(scale));
+  }
 }

@@ -78,6 +78,8 @@ class RoomPrivacyIndicatorCapsule extends StatelessWidget {
     return Semantics(
       label: 'Pengaturan Privasi Obrolan Aktif',
       button: true,
+      excludeSemantics: true,
+      onTap: onTap,
       child: Center(
         child: InkWell(
           onTap: onTap,

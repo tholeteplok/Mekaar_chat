@@ -12,11 +12,12 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/sos_provider.dart';
 
-/// EmergencyActiveBanner — Banner darurat sentral persisten yang muncul
-/// di layar obrolan saat SOS sedang aktif atau tertunda offline.
+/// EmergencyActiveBanner — Banner keadaan SOS aktif sentral persisten yang dipasang
+/// di [ChatListScreen] (tepat di atas [GuardianSOSAlertBanner]) saat SOS sedang aktif
+/// atau tertunda offline (jalan kembali ke layar aktif, bukan pemicu SOS baru).
 ///
-/// Menyediakan akses instan ke layar penuh SOS serta tombol penonaktifan
-/// dengan warna kontras tinggi (BUKAN MERAH) yang diwajibkan verifikasi PIN 6-digit.
+/// Senyap total pada mode decoy/duress, menyediakan tombol Buka ke layar penuh SOS
+/// serta tombol Nonaktifkan berkontras tinggi yang mewajibkan verifikasi PIN 6-digit.
 class EmergencyActiveBanner extends ConsumerWidget {
   final EdgeInsetsGeometry padding;
 
@@ -53,7 +54,8 @@ class EmergencyActiveBanner extends ConsumerWidget {
     return Padding(
       padding: padding,
       child: MekaarBanner(
-        color: MekaarColors.sosRed,
+        color: MekaarColors.sosDeep,
+        isSolid: true,
         margin: EdgeInsets.zero,
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
         icon: isQueued ? SolarIconsBold.cloudUpload : SolarIconsBold.danger,
@@ -72,7 +74,7 @@ class EmergencyActiveBanner extends ConsumerWidget {
             Text(
               streamInfo,
               style: MekaarTypography.bodySM.copyWith(
-                color: Colors.white.withValues(alpha: 0.85),
+                color: Colors.white,
                 fontSize: 11,
               ),
             ),
@@ -82,35 +84,53 @@ class EmergencyActiveBanner extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Tombol Buka Layar Penuh SOS
-            InkWell(
+            Semantics(
+              button: true,
+              excludeSemantics: true,
+              label: 'Buka layar darurat SOS',
               onTap: () {
                 HapticService.trigger(MekaarHapticIntent.selection);
                 Navigator.pushNamed(context, AppRoutes.sosActive);
               },
-              borderRadius: BorderRadius.circular(MekaarRadius.sm),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 36),
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.4),
+              child: InkWell(
+                onTap: () {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  Navigator.pushNamed(context, AppRoutes.sosActive);
+                },
+                borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
                   ),
-                ),
-                child: const Text(
-                  'Buka',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.4),
+                    ),
+                  ),
+                  child: const Text(
+                    'Buka',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
             ),
             const SizedBox(width: 8),
             // Tombol Nonaktifkan SOS (Solid White, BUKAN MERAH, dengan PIN)
-            InkWell(
+            Semantics(
+              button: true,
+              excludeSemantics: true,
+              label: isQueued
+                  ? 'Batalkan SOS tertunda'
+                  : 'Akhiri mode darurat SOS',
               onTap: () async {
                 HapticService.trigger(MekaarHapticIntent.selection);
                 final pinVerified = await MekaarPinVerificationSheet.verify(
@@ -134,39 +154,68 @@ class EmergencyActiveBanner extends ConsumerWidget {
                   );
                 }
               },
-              borderRadius: BorderRadius.circular(MekaarRadius.sm),
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 36),
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                decoration: BoxDecoration(
-                  color: Colors.white, // BUKAN MERAH — Putih solid kontras tinggi
-                  borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.2),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      SolarIconsBold.lock,
-                      color: Color(0xFF1E293B), // Dark slate icon
-                      size: 14,
-                    ),
-                    SizedBox(width: 4),
-                    Text(
-                      'Akhiri',
-                      style: TextStyle(
-                        color: Color(0xFF1E293B), // Dark slate text
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
+              child: InkWell(
+                onTap: () async {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  final pinVerified = await MekaarPinVerificationSheet.verify(
+                    context,
+                    title: isQueued
+                        ? 'Batalkan SOS Tertunda'
+                        : 'Nonaktifkan Mode Darurat',
+                    subtitle:
+                        'Masukkan 6 digit PIN untuk menghentikan pelacakan SOS',
+                  );
+
+                  if (pinVerified == true && context.mounted) {
+                    await ref.read(sosProvider.notifier).endSOS();
+                    HapticService.trigger(MekaarHapticIntent.success);
+                    if (!context.mounted) return;
+                    MekaarSnackbar.info(
+                      context,
+                      isQueued
+                          ? 'SOS tertunda berhasil dibatalkan'
+                          : 'Mode Darurat telah dinonaktifkan',
+                    );
+                  }
+                },
+                borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                child: Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  alignment: Alignment.center,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white, // BUKAN MERAH — Putih solid kontras tinggi
+                    borderRadius: BorderRadius.circular(MekaarRadius.sm),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.2),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        SolarIconsBold.lock,
+                        color: MekaarColors.darkBlue,
+                        size: 14,
+                      ),
+                      SizedBox(width: 4),
+                      Text(
+                        'Akhiri',
+                        style: TextStyle(
+                          color: MekaarColors.darkBlue,
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

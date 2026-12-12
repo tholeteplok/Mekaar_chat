@@ -10,6 +10,7 @@ import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/models/trip_model.dart';
 import '../../../data/repositories/trip_repository.dart';
@@ -32,6 +33,7 @@ class TripListScreen extends ConsumerWidget {
             SettingsTopBar(
               title: 'Auto Check-In Rute',
               trailing: IconButton(
+                tooltip: 'Tambah rencana perjalanan',
                 icon: const Icon(
                   SolarIconsOutline.addCircle,
                   color: MekaarColors.cyan,
@@ -245,13 +247,9 @@ class _TripTile extends StatelessWidget {
                   ],
                 ),
               ),
-              Switch.adaptive(
+              MekaarSwitchControl(
+                semanticLabel: 'Aktifkan rute ${trip.title}',
                 value: trip.isActive,
-                activeThumbColor: MekaarColors.primaryOf(context),
-                activeTrackColor:
-                    MekaarColors.primaryOf(context).withValues(alpha: 0.35),
-                inactiveThumbColor: MekaarColors.textMutedOf(context),
-                inactiveTrackColor: MekaarColors.surface2Of(context),
                 onChanged: onToggle,
               ),
               IconButton(

@@ -63,32 +63,36 @@ class MekaarFloatingUpdatePill extends ConsumerWidget {
                     ? 'Unduhan dijeda ($pct%). Ketuk untuk buka'
                     : 'Mengunduh pembaruan ($pct%). Ketuk untuk lihat'));
 
+    void handleTap() {
+      final targetContext = Navigator.maybeOf(context) != null
+          ? context
+          : AppNavigator.currentContext;
+      if (targetContext == null || !targetContext.mounted) return;
+
+      HapticService.trigger(MekaarHapticIntent.selection);
+      if (isCompleted && downloadState.info != null) {
+        MekaarUpdateBottomSheet.showInstallSheet(
+          context: targetContext,
+          info: downloadState.info!,
+        );
+      } else if (downloadState.info != null) {
+        ref.read(updateDownloadProvider.notifier).maximize();
+        MekaarUpdateBottomSheet.showProgressSheet(
+          context: targetContext,
+          info: downloadState.info!,
+        );
+      }
+    }
+
     return Material(
       color: Colors.transparent,
       child: Semantics(
         label: tooltipMessage,
         button: true,
+        excludeSemantics: true,
+        onTap: handleTap,
         child: InkWell(
-          onTap: () {
-            final targetContext = Navigator.maybeOf(context) != null
-                ? context
-                : AppNavigator.currentContext;
-            if (targetContext == null || !targetContext.mounted) return;
-
-            HapticService.trigger(MekaarHapticIntent.selection);
-            if (isCompleted && downloadState.info != null) {
-              MekaarUpdateBottomSheet.showInstallSheet(
-                context: targetContext,
-                info: downloadState.info!,
-              );
-            } else if (downloadState.info != null) {
-              ref.read(updateDownloadProvider.notifier).maximize();
-              MekaarUpdateBottomSheet.showProgressSheet(
-                context: targetContext,
-                info: downloadState.info!,
-              );
-            }
-          },
+          onTap: handleTap,
           customBorder: const CircleBorder(),
           child: Container(
             width: 50,

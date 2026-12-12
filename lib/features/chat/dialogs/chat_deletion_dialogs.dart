@@ -7,6 +7,7 @@ import '../../../core/constants/dimensions.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../data/models/message_model.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../providers/chat_provider.dart';
@@ -159,43 +160,21 @@ class ChatDeletionDialogs {
                   ),
                   if (canDeleteForEveryone) ...[
                     const SizedBox(height: 12),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(MekaarRadius.sm),
-                      onTap: () {
+                    MekaarCheckboxTile(
+                      value: deleteForEveryone,
+                      label:
+                          'Hapus juga untuk ${isGroup ? 'semua anggota' : otherParticipantName}',
+                      activeColor: MekaarColors.errorTextOf(context),
+                      padding: EdgeInsets.zero,
+                      labelStyle: TextStyle(
+                        color: textPrimary,
+                        fontSize: 14,
+                      ),
+                      onChanged: (val) {
                         setDialogState(() {
-                          deleteForEveryone = !deleteForEveryone;
+                          deleteForEveryone = val;
                         });
                       },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 24,
-                              height: 24,
-                              child: Checkbox(
-                                value: deleteForEveryone,
-                                activeColor: MekaarColors.sosRed,
-                                onChanged: (val) {
-                                  setDialogState(() {
-                                    deleteForEveryone = val ?? false;
-                                  });
-                                },
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                'Hapus juga untuk ${isGroup ? 'semua anggota' : otherParticipantName}',
-                                style: TextStyle(
-                                  color: textPrimary,
-                                  fontSize: 14,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                     ),
                   ],
                 ],

@@ -840,7 +840,9 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
                             ),
                             Semantics(
                               button: true,
+                              excludeSemantics: true,
                               label: 'Batalkan unggahan ${upload.fileName}',
+                              onTap: upload.cancelToken.cancel,
                               child: TextButton(
                                 onPressed: upload.cancelToken.cancel,
                                 child: const Text('Batal'),
@@ -966,12 +968,16 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
         isMe: isMe,
         isSelected: allSelected,
         isSelectionMode: isSelectionMode,
-        senderName:
-            widget.isGroup ? widget.participantNames[primary.senderId] : null,
-        senderAvatarUrl:
-            widget.isGroup ? widget.participantAvatars[primary.senderId] : null,
+        senderName: widget.isGroup
+            ? (primary.isFromDeletedUser
+                ? 'Pengguna Terhapus'
+                : widget.participantNames[primary.senderId])
+            : null,
+        senderAvatarUrl: widget.isGroup && !primary.isFromDeletedUser
+            ? widget.participantAvatars[primary.senderId]
+            : null,
         showSenderAvatar: widget.isGroup && !isMe,
-        onSenderTap: widget.onSenderTap != null
+        onSenderTap: widget.onSenderTap != null && !primary.isFromDeletedUser
             ? () => widget.onSenderTap!(primary.senderId)
             : null,
         onSelectionTap: () {
@@ -1056,10 +1062,18 @@ class _ChatMessageListViewState extends ConsumerState<ChatMessageListView> {
           ? null
           : (otherLastRead ?? widget.otherLastRead),
       showReadReceipts: showReadReceipts,
-      senderName: widget.isGroup ? widget.participantNames[msg.senderId] : null,
-      senderAvatarUrl: widget.isGroup ? widget.participantAvatars[msg.senderId] : null,
+      senderName: widget.isGroup
+          ? (msg.isFromDeletedUser
+              ? 'Pengguna Terhapus'
+              : widget.participantNames[msg.senderId])
+          : null,
+      senderAvatarUrl: widget.isGroup && !msg.isFromDeletedUser
+          ? widget.participantAvatars[msg.senderId]
+          : null,
       showSenderAvatar: widget.isGroup && !isMe,
-      onSenderTap: widget.onSenderTap != null ? () => widget.onSenderTap!(msg.senderId) : null,
+      onSenderTap: widget.onSenderTap != null && !msg.isFromDeletedUser
+          ? () => widget.onSenderTap!(msg.senderId)
+          : null,
       replyToMessage: replyToMsg,
       replyToSenderName: replyToSender,
       onDelete: () => widget.onDeleteMessage(msg),

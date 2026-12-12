@@ -14,6 +14,7 @@ import '../../../core/widgets/mekaar_camera_off_icon.dart';
 import '../../../core/widgets/mekaar_dialog.dart';
 import '../../../core/widgets/mekaar_section_header.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../core/utils/disappearing_time_helper.dart';
 import 'custom_disappearing_picker_sheet.dart';
 import '../widgets/scheduled_wipe_bottom_sheet.dart';
@@ -617,7 +618,13 @@ class _ChatRoomPrivacySheetState extends ConsumerState<ChatRoomPrivacySheet> {
   }) {
     final themePrimary = MekaarColors.primaryOf(context);
     final isEffectiveActive = value && onChanged != null;
-    return ListTile(
+    return MekaarSwitchTile(
+      title: title,
+      subtitle: subtitle,
+      value: value,
+      activeColor: themePrimary,
+      onChanged: onChanged,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       leading: Container(
         width: 38,
         height: 38,
@@ -638,30 +645,6 @@ class _ChatRoomPrivacySheetState extends ConsumerState<ChatRoomPrivacySheet> {
               ),
         ),
       ),
-      title: Text(
-        title,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
-          color: onChanged == null ? MekaarColors.textMutedOf(context) : null,
-        ),
-      ),
-      subtitle: Text(
-        subtitle,
-        style: TextStyle(
-          fontSize: 12,
-          color: MekaarColors.textMutedOf(context),
-        ),
-      ),
-      trailing: Switch.adaptive(
-        value: value,
-        activeThumbColor: themePrimary,
-        activeTrackColor: themePrimary.withValues(alpha: 0.35),
-        inactiveThumbColor: MekaarColors.textMutedOf(context),
-        inactiveTrackColor: MekaarColors.surface2Of(context),
-        onChanged: onChanged,
-      ),
-      onTap: onChanged != null ? () => onChanged(!value) : null,
     );
   }
 

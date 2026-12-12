@@ -281,6 +281,7 @@ class _MekaarCustomDurationPickerSheetState
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
+                  tooltip: 'Kurangi durasi',
                   icon: const Icon(SolarIconsOutline.minusCircle),
                   color: _value > minVal
                       ? primaryColor
@@ -333,6 +334,7 @@ class _MekaarCustomDurationPickerSheetState
                   ),
                 ),
                 IconButton(
+                  tooltip: 'Tambah durasi',
                   icon: const Icon(SolarIconsOutline.addCircle),
                   color: _value < maxVal
                       ? primaryColor

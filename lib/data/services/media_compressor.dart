@@ -1,11 +1,27 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:video_compress/video_compress.dart';
 import 'aegis_shredder_service.dart';
 
+/// Pengecualian khusus saat sanitasi metadata/EXIF atau kompresi media gagal
+/// sehingga pengiriman harus digagalkan secara fail-closed (tidak mengirim
+/// berkas mentah yang berisiko masih membawa koordinat GPS atau metadata kamera).
+class MediaSanitizationException implements Exception {
+  final String message;
+
+  const MediaSanitizationException(this.message);
+
+  @override
+  String toString() => message;
+}
+
 class MediaCompressor {
   MediaCompressor._();
+
+  static const String sanitizationFailedMessage =
+      'Gagal membersihkan metadata media. Pengiriman dibatalkan.';
 
   static const int maxImageDimension = 1920;
   static const int imageQuality = 70;
@@ -13,62 +29,141 @@ class MediaCompressor {
   static const int voiceBitrateThreshold = 1024 * 1024; // 1MB
   static const int maxVideoDurationSec = 180; // 3 menit
 
-  static Future<File> compressImage(File file) async {
+  static final Set<String> _sanitizedImagePaths = <String>{};
+  static final Set<String> _sanitizedVideoPaths = <String>{};
+
+  @visibleForTesting
+  static Future<XFile?> Function(
+    String path,
+    String targetPath, {
+    required CompressFormat format,
+    required int quality,
+    required int minWidth,
+    required int minHeight,
+    required bool keepExif,
+    required bool autoCorrectionAngle,
+  })? debugImageCompressorOverride;
+
+  @visibleForTesting
+  static Future<File?> Function(String path)? debugVideoCompressorOverride;
+
+  @visibleForTesting
+  static void resetTestOverrides() {
+    debugImageCompressorOverride = null;
+    debugVideoCompressorOverride = null;
+    _sanitizedImagePaths.clear();
+    _sanitizedVideoPaths.clear();
+  }
+
+  static bool isAlreadySanitizedImage(File file) {
+    final normalized = file.absolute.path;
+    return _sanitizedImagePaths.contains(normalized);
+  }
+
+  static bool isAlreadySanitizedVideo(File file) {
+    return _sanitizedVideoPaths.contains(file.absolute.path);
+  }
+
+  static Future<File> compressImage(
+    File file, {
+    bool shredOriginal = true,
+    int? maxDimension,
+    int? qualityOverride,
+  }) async {
     final ext = file.path.split('.').last.toLowerCase();
     final originalSize = await file.length();
 
-    final bool forceJpeg;
-    int quality = imageQuality;
-    if (ext == 'png' && originalSize > pngToJpegThreshold) {
-      forceJpeg = true;
+    int quality = qualityOverride ?? imageQuality;
+    if (qualityOverride == null &&
+        ext == 'png' &&
+        originalSize > pngToJpegThreshold) {
       quality = 65;
-    } else {
-      forceJpeg = false;
+    }
+    final targetDimension = maxDimension ?? maxImageDimension;
+
+    final targetPath = '${file.absolute.path}_compressed.jpg';
+    final XFile? result;
+    try {
+      final override = debugImageCompressorOverride;
+      if (override != null) {
+        result = await override(
+          file.absolute.path,
+          targetPath,
+          format: CompressFormat.jpeg,
+          quality: quality,
+          minWidth: targetDimension,
+          minHeight: targetDimension,
+          keepExif: false,
+          autoCorrectionAngle: true,
+        );
+      } else {
+        result = await FlutterImageCompress.compressAndGetFile(
+          file.absolute.path,
+          targetPath,
+          format: CompressFormat.jpeg,
+          quality: quality,
+          minWidth: targetDimension,
+          minHeight: targetDimension,
+          keepExif: false,
+          autoCorrectionAngle: true,
+        );
+      }
+    } on MediaSanitizationException {
+      rethrow;
+    } catch (_) {
+      throw const MediaSanitizationException(sanitizationFailedMessage);
     }
 
-    final format = forceJpeg ? CompressFormat.jpeg : CompressFormat.jpeg;
-
-    final result = await FlutterImageCompress.compressAndGetFile(
-      file.absolute.path,
-      '${file.absolute.path}_compressed.jpg',
-      format: format,
-      quality: quality,
-      minWidth: maxImageDimension,
-      minHeight: maxImageDimension,
-    );
-
-    if (result == null) return file;
+    if (result == null) {
+      throw const MediaSanitizationException(sanitizationFailedMessage);
+    }
 
     final compressedFile = File(result.path);
-    final compressedSize = await compressedFile.length();
-    if (compressedSize >= originalSize) {
-      await AegisShredderService.instance.shredFile(compressedFile.path);
-      return file;
-    }
+    _sanitizedImagePaths.add(compressedFile.absolute.path);
 
-    await AegisShredderService.instance.shredFile(file.path);
+    // EX-05 fail-closed: Selalu pertahankan berkas hasil kompresi tanpa EXIF
+    // meski ukurannya lebih besar dari berkas sumber.
+    if (shredOriginal && compressedFile.absolute.path != file.absolute.path) {
+      await AegisShredderService.instance.shredFile(file.path);
+    }
     return compressedFile;
   }
 
-  static Future<File> compressVideo(File file) async {
-    final info = await VideoCompress.compressVideo(
-      file.path,
-      quality: VideoQuality.Res640x480Quality,
-      deleteOrigin: false,
-    );
-
-    if (info?.file == null) return file;
-
-    final compressedSize = await info!.file!.length();
-    final originalSize = await file.length();
-
-    if (compressedSize >= originalSize) {
-      await AegisShredderService.instance.shredFile(info.file!.path);
-      return file;
+  static Future<File> compressVideo(
+    File file, {
+    bool shredOriginal = true,
+  }) async {
+    final File? compressedFile;
+    try {
+      final override = debugVideoCompressorOverride;
+      if (override != null) {
+        compressedFile = await override(file.path);
+      } else {
+        final info = await VideoCompress.compressVideo(
+          file.path,
+          quality: VideoQuality.Res640x480Quality,
+          deleteOrigin: false,
+        );
+        compressedFile = info?.file;
+      }
+    } on MediaSanitizationException {
+      rethrow;
+    } catch (_) {
+      throw const MediaSanitizationException(sanitizationFailedMessage);
     }
 
-    await AegisShredderService.instance.shredFile(file.path);
-    return info.file!;
+    if (compressedFile == null) {
+      throw const MediaSanitizationException(sanitizationFailedMessage);
+    }
+
+    _sanitizedVideoPaths.add(compressedFile.absolute.path);
+
+    // EX-05 fail-closed: Selalu pertahankan container video hasil re-encode
+    // agar metadata GPS/kamera tidak bocor meski ukuran berkas membesar.
+    if (shredOriginal && compressedFile.absolute.path != file.absolute.path) {
+      await AegisShredderService.instance.shredFile(file.path);
+    }
+    return compressedFile;
   }
 
   static Future<File> compressAudio(File file) async {

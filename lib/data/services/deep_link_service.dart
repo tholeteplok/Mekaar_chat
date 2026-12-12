@@ -3,17 +3,71 @@ import 'package:app_links/app_links.dart';
 import 'package:logger/logger.dart';
 import 'supabase_service.dart';
 
+enum RecoveryGateDecision {
+  navigateNow,
+  queuePending,
+  rejectSilent,
+}
+
 /// Menangkap deep link mekaarchat://reset-password yang dikirim Supabase
 /// lewat email reset password, lalu menukarnya jadi sesi pemulihan lewat
 /// Supabase SDK. Navigasi ke layar set-password-baru TIDAK dilakukan di
 /// sini -- itu didengarkan lewat Supabase.instance.client.auth.
-/// onAuthStateChange (event passwordRecovery) di main.dart, karena
-/// itulah sinyal resmi "link ini valid & sesi pemulihan aktif", bukan
-/// sekadar "link ini ke-tap".
+/// onAuthStateChange (event passwordRecovery) di main.dart dengan gerbang mode.
 class DeepLinkService {
   static final Logger _logger = Logger();
   static final AppLinks _appLinks = AppLinks();
   static StreamSubscription<Uri>? _subscription;
+
+  static String? _lastHandledUri;
+  static DateTime? _lastHandledAt;
+  static bool _pendingPasswordRecovery = false;
+
+  static bool get hasPendingPasswordRecovery => _pendingPasswordRecovery;
+
+  /// Tandai adanya event pemulihan kata sandi sebelum Navigator/mode siap (PM-04).
+  static void markPendingPasswordRecovery() {
+    _pendingPasswordRecovery = true;
+  }
+
+  /// Konsumsi flag pemulihan kata sandi tertunda sekali saja.
+  static bool consumePendingPasswordRecovery() {
+    if (!_pendingPasswordRecovery) return false;
+    _pendingPasswordRecovery = false;
+    return true;
+  }
+
+  /// Gerbang mode pemulihan kata sandi (PM-04):
+  /// - Mode duress / guest(decoy): tolak diam (duress tidak pernah membuka layar).
+  /// - Vault terkunci / panggilan aktif / navigator belum siap: antrekan (queuePending).
+  /// - Master idle siap: navigasi langsung (navigateNow).
+  static RecoveryGateDecision evaluateRecoveryNavigation({
+    required bool isDuress,
+    required bool isGuestOrDecoy,
+    required bool isVaultLocked,
+    required bool isCallActive,
+    required bool isNavigatorReady,
+    required bool alreadyOnNewPassword,
+  }) {
+    if (isDuress || isGuestOrDecoy || alreadyOnNewPassword) {
+      return RecoveryGateDecision.rejectSilent;
+    }
+    if (!isNavigatorReady || isVaultLocked || isCallActive) {
+      return RecoveryGateDecision.queuePending;
+    }
+    return RecoveryGateDecision.navigateNow;
+  }
+
+  static bool isDuplicateUriForTest(String uriStr, DateTime now) {
+    if (_lastHandledUri == uriStr &&
+        _lastHandledAt != null &&
+        now.difference(_lastHandledAt!) < const Duration(seconds: 3)) {
+      return true;
+    }
+    _lastHandledUri = uriStr;
+    _lastHandledAt = now;
+    return false;
+  }
 
   static Future<void> initialize() async {
     try {
@@ -34,15 +88,23 @@ class DeepLinkService {
   }
 
   static Future<void> _handleUri(Uri uri) async {
-    _logger.i('DeepLinkService: menerima URI: $uri');
+    // PM-10: Jangan pernah log query/fragment URI pemulihan karena mengandung token/kode OTP.
+    _logger.i('DeepLinkService: menerima URI scheme=${uri.scheme} host=${uri.host}');
     if (uri.scheme != 'mekaarchat' || uri.host != 'reset-password') {
       return; // bukan link yang kita tangani, abaikan
     }
+
+    // Deduplikasi menggunakan URI persis agar tautan kedua berbeda dalam <3 detik tetap diproses.
+    final rawKey = uri.toString();
+    if (isDuplicateUriForTest(rawKey, DateTime.now().toUtc())) {
+      return;
+    }
+
     try {
       // Menukar kode/token di URL jadi sesi Supabase aktif.
       await SupabaseService().client.auth.getSessionFromUrl(uri);
     } catch (e) {
-      _logger.w('DeepLinkService: gagal tukar sesi dari URL: $e');
+      _logger.w('DeepLinkService: gagal tukar sesi dari URL pemulihan');
     }
   }
 

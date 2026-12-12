@@ -35,7 +35,6 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   if (authError || !user) {
-    // Bersihkan admin cookie jika sesi auth tidak valid
     response.cookies.delete("mekaar_admin_cached");
     if (isDashboardPage || isApiAdminPage) {
       return NextResponse.redirect(new URL("/login", request.url));
@@ -43,35 +42,23 @@ export async function middleware(request: NextRequest) {
     return response;
   }
 
-  // 2. Cek Cache Role Admin dari Cookie untuk Navigasi Cepat (<50ms)
-  const cachedAdmin = request.cookies.get("mekaar_admin_cached")?.value;
-  let isAdmin = cachedAdmin === user.id;
+  // 2. AP-03: Selalu verifikasi otorisasi is_admin & tidak tersuspensi langsung ke DB
+  // (tidak mengandalkan cookie tanpa tanda tangan seperti mekaar_admin_cached).
+  response.cookies.delete("mekaar_admin_cached");
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("is_admin, is_suspended")
+    .eq("id", user.id)
+    .single();
+
+  const isAdmin =
+    profile?.is_admin === true && profile?.is_suspended !== true;
 
   if (!isAdmin) {
-    // Query Status Admin ke public.profiles hanya jika belum ada di cache
-    const { data: profile } = await supabase
-      .from("profiles")
-      .select("is_admin")
-      .eq("id", user.id)
-      .single();
-
-    isAdmin = profile?.is_admin === true;
-
-    if (isAdmin) {
-      // Simpan status admin terverifikasi di cookie sesi
-      response.cookies.set("mekaar_admin_cached", user.id, {
-        httpOnly: true,
-        secure: process.env.NODE_ENV === "production",
-        sameSite: "lax",
-        maxAge: 60 * 60 * 2, // 2 jam
-      });
-    }
-  }
-
-  if (!isAdmin) {
-    response.cookies.delete("mekaar_admin_cached");
     if (isDashboardPage || isApiAdminPage) {
-      return NextResponse.redirect(new URL("/login?error=unauthorized", request.url));
+      return NextResponse.redirect(
+        new URL("/login?error=unauthorized", request.url)
+      );
     }
   } else if (isAuthPage) {
     return NextResponse.redirect(new URL("/dashboard", request.url));

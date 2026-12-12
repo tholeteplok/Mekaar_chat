@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../data/models/message_model.dart';
@@ -10,6 +9,7 @@ import '../../constants/shadows.dart';
 import '../../constants/typography.dart';
 import '../../services/haptic_service.dart';
 import '../../services/mekaar_clipboard_service.dart';
+import '../animations.dart';
 import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 
@@ -71,12 +71,38 @@ class MessageContextMenu extends StatelessWidget {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: emojis.map((emoji) {
-                  return GestureDetector(
-                    onTap: () {
-                      Navigator.pop(context);
-                      onReact!(message, emoji);
-                    },
-                    child: Text(emoji, style: const TextStyle(fontSize: 28)),
+                  void handleReact() {
+                    Navigator.pop(context);
+                    onReact!(message, emoji);
+                  }
+
+                  return Semantics(
+                    button: true,
+                    excludeSemantics: true,
+                    label: 'Bereaksi dengan $emoji',
+                    onTap: handleReact,
+                    child: MekaarFocusable(
+                      borderRadius: BorderRadius.circular(12),
+                      onActivate: handleReact,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: handleReact,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          child: Center(
+                            widthFactor: 1.0,
+                            heightFactor: 1.0,
+                            child: Text(
+                              emoji,
+                              style: const TextStyle(fontSize: 28),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   );
                 }).toList(),
               ),
@@ -120,14 +146,10 @@ class MessageContextMenu extends StatelessWidget {
                     await FileExportService.resolveOrDownloadFile(message);
                 if (!context.mounted) return;
                 if (localFile != null) {
-                  final meta = message.fileMeta;
-                  final fileName = meta?.fileName ??
-                      localFile.path.split(Platform.pathSeparator).last;
                   final exported =
-                      await FileExportService.exportToMekaarDownloads(
-                    file: localFile,
-                    fileName: fileName,
-                    mimeType: meta?.mimeType,
+                      await FileExportService.exportMessageToDownloads(
+                    message,
+                    localFile,
                   );
                   if (!context.mounted) return;
                   if (exported != null) {

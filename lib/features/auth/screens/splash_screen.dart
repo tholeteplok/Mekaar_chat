@@ -6,15 +6,32 @@ import '../../../core/routes/app_routes.dart';
 import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_wordmark.dart';
+import '../../../data/services/deep_link_service.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/models/sos_session_model.dart';
+import '../../chat/providers/call_state_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/auto_lock_provider.dart';
+import '../providers/password_change_alert_listener.dart';
 import '../services/master_session_bootstrap.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
   const SplashScreen({super.key});
+
+  /// PM-03 / T-P2-9: Blokir akses jika profil efektif menyatakan 2FA aktif
+  /// namun secret tidak tersedia (misal fallback cache saat timeout) dan sesi
+  /// belum terverifikasi 2FA.
+  static bool shouldBlockForMissing2faSecret({
+    required bool twoFaEnabled,
+    required String? twoFaSecret,
+    required bool is2faVerified,
+  }) {
+    if (!twoFaEnabled) return false;
+    final hasSecret = twoFaSecret != null && twoFaSecret.trim().isNotEmpty;
+    if (hasSecret) return false;
+    return !is2faVerified;
+  }
 
   @override
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
@@ -62,6 +79,42 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     if (!mounted) return;
 
     final authState = ref.read(authProvider);
+
+    // PM-04 / T-P2-6: Evaluasi gerbang mode sebelum mengonsumsi recovery cold-start
+    if (DeepLinkService.hasPendingPasswordRecovery) {
+      final authRepo = ref.read(authRepositoryProvider);
+      final persistedDuress = await authRepo.getDuressUnlockStatus();
+      if (!mounted) return;
+      final isDuress = authState.isDuressActive || persistedDuress;
+      final isGuestOrDecoy = authState.isGuestActive && !isDuress;
+      final isCallActive = ref.read(activeCallOverlayProvider).hasActiveSession;
+      final isVaultLocked = authState.user != null &&
+          authState.isPinSet &&
+          ref.read(pinLockEnabledProvider) &&
+          ref.read(autoLockTimeoutProvider.notifier).enforcedTimeout !=
+              AutoLockTimeout.off;
+
+      final decision = DeepLinkService.evaluateRecoveryNavigation(
+        isDuress: isDuress,
+        isGuestOrDecoy: isGuestOrDecoy,
+        isVaultLocked: isVaultLocked,
+        isCallActive: isCallActive,
+        isNavigatorReady: true,
+        alreadyOnNewPassword: false,
+      );
+
+      switch (decision) {
+        case RecoveryGateDecision.navigateNow:
+          DeepLinkService.consumePendingPasswordRecovery();
+          Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
+          return;
+        case RecoveryGateDecision.rejectSilent:
+          DeepLinkService.consumePendingPasswordRecovery();
+        case RecoveryGateDecision.queuePending:
+          break;
+      }
+    }
+
     if (authState.user != null) {
       // 2. Paralelisasi Pengecekan Pra-Navigasi (Duress, Active SOS)
       final sosRepo = ref.read(sosRepositoryProvider);
@@ -87,34 +140,74 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
         return;
       }
 
+      // PM-03: Pastikan pemeriksaan suspensi & 2FA memakai profil segar dari
+      // server jika online (karena cache lokal sengaja melucuti two_fa_secret).
+      // T-7: allowCacheFallback: false menjamin freshProfile benar-benar segar dari server.
+      final freshProfile = await authRepo
+          .getProfile(allowCacheFallback: false)
+          .timeout(const Duration(milliseconds: 2500), onTimeout: () => null);
+      if (!mounted) return;
+      if (freshProfile != null) {
+        authNotifier.setProfileSilently(freshProfile);
+        await ref
+            .read(passwordChangeAlertListenerProvider)
+            .checkPersistedSecurityEventOnStartup(
+              userId: freshProfile.id,
+              remoteEvent: freshProfile.lastSecurityEvent,
+            );
+      }
+      if (!mounted) return;
+      final effectiveProfile = freshProfile ?? authState.profile;
+
       // 1. Suspension Lockout Check (dengan SOS immunity guard)
-      if (authState.profile?.isSuspended == true && activeSos == null) {
+      if (effectiveProfile?.isSuspended == true && activeSos == null) {
         Navigator.pushReplacementNamed(
           context,
           AppRoutes.accountSuspended,
           arguments: {
-            'reason': authState.profile?.suspensionReason,
-            'suspendedAt': authState.profile?.suspendedAt?.toIso8601String(),
+            'reason': effectiveProfile?.suspensionReason,
+            'suspendedAt': effectiveProfile?.suspendedAt?.toIso8601String(),
+            'userId': authState.user?.id ?? effectiveProfile?.id,
+            'email': authState.user?.email ?? effectiveProfile?.email,
+            'isGoogleOnly': authNotifier.isGoogleOnlyAccount,
+            'serverHasPin': effectiveProfile?.hasPin,
+            'serverHasPinIsFresh': freshProfile != null,
           },
         );
         return;
       }
 
-      // 2. 2FA Gatekeeping Check
-      final twoFaEnabled = authState.profile?.twoFaEnabled ?? false;
-      final twoFaSecret = authState.profile?.twoFaSecret;
-      if (twoFaEnabled && twoFaSecret != null && twoFaSecret.isNotEmpty) {
-        final authRepo = ref.read(authRepositoryProvider);
-        final is2faVerified = await authRepo.is2faVerified();
-        if (!is2faVerified) {
-          if (!mounted) return;
-          final verified = await Navigator.pushNamed(
-            context,
-            AppRoutes.twoFactor,
-            arguments: twoFaSecret,
-          );
-          if (verified != true) return;
-        }
+      // 2. 2FA Gatekeeping Check (fail-closed terhadap fallback cache tanpa secret)
+      final twoFaEnabled = effectiveProfile?.twoFaEnabled ?? false;
+      final twoFaSecret = effectiveProfile?.twoFaSecret;
+      final is2faVerified = twoFaEnabled
+          ? await authRepo.is2faVerified(userId: authState.user?.id)
+          : false;
+      if (!mounted) return;
+
+      if (SplashScreen.shouldBlockForMissing2faSecret(
+        twoFaEnabled: twoFaEnabled,
+        twoFaSecret: twoFaSecret,
+        is2faVerified: is2faVerified,
+      )) {
+        try {
+          await authRepo.signOut();
+        } catch (_) {}
+        if (!mounted) return;
+        Navigator.pushReplacementNamed(context, AppRoutes.login);
+        return;
+      }
+
+      if (twoFaEnabled &&
+          twoFaSecret != null &&
+          twoFaSecret.isNotEmpty &&
+          !is2faVerified) {
+        final verified = await Navigator.pushNamed(
+          context,
+          AppRoutes.twoFactor,
+          arguments: twoFaSecret,
+        );
+        if (verified != true) return;
       }
 
       if (!mounted) return;

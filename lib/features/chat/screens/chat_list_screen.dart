@@ -29,6 +29,7 @@ import '../../../core/widgets/skeletons.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../sos/providers/sos_provider.dart';
+import '../../sos/widgets/emergency_active_banner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../providers/chat_provider.dart';
 import '../providers/pinned_rooms_provider.dart';
@@ -1212,6 +1213,8 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen>
                             ],
                           ),
                   ),
+                // Banner Darurat SOS Aktif milik sendiri (jalan kembali & penonaktifan ber-PIN)
+                const EmergencyActiveBanner(),
                 // Banner Darurat SOS untuk Guardian (jika orang yang dijaga dalam bahaya)
                 const GuardianSOSAlertBanner(),
                 // Chat Requests Banner (jika ada permintaan pending)

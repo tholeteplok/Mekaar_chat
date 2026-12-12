@@ -13,6 +13,7 @@ import '../../../core/navigation/app_navigator.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/utils/permissions.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/call_audio_output_sheet.dart';
 import '../../../core/widgets/screen_protection_widgets.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
@@ -32,6 +33,16 @@ import '../widgets/call_e2ee_badge.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/constants/icons.dart';
+
+/// Menentukan visibilitas kontrol panggilan sambil menghormati mode
+/// pembaca layar ([accessibleNavigation]) agar kontrol tidak terkunci.
+bool resolveCallControlsVisibility({
+  required bool canHideControls,
+  required bool controlsVisible,
+  required bool accessibleNavigation,
+}) {
+  return !canHideControls || controlsVisible || accessibleNavigation;
+}
 
 /// Menentukan kebijakan layar & sensor proximity selama panggilan (Temuan #28 & #31).
 /// - Panggilan tidak aktif atau diminimalkan (PiP): lepas proximity & keep-screen-on.
@@ -254,7 +265,17 @@ class _CallScreenState extends ConsumerState<CallScreen>
       !_statusIsError &&
       !_isEnding;
 
-  bool get _effectiveControlsVisible => !_canHideControls || _controlsVisible;
+  bool _controlsVisibleFor(BuildContext context) => resolveCallControlsVisibility(
+        canHideControls: _canHideControls,
+        controlsVisible: _controlsVisible,
+        accessibleNavigation: MediaQuery.accessibleNavigationOf(context),
+      );
+
+  void _toggleControlsVisibility() {
+    if (_canHideControls) {
+      setState(() => _controlsVisible = !_controlsVisible);
+    }
+  }
   String? _myUserId;
   String? _avatarUrl;
   String? _currentCallId;
@@ -270,14 +291,15 @@ class _CallScreenState extends ConsumerState<CallScreen>
       _callStatus == 'Terhubung' ||
       _callStatus == 'Tersambung';
 
-  String get _displayCallStatus {
-    if (_connectedAt != null) {
-      final seconds = DateTime.now().difference(_connectedAt!).inSeconds;
-      final m = (seconds ~/ 60).toString().padLeft(2, '0');
-      final s = (seconds % 60).toString().padLeft(2, '0');
-      return 'Terhubung ($m:$s)';
-    }
-    return _callStatus;
+  String get _displayCallStatus =>
+      _connectedAt != null ? 'Terhubung' : _callStatus;
+
+  String get _formattedCallDuration {
+    if (_connectedAt == null) return '';
+    final seconds = DateTime.now().difference(_connectedAt!).inSeconds;
+    final m = (seconds ~/ 60).toString().padLeft(2, '0');
+    final s = (seconds % 60).toString().padLeft(2, '0');
+    return ' ($m:$s)';
   }
 
   bool get _isVideoCall => widget.callType == 'video';
@@ -1487,12 +1509,13 @@ class _CallScreenState extends ConsumerState<CallScreen>
         .watch(roomScreenProtectionProvider(widget.roomId))
         .valueOrNull;
     final media = MediaQuery.of(context);
+    final controlsVisible = _controlsVisibleFor(context);
     const selfViewSize = Size(120, 160);
     final selfViewInsets = EdgeInsets.only(
       left: media.padding.left,
       right: media.padding.right,
       top: media.padding.top + 64,
-      bottom: media.padding.bottom + (_effectiveControlsVisible ? 128 : 16),
+      bottom: media.padding.bottom + (controlsVisible ? 128 : 16),
     );
     final defaultSelfViewOffset = Offset(
       media.size.width - selfViewInsets.right - selfViewSize.width - 12,
@@ -1533,19 +1556,39 @@ class _CallScreenState extends ConsumerState<CallScreen>
         backgroundColor: Colors.black,
         body: Stack(
           children: [
+            // 0. Live region tunggal untuk status panggilan (mencegah pengumuman ganda)
+            Semantics(
+              key: const ValueKey('call_status_live_region'),
+              container: true,
+              liveRegion: true,
+              label: _isReconnecting
+                  ? '$_displayCallStatus, jaringan sedang dipulihkan'
+                  : _displayCallStatus,
+              child: const SizedBox(width: 1, height: 1),
+            ),
+
             // 1. Lapisan Background (Stream video penuh atau Background Blur Dinamis)
             if (_isVideoCall && _hasRemoteVideoTrack)
               Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () {
-                    if (_canHideControls) {
-                      setState(() => _controlsVisible = !_controlsVisible);
-                    }
-                  },
-                  child: RTCVideoView(
-                    _remoteRenderer,
-                    objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                child: Semantics(
+                  button: _canHideControls,
+                  label: controlsVisible
+                      ? 'Sembunyikan kontrol panggilan'
+                      : 'Tampilkan kontrol panggilan',
+                  onTap: _canHideControls ? _toggleControlsVisibility : null,
+                  child: MekaarFocusable(
+                    enabled: _canHideControls,
+                    showFocusHighlight: false,
+                    onActivate: _toggleControlsVisibility,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: _toggleControlsVisibility,
+                      child: RTCVideoView(
+                        _remoteRenderer,
+                        objectFit:
+                            RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                      ),
+                    ),
                   ),
                 ),
               )
@@ -1559,7 +1602,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
               Positioned.fill(
                 child: IgnorePointer(
                   child: AnimatedOpacity(
-                    opacity: _effectiveControlsVisible ? 1.0 : 0.35,
+                    opacity: controlsVisible ? 1.0 : 0.35,
                     duration: context.motion(MekaarMotion.fast),
                     child: Container(
                       decoration: BoxDecoration(
@@ -1583,72 +1626,83 @@ class _CallScreenState extends ConsumerState<CallScreen>
               top: 8,
               left: 16,
               right: 16,
-              child: IgnorePointer(
-                ignoring: !_effectiveControlsVisible,
-                child: AnimatedOpacity(
-                  opacity: _effectiveControlsVisible ? 1.0 : 0.0,
-                  duration: context.motion(MekaarMotion.fast),
-                  child: SafeArea(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (widget.onMinimize != null && !_isEnding) ...[
-                              Semantics(
-                                label: 'Minimalkan panggilan',
-                                button: true,
-                                child: Tooltip(
-                                  message: 'Minimalkan panggilan',
-                                  child: Material(
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    shape: const CircleBorder(),
-                                    child: InkWell(
-                                      customBorder: const CircleBorder(),
-                                      onTap: () {
-                                        HapticService.trigger(
-                                          MekaarHapticIntent.selection,
-                                        );
-                                        widget.onMinimize!();
-                                      },
-                                      child: const SizedBox(
-                                        width: 38,
-                                        height: 38,
-                                        child: Icon(
-                                          Icons.keyboard_arrow_down_rounded,
-                                          color: Colors.white,
-                                          size: 24,
+              child: ExcludeSemantics(
+                excluding: !controlsVisible,
+                child: IgnorePointer(
+                  ignoring: !controlsVisible,
+                  child: AnimatedOpacity(
+                    opacity: controlsVisible ? 1.0 : 0.0,
+                    duration: context.motion(MekaarMotion.fast),
+                    child: SafeArea(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (widget.onMinimize != null && !_isEnding) ...[
+                                Semantics(
+                                  label: 'Minimalkan panggilan',
+                                  button: true,
+                                  excludeSemantics: true,
+                                  onTap: () {
+                                    HapticService.trigger(
+                                      MekaarHapticIntent.selection,
+                                    );
+                                    widget.onMinimize!();
+                                  },
+                                  child: Tooltip(
+                                    message: 'Minimalkan panggilan',
+                                    excludeFromSemantics: true,
+                                    child: Material(
+                                      color: Colors.black.withValues(alpha: 0.45),
+                                      shape: const CircleBorder(),
+                                      child: InkWell(
+                                        customBorder: const CircleBorder(),
+                                        onTap: () {
+                                          HapticService.trigger(
+                                            MekaarHapticIntent.selection,
+                                          );
+                                          widget.onMinimize!();
+                                        },
+                                        child: const SizedBox(
+                                          width: 48,
+                                          height: 48,
+                                          child: Icon(
+                                            Icons.keyboard_arrow_down_rounded,
+                                            color: Colors.white,
+                                            size: 24,
+                                          ),
                                         ),
                                       ),
                                     ),
                                   ),
                                 ),
+                                const SizedBox(width: 8),
+                              ],
+                              CallE2eeBadge(
+                                callId: _currentCallId ?? widget.roomId,
+                                myUserId: _myUserId ?? '',
+                                remoteUserId: widget.isCaller
+                                    ? widget.receiverId
+                                    : widget.callerId,
+                                chatName: widget.chatName,
+                                sdpFingerprint: _dtlsCombinedFingerprint,
                               ),
-                              const SizedBox(width: 8),
                             ],
-                            CallE2eeBadge(
-                              callId: _currentCallId ?? widget.roomId,
-                              myUserId: _myUserId ?? '',
-                              remoteUserId: widget.isCaller
-                                  ? widget.receiverId
-                                  : widget.callerId,
-                              chatName: widget.chatName,
-                              sdpFingerprint: _dtlsCombinedFingerprint,
-                            ),
-                          ],
-                        ),
-                        if (protection?.effective ?? true)
-                          Flexible(
-                            child: Align(
-                              alignment: Alignment.centerRight,
-                              child: ScreenProtectionStatusBadge(
-                                label:
-                                    protection?.statusLabel ?? 'Proteksi aktif',
+                          ),
+                          if (protection?.effective ?? true)
+                            Flexible(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: ScreenProtectionStatusBadge(
+                                  label:
+                                      protection?.statusLabel ?? 'Proteksi aktif',
+                                ),
                               ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -1663,41 +1717,42 @@ class _CallScreenState extends ConsumerState<CallScreen>
                 right: 20,
                 child: SafeArea(
                   child: Center(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.65),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(
-                            color: MekaarColors.stealthWarning.withValues(
-                              alpha: 0.55,
-                            ),
-                            width: 1,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 7,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(
+                          color: MekaarColors.stealthWarning.withValues(
+                            alpha: 0.55,
                           ),
+                          width: 1,
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            const Icon(
-                              Icons.sync_rounded,
-                              color: MekaarColors.stealthWarning,
-                              size: 15,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            Icons.sync_rounded,
+                            color: MekaarColors.stealthWarning,
+                            size: 15,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
                               _displayCallStatus,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: MekaarTypography.caption.copyWith(
                                 color: Colors.white,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1752,7 +1807,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                         if (_statusIsError) ...[
                           const Icon(
                             MekaarIcons.errorOutline,
-                            color: MekaarColors.sosRed,
+                            color: MekaarColors.errorDarkInk,
                             size: 16,
                           ),
                           const SizedBox(width: 6),
@@ -1765,21 +1820,37 @@ class _CallScreenState extends ConsumerState<CallScreen>
                           const SizedBox(width: 6),
                         ],
                         Flexible(
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              _displayCallStatus,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 15,
-                                color: _statusIsError
-                                    ? MekaarColors.sosRed
-                                    : (_isReconnecting
-                                        ? MekaarColors.stealthWarning
-                                        : Colors.white70),
-                                letterSpacing: 0.3,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  _displayCallStatus,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 15,
+                                    color: _statusIsError
+                                        ? MekaarColors.errorDarkInk
+                                        : (_isReconnecting
+                                              ? MekaarColors.stealthWarning
+                                              : Colors.white70),
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
                               ),
-                            ),
+                              if (_formattedCallDuration.isNotEmpty)
+                                Text(
+                                  _formattedCallDuration,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    color: Colors.white70,
+                                    letterSpacing: 0.3,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       ],
@@ -1787,6 +1858,8 @@ class _CallScreenState extends ConsumerState<CallScreen>
                     const SizedBox(height: 6),
                     Text(
                       widget.chatName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
                         fontSize: 26,
@@ -1861,31 +1934,37 @@ class _CallScreenState extends ConsumerState<CallScreen>
               Positioned(
                 top: 75,
                 left: 20,
-                child: IgnorePointer(
-                  ignoring: !_effectiveControlsVisible,
-                  child: AnimatedOpacity(
-                    opacity: _effectiveControlsVisible ? 1.0 : 0.0,
-                    duration: context.motion(MekaarMotion.fast),
-                    child: SafeArea(
-                      child: Semantics(
-                        label: 'Ganti kamera',
-                        button: true,
-                        child: Tooltip(
-                          message: 'Ganti kamera',
-                          child: Material(
-                            color: Colors.black.withValues(alpha: 0.38),
-                            shape: const CircleBorder(),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              onTap: _switchCamera,
-                              child: const SizedBox(
-                                width: 44,
-                                height: 44,
-                                child: Center(
-                                  child: Icon(
-                                    MekaarIcons.cameraRotate,
-                                    color: Colors.white,
-                                    size: 22,
+                child: ExcludeSemantics(
+                  excluding: !controlsVisible,
+                  child: IgnorePointer(
+                    ignoring: !controlsVisible,
+                    child: AnimatedOpacity(
+                      opacity: controlsVisible ? 1.0 : 0.0,
+                      duration: context.motion(MekaarMotion.fast),
+                      child: SafeArea(
+                        child: Semantics(
+                          label: 'Ganti kamera',
+                          button: true,
+                          excludeSemantics: true,
+                          onTap: _switchCamera,
+                          child: Tooltip(
+                            message: 'Ganti kamera',
+                            excludeFromSemantics: true,
+                            child: Material(
+                              color: Colors.black.withValues(alpha: 0.38),
+                              shape: const CircleBorder(),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: _switchCamera,
+                                child: const SizedBox(
+                                  width: 48,
+                                  height: 48,
+                                  child: Center(
+                                    child: Icon(
+                                      MekaarIcons.cameraRotate,
+                                      color: Colors.white,
+                                      size: 22,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1902,10 +1981,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
               bottom: 40,
               left: 20,
               right: 20,
-              child: IgnorePointer(
-                ignoring: !_effectiveControlsVisible,
+              child: ExcludeSemantics(
+                excluding: !controlsVisible,
+                child: IgnorePointer(
+                  ignoring: !controlsVisible,
                 child: AnimatedOpacity(
-                  opacity: _effectiveControlsVisible ? 1.0 : 0.0,
+                  opacity: controlsVisible ? 1.0 : 0.0,
                   duration: context.motion(MekaarMotion.fast),
                   child: SafeArea(
                     child: Container(
@@ -1925,68 +2006,76 @@ class _CallScreenState extends ConsumerState<CallScreen>
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
                           // 1. Output Audio (Bluetooth / Headset / Speaker / Earpiece)
-                          _controlButton(
-                            icon: _audioOutputIcon(_activeAudioOutputKind),
-                            label: shortAudioOutputButtonLabel(
-                              _activeAudioOutputKind,
+                          Expanded(
+                            child: _controlButton(
+                              icon: _audioOutputIcon(_activeAudioOutputKind),
+                              label: shortAudioOutputButtonLabel(
+                                _activeAudioOutputKind,
+                              ),
+                              isActive:
+                                  _activeAudioOutputKind != audioOutputEarpiece,
+                              onTap: _mediaReady && !_isEnding
+                                  ? _onAudioOutputTapped
+                                  : null,
+                              tooltip:
+                                  'Output Audio: $_activeAudioOutputLabel',
                             ),
-                            isActive:
-                                _activeAudioOutputKind != audioOutputEarpiece,
-                            onTap: _mediaReady && !_isEnding
-                                ? _onAudioOutputTapped
-                                : null,
-                            tooltip:
-                                'Output Audio: $_activeAudioOutputLabel',
                           ),
                           // 2. Kamera
-                          _controlButton(
-                            icon: MekaarIcons.videocamBold,
-                            iconBuilder: (_isVideoCall && !_isVideoOn)
-                                ? (color) => MekaarIcons.videocamOffWidget(
-                                      size: 24,
-                                      color: color,
-                                      cutColor: Colors.white,
-                                    )
-                                : null,
-                            label: _isVideoCall
-                                ? (_isVideoOn ? 'Kamera' : 'Kamera Mati')
-                                : 'Kamera',
-                            isActive: _isVideoCall && _isVideoOn,
-                            isAlert: _isVideoCall && !_isVideoOn,
-                            onTap: _mediaReady && !_isEnding
-                                ? _onCameraButtonTapped
-                                : null,
-                            tooltip: _isVideoCall
-                                ? (_isVideoOn
-                                    ? 'Matikan Kamera'
-                                    : 'Nyalakan Kamera')
-                                : 'Kamera Tidak Tersedia',
+                          Expanded(
+                            child: _controlButton(
+                              icon: MekaarIcons.videocamBold,
+                              iconBuilder: (_isVideoCall && !_isVideoOn)
+                                  ? (color) => MekaarIcons.videocamOffWidget(
+                                        size: 24,
+                                        color: color,
+                                        cutColor: Colors.white,
+                                      )
+                                  : null,
+                              label: _isVideoCall
+                                  ? (_isVideoOn ? 'Kamera' : 'Kamera Mati')
+                                  : 'Kamera',
+                              isActive: _isVideoCall && _isVideoOn,
+                              isAlert: _isVideoCall && !_isVideoOn,
+                              onTap: _mediaReady && !_isEnding
+                                  ? _onCameraButtonTapped
+                                  : null,
+                              tooltip: _isVideoCall
+                                  ? (_isVideoOn
+                                      ? 'Matikan Kamera'
+                                      : 'Nyalakan Kamera')
+                                  : 'Kamera Tidak Tersedia',
+                            ),
                           ),
                           // 3. Mikrofon
-                          _controlButton(
-                            icon: MekaarIcons.micBold,
-                            iconBuilder: _isMuted
-                                ? (color) => MekaarIcons.micOffWidget(
-                                      size: 24,
-                                      color: color,
-                                    )
-                                : null,
-                            label: _isMuted ? 'Bisu' : 'Mikrofon',
-                            isAlert: _isMuted,
-                            onTap:
-                                _mediaReady && !_isEnding ? _toggleMute : null,
-                            tooltip: _isMuted
-                                ? 'Nyalakan Mikrofon'
-                                : 'Bisukan Mikrofon',
+                          Expanded(
+                            child: _controlButton(
+                              icon: MekaarIcons.micBold,
+                              iconBuilder: _isMuted
+                                  ? (color) => MekaarIcons.micOffWidget(
+                                        size: 24,
+                                        color: color,
+                                      )
+                                  : null,
+                              label: _isMuted ? 'Bisu' : 'Mikrofon',
+                              isAlert: _isMuted,
+                              onTap:
+                                  _mediaReady && !_isEnding ? _toggleMute : null,
+                              tooltip: _isMuted
+                                  ? 'Nyalakan Mikrofon'
+                                  : 'Bisukan Mikrofon',
+                            ),
                           ),
                           // 4. Akhiri Panggilan
-                          _controlButton(
-                            icon: MekaarIcons.callEnd,
-                            label: 'Akhiri',
-                            backgroundColor: MekaarColors.sosRed,
-                            iconColor: Colors.white,
-                            onTap: _isEnding ? null : _hangup,
-                            tooltip: 'Akhiri Panggilan',
+                          Expanded(
+                            child: _controlButton(
+                              icon: MekaarIcons.callEnd,
+                              label: 'Akhiri',
+                              backgroundColor: MekaarColors.sosDeep,
+                              iconColor: Colors.white,
+                              onTap: _isEnding ? null : _hangup,
+                              tooltip: 'Akhiri Panggilan',
+                            ),
                           ),
                         ],
                       ),
@@ -1994,6 +2083,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                   ),
                 ),
               ),
+            ),
             ),
           ],
         ),
@@ -2079,7 +2169,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                 : Colors.white.withValues(alpha: 0.18));
     final effectiveIconColor = iconColor ??
         (isAlert
-            ? MekaarColors.sosRed
+            ? MekaarColors.sosDeep
             : isActive
                 ? Colors.black87
                 : Colors.white);
@@ -2087,9 +2177,12 @@ class _CallScreenState extends ConsumerState<CallScreen>
     return Semantics(
       label: tooltip ?? label,
       button: true,
+      excludeSemantics: true,
       enabled: onTap != null,
+      onTap: onTap,
       child: Tooltip(
         message: tooltip ?? label,
+        excludeFromSemantics: true,
         child: Opacity(
           opacity: onTap == null ? 0.4 : 1.0,
           child: InkWell(
@@ -2120,10 +2213,11 @@ class _CallScreenState extends ConsumerState<CallScreen>
                   const SizedBox(height: 6),
                   Text(
                     label,
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w500,
-                      color: isAlert ? MekaarColors.sosRed : Colors.white70,
+                      color: isAlert ? MekaarColors.errorDarkInk : Colors.white70,
                       letterSpacing: 0.2,
                     ),
                     maxLines: 1,
@@ -2348,6 +2442,7 @@ class _CallFloatingPipViewState extends State<CallFloatingPipView> {
     return Semantics(
       label: 'Panggilan video diminimalkan, ketuk untuk memperbesar',
       button: true,
+      onTap: widget.onMaximize,
       child: Material(
         color: MekaarColors.surfaceDark,
         elevation: 10,
@@ -2424,6 +2519,7 @@ class _CallFloatingPipViewState extends State<CallFloatingPipView> {
     return Semantics(
       label: 'Panggilan suara diminimalkan, ketuk untuk memperbesar',
       button: true,
+      onTap: widget.onMaximize,
       child: Material(
         color: MekaarColors.surfaceDark,
         elevation: 10,
@@ -2490,8 +2586,10 @@ class _CallFloatingPipViewState extends State<CallFloatingPipView> {
     return Semantics(
       label: 'Akhiri panggilan',
       button: true,
+      excludeSemantics: true,
+      onTap: widget.isEnding ? null : widget.onHangup,
       child: Material(
-        color: MekaarColors.sosRed,
+        color: MekaarColors.sosDeep,
         shape: const CircleBorder(),
         child: InkWell(
           customBorder: const CircleBorder(),

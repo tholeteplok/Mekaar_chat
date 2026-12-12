@@ -43,6 +43,8 @@ class CallE2eeBadge extends StatelessWidget {
           ? 'Verifikasi enkripsi end-to-end panggilan: ${emojis.join(' ')}'
           : 'Menyiapkan enkripsi end-to-end panggilan',
       button: true,
+      excludeSemantics: true,
+      onTap: () => _showE2eeModal(context, emojis, hasBoundFingerprint),
       child: Material(
         color: Colors.transparent,
         child: InkWell(

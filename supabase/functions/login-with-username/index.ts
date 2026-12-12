@@ -143,7 +143,7 @@ Deno.serve(async (req: Request) => {
     // 3. Cari email pengguna secara internal berdasarkan username (case-insensitive, wildcard diloloskan EF-02)
     const { data: profile, error: profileErr } = await adminClient
       .from("profiles")
-      .select("email, is_suspended, suspended_reason")
+      .select("email, is_suspended, suspension_reason")
       .ilike("username", escapeIlikePattern(username))
       .maybeSingle();
 
@@ -193,7 +193,7 @@ Deno.serve(async (req: Request) => {
       return new Response(
         JSON.stringify({
           error: "Akun ditangguhkan",
-          reason: profile.suspended_reason || "Pelanggaran pedoman komunitas",
+          reason: profile.suspension_reason || "Pelanggaran pedoman komunitas",
         }),
         {
           status: 403,

@@ -3,6 +3,7 @@ import '../constants/colors.dart';
 import '../constants/motion.dart';
 import '../constants/typography.dart';
 import '../services/haptic_service.dart';
+import 'animations.dart';
 
 /// MekaarSlidingSegmentBar — Bar navigasi segmen tab dengan animasi sliding pill.
 ///
@@ -37,9 +38,15 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final pillBgColor =
         activeColor ?? (isDark ? const Color(0xFF1E293B) : Colors.white);
-    final textActiveColor = activeTextColor ?? MekaarColors.primaryOf(context);
+    final preferredActiveInk = MekaarColors.navActiveInkOf(context);
+    final defaultActiveInk =
+        MekaarColors.contrastRatio(preferredActiveInk, pillBgColor) >= 4.5
+            ? preferredActiveInk
+            : MekaarColors.pickContrastingInk(pillBgColor);
+    final textActiveColor = activeTextColor ?? defaultActiveInk;
     final textInactiveColor = MekaarColors.textMutedOf(context);
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
+    final effectiveTabHeight = height < 48 ? 48.0 : height;
 
     final trackColor = isDark
         ? MekaarColors.surface2Of(context).withValues(alpha: 0.60)
@@ -50,7 +57,7 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
         : Colors.black.withValues(alpha: 0.05);
 
     Widget bar = Container(
-      height: height,
+      constraints: BoxConstraints(minHeight: effectiveTabHeight + 6),
       margin: margin ?? const EdgeInsets.symmetric(horizontal: 20),
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -101,33 +108,49 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                   final isSelected = safeIndex == index;
                   final label = tabs[index];
                   final badgeCount = badges?[index] ?? 0;
+                  void handleSelect() {
+                    if (selectedIndex != index) {
+                      HapticService.trigger(MekaarHapticIntent.selection);
+                      onTabSelected(index);
+                    }
+                  }
 
                   return Expanded(
                     child: Semantics(
                       selected: isSelected,
                       button: true,
+                      excludeSemantics: true,
                       label: badgeCount > 0
                           ? '$label ($badgeCount baru)'
                           : label,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          if (selectedIndex != index) {
-                            HapticService.trigger(MekaarHapticIntent.selection);
-                            onTabSelected(index);
-                          }
-                        },
-                        child: Center(
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  label,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
+                      onTap: handleSelect,
+                      child: MekaarFocusable(
+                        borderRadius: BorderRadius.circular(10),
+                        onActivate: handleSelect,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: handleSelect,
+                          child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            minHeight: effectiveTabHeight,
+                          ),
+                          child: Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Flexible(
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 4,
+                                      horizontal: 4,
+                                    ),
+                                    child: Text(
+                                      label,
+                                      maxLines: 2,
+                                      softWrap: true,
+                                      overflow: TextOverflow.ellipsis,
+                                      textAlign: TextAlign.center,
                                   style: MekaarTypography.labelLG.copyWith(
                                     fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
                                     color: isSelected
@@ -135,9 +158,10 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                                         : textInactiveColor,
                                     fontSize: height < 34 ? 11.5 : 13.0,
                                   ),
+                                    ),
+                                  ),
                                 ),
-                              ),
-                              if (badgeCount > 0) ...[
+                                if (badgeCount > 0) ...[
                                 const SizedBox(width: 6),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
@@ -154,7 +178,9 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                                     badgeCount > 99 ? '99+' : '$badgeCount',
                                     style: TextStyle(
                                       color: isSelected
-                                          ? Colors.white
+                                          ? MekaarColors.pickContrastingInk(
+                                              textActiveColor,
+                                            )
                                           : textActiveColor,
                                       fontSize: 10,
                                       fontWeight: FontWeight.bold,
@@ -162,10 +188,12 @@ class MekaarSlidingSegmentBar extends StatelessWidget {
                                   ),
                                 ),
                               ],
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
+                    ),
                     ),
                   );
                 }),

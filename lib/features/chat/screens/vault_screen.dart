@@ -19,6 +19,7 @@ import '../../../core/widgets/mekaar_pin_verification_sheet.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../data/models/vault_item.dart';
@@ -487,51 +488,24 @@ class _VaultScreenState extends ConsumerState<VaultScreen>
                 MekaarSpacing.xs,
               ),
               child: CustomCard(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: MekaarSpacing.md,
-                  vertical: MekaarSpacing.sm,
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      vaultPinLockEnabled
-                          ? SolarIconsBold.lockKeyhole
-                          : SolarIconsOutline.lockUnlocked,
-                      color: vaultPinLockEnabled
-                          ? MekaarColors.primaryOf(context)
-                          : MekaarColors.warnAmber,
-                      size: 22,
-                    ),
-                    const SizedBox(width: MekaarSpacing.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            'Kunci PIN Brankas',
-                            style: MekaarTypography.labelLG.copyWith(
-                              color: MekaarColors.textPrimaryOf(context),
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            vaultPinLockEnabled
-                                ? 'Wajib PIN Master setiap membuka brankas'
-                                : 'Brankas terbuka langsung tanpa PIN',
-                            style: MekaarTypography.subtitle.copyWith(
-                              color: MekaarColors.textSecondaryOf(context),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Switch(
-                      key: const ValueKey('vault_pin_lock_switch'),
-                      value: vaultPinLockEnabled,
-                      onChanged: _handleVaultPinLockToggle,
-                    ),
-                  ],
+                padding: EdgeInsets.zero,
+                child: MekaarSwitchTile(
+                  controlKey: const ValueKey('vault_pin_lock_switch'),
+                  title: 'Kunci PIN Brankas',
+                  subtitle: vaultPinLockEnabled
+                      ? 'Wajib PIN Master setiap membuka brankas'
+                      : 'Brankas terbuka langsung tanpa PIN',
+                  value: vaultPinLockEnabled,
+                  onChanged: _handleVaultPinLockToggle,
+                  leading: Icon(
+                    vaultPinLockEnabled
+                        ? SolarIconsBold.lockKeyhole
+                        : SolarIconsOutline.lockUnlocked,
+                    color: vaultPinLockEnabled
+                        ? MekaarColors.primaryOf(context)
+                        : MekaarColors.warnTextOf(context),
+                    size: 22,
+                  ),
                 ),
               ),
             ),

@@ -39,16 +39,20 @@ function LoginForm() {
       }
 
       if (data?.user) {
-        // Cek status profiles.is_admin
+        // Cek status profiles.is_admin & tidak tersuspensi
         const { data: profile, error: profileError } = await supabase
           .from("profiles")
-          .select("is_admin")
+          .select("is_admin, is_suspended")
           .eq("id", data.user.id)
           .single();
 
-        if (profileError || !profile?.is_admin) {
+        if (profileError || !profile?.is_admin || profile?.is_suspended === true) {
           await supabase.auth.signOut();
-          setError("Akses ditolak: Akun Anda terautentikasi tetapi bukan Administrator.");
+          setError(
+            profile?.is_suspended === true
+              ? "Akses ditolak: Akun Administrator Anda sedang ditangguhkan."
+              : "Akses ditolak: Akun Anda terautentikasi tetapi bukan Administrator."
+          );
           return;
         }
 

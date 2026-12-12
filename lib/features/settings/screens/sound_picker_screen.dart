@@ -4,11 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../data/services/ringtone_picker_service.dart';
 import '../../../core/constants/colors.dart';
-import '../../../core/services/haptic_service.dart';
 import '../../../core/utils/error_resolver.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_section_header.dart';
 import '../../../core/widgets/mekaar_state_view.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../core/widgets/mika_illustration.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../data/models/notification_preferences.dart';
@@ -132,19 +132,14 @@ class _SoundPickerScreenState extends ConsumerState<SoundPickerScreen> {
                       MekaarSectionHeader(
                         title: 'Notifikasi Pesan Pribadi',
                         padding: const EdgeInsets.only(left: 4, bottom: 8),
-                        trailing: Switch.adaptive(
+                        trailing: MekaarSwitchControl(
+                          semanticLabel: 'Aktifkan notifikasi pesan pribadi',
                           value: prefs.messageSoundEnabled,
                           onChanged: (val) {
-                            HapticService.trigger(MekaarHapticIntent.selection);
                             ref
                                 .read(notificationPreferencesProvider.notifier)
                                 .toggleMessageSound(val);
                           },
-                          activeThumbColor: MekaarColors.primaryOf(context),
-                          activeTrackColor:
-                              MekaarColors.primaryOf(context).withValues(alpha: 0.35),
-                          inactiveThumbColor: MekaarColors.textMutedOf(context),
-                          inactiveTrackColor: MekaarColors.surface2Of(context),
                         ),
                       ),
                       AnimatedOpacity(
@@ -169,19 +164,14 @@ class _SoundPickerScreenState extends ConsumerState<SoundPickerScreen> {
                       MekaarSectionHeader(
                         title: 'Notifikasi Pesan Grup',
                         padding: const EdgeInsets.only(left: 4, bottom: 8),
-                        trailing: Switch.adaptive(
+                        trailing: MekaarSwitchControl(
+                          semanticLabel: 'Aktifkan notifikasi pesan grup',
                           value: prefs.groupNotificationsEnabled,
                           onChanged: (val) {
-                            HapticService.trigger(MekaarHapticIntent.selection);
                             ref
                                 .read(notificationPreferencesProvider.notifier)
                                 .toggleGroupNotifications(val);
                           },
-                          activeThumbColor: MekaarColors.primaryOf(context),
-                          activeTrackColor:
-                              MekaarColors.primaryOf(context).withValues(alpha: 0.35),
-                          inactiveThumbColor: MekaarColors.textMutedOf(context),
-                          inactiveTrackColor: MekaarColors.surface2Of(context),
                         ),
                       ),
                       AnimatedOpacity(

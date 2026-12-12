@@ -157,16 +157,21 @@ class _GuardianTrackingScreenState
 
   @override
   Widget build(BuildContext context) {
+    final appBar = CustomAppBar(
+      title: 'Lokasi Darurat',
+      subtitle: 'Lokasi terakhir dari sesi SOS yang Anda jaga',
+      actions: [
+        IconButton(
+          tooltip: 'Muat ulang lokasi',
+          icon: const Icon(SolarIconsOutline.refresh),
+          onPressed: _isLoading ? null : _loadSessions,
+        ),
+      ],
+    );
     return Scaffold(
-      appBar: CustomAppBar(
-        title: 'Lokasi Darurat',
-        subtitle: 'Lokasi terakhir dari sesi SOS yang Anda jaga',
-        actions: [
-          IconButton(
-            icon: const Icon(SolarIconsOutline.refresh),
-            onPressed: _isLoading ? null : _loadSessions,
-          ),
-        ],
+      appBar: PreferredSize(
+        preferredSize: appBar.preferredSizeFor(context),
+        child: appBar,
       ),
       body: _buildBody(),
     );

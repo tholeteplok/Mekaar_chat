@@ -84,270 +84,275 @@ class ChatListTile extends StatelessWidget {
     final isMuted = (room['isMuted'] ?? room['is_muted']) as bool? ?? false;
     final nameColor = MekaarColors.textPrimaryOf(context);
 
-    final tile = Material(
-      color: MekaarSelectionColors.rowHighlight(
-        context,
-        isSelected: isSelectionMode && isSelected,
-      ),
-      child: InkWell(
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          child: Row(
-            children: [
-              MekaarSelectionAvatar(
-                initial: (room['avatar'] as String?)?.isNotEmpty == true
-                    ? room['avatar'] as String
-                    : (name.isNotEmpty ? name[0] : 'U'),
-                imageUrl: (room['avatarUrl'] ?? room['avatar_url']) as String?,
-                size: MekaarSizes.avatarLg,
-                isGuardian: isGuardian,
-                heroTag: roomId.isNotEmpty ? 'avatar-room-$roomId' : null,
-                isSelectionMode: isSelectionMode,
-                isSelected: isSelected,
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return Consumer(
+      builder: (context, ref, _) {
+        final isStealth = ref.watch(stealthChatPreviewProvider);
+        final draft = ref.watch(chatDraftsProvider.select((m) => m[roomId]));
+        final hasDraft = draft != null && draft.content.trim().isNotEmpty;
+
+        String displayDraftSnippet = '';
+        if (hasDraft) {
+          final draftText = draft.content.trim().replaceAll('\n', ' ');
+          displayDraftSnippet = isStealth ? '••••••••' : draftText;
+        }
+
+        final rawLast = room['lastMessage'] ?? room['last_message'];
+        final String? rawLastMsg =
+            rawLast is Message ? rawLast.content : rawLast?.toString();
+        final hasMessages = timestamp != null;
+
+        final displayLastMsg = MessagePreviewResolver.sanitizeLastMessage(
+          rawLastMsg,
+          isStealth: isStealth && hasMessages,
+        );
+        final isDots = displayLastMsg == '••••••••';
+
+        final currentUserId =
+            ref.watch(authProvider.select((s) => s.user?.id)) ??
+            (SupabaseService.isInitialized
+                ? Supabase.instance.client.auth.currentUser?.id
+                : null);
+        final lastMsgSenderId = room['lastMessageSenderId'] as String? ??
+            (rawLast is Message ? rawLast.senderId : null);
+        final isMe = currentUserId != null &&
+            lastMsgSenderId != null &&
+            lastMsgSenderId == currentUserId;
+        final isSending = room['lastMessageIsSending'] == true ||
+            (rawLast is Message && rawLast.isSending);
+
+        final showReadReceipts = ref.watch(readReceiptsProvider);
+        final rawOtherLastRead = room['otherLastReadAt'];
+        final DateTime? otherLastReadAt = rawOtherLastRead is DateTime
+            ? rawOtherLastRead
+            : (rawOtherLastRead is String
+                ? DateTime.tryParse(rawOtherLastRead)?.toLocal()
+                : null);
+
+        final receiptStatus = (!hasDraft && hasMessages && isMe)
+            ? resolveChatListReceiptStatus(
+                isMe: isMe,
+                isGroup: isGroup,
+                isSending: isSending,
+                showReadReceipts: showReadReceipts,
+                messageTime: timestamp,
+                otherLastReadAt: otherLastReadAt,
+              )
+            : null;
+
+        final previewSemantic = hasDraft
+            ? (isStealth ? 'Draf tersembunyi' : 'Draf: $displayDraftSnippet')
+            : (isStealth && hasMessages
+                ? 'Pesan tersembunyi'
+                : (displayLastMsg.isNotEmpty ? displayLastMsg : null));
+        final formattedTime = timestamp != null ? _formatTimestamp(timestamp) : null;
+
+        final semanticParts = <String>[
+          name,
+          if (isGuardian) 'Guardian',
+          if (isGroup) 'Grup',
+          if (isMuted) 'Dibisukan',
+          if (isPinned) 'Disematkan',
+          if (unreadCount > 0) '$unreadCount belum dibaca',
+          ?previewSemantic,
+          ?formattedTime,
+        ];
+
+        final Widget previewWidget;
+        if (hasDraft) {
+          previewWidget = Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: 'Draf: ',
+                  style: TextStyle(
+                    color: MekaarColors.errorTextOf(context),
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                TextSpan(
+                  text: displayDraftSnippet,
+                  style: TextStyle(
+                    color: MekaarColors.textMutedOf(context),
+                    fontWeight: FontWeight.w400,
+                    letterSpacing: isStealth ? 2.0 : null,
+                  ),
+                ),
+              ],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: MekaarTypography.labelLG.copyWith(
+              color: MekaarColors.textMutedOf(context),
+            ),
+          );
+        } else {
+          final previewTextStyle = MekaarTypography.subtitle.copyWith(
+            fontSize: 13.5,
+            fontWeight: unreadCount > 0 ? FontWeight.w600 : FontWeight.w400,
+            letterSpacing: isDots ? 2.0 : null,
+            color: unreadCount > 0
+                ? MekaarColors.textPrimaryOf(context)
+                : MekaarColors.textSecondaryOf(context),
+          );
+          if (receiptStatus != null) {
+            previewWidget = Row(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 4),
+                  child: ReadReceiptIcon(
+                    status: receiptStatus,
+                    color: MekaarColors.textMutedOf(context),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    displayLastMsg,
+                    style: previewTextStyle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            );
+          } else {
+            previewWidget = Text(
+              displayLastMsg,
+              style: previewTextStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            );
+          }
+        }
+
+        return Semantics(
+          selected: isSelectionMode ? isSelected : null,
+          excludeSemantics: true,
+          button: true,
+          label: semanticParts.join(', '),
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Material(
+            color: MekaarSelectionColors.rowHighlight(
+              context,
+              isSelected: isSelectionMode && isSelected,
+            ),
+            child: InkWell(
+              onTap: onTap,
+              onLongPress: onLongPress,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            name,
-                            style: MekaarTypography.bodyMD.copyWith(
-                              fontSize: 16,
-                              fontWeight: unreadCount > 0
-                                  ? FontWeight.w700
-                                  : FontWeight.w600,
-                              color: nameColor,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        if (timestamp != null) ...[
-                          SizedBox(width: MekaarSpacing.sm),
-                          Text(
-                            _formatTimestamp(timestamp),
-                            style: MekaarTypography.bodySM.copyWith(
-                              color: unreadCount > 0
-                                  ? MekaarColors.accentOf(context)
-                                  : MekaarColors.textMutedOf(context),
-                              fontWeight: unreadCount > 0
-                                  ? FontWeight.w700
-                                  : FontWeight.w400,
-                            ),
-                          ),
-                        ],
-                      ],
+                    MekaarSelectionAvatar(
+                      initial: (room['avatar'] as String?)?.isNotEmpty == true
+                          ? room['avatar'] as String
+                          : (name.isNotEmpty ? name[0] : 'U'),
+                      imageUrl:
+                          (room['avatarUrl'] ?? room['avatar_url']) as String?,
+                      size: MekaarSizes.avatarLg,
+                      isGuardian: isGuardian,
+                      heroTag: roomId.isNotEmpty ? 'avatar-room-$roomId' : null,
+                      isSelectionMode: isSelectionMode,
+                      isSelected: isSelected,
                     ),
-                    const SizedBox(height: MekaarSpacing.xs),
-                    Row(
-                      children: [
-                        if (isGuardian) ...[
-                          const Icon(
-                            MekaarIcons.shieldOutline,
-                            size: 13,
-                            color: MekaarColors.guardianTeal,
-                          ),
-                          const SizedBox(width: MekaarSpacing.xs),
-                        ] else if (isGroup) ...[
-                          const Icon(
-                            MekaarIcons.groupsOutline,
-                            size: 14,
-                            color: MekaarColors.softCoral,
-                          ),
-                          const SizedBox(width: MekaarSpacing.xs),
-                        ] else if (isMuted) ...[
-                          const Icon(
-                            MekaarIcons.notificationsOff,
-                            size: 13,
-                            color: MekaarColors.warnAmber,
-                          ),
-                          const SizedBox(width: MekaarSpacing.xs),
-                        ],
-                        Expanded(
-                          child: Consumer(
-                            builder: (context, ref, _) {
-                              final isStealth = ref.watch(
-                                stealthChatPreviewProvider,
-                              );
-                              final draft = ref.watch(
-                                chatDraftsProvider.select((m) => m[roomId]),
-                              );
-                              final hasDraft =
-                                  draft != null &&
-                                  draft.content.trim().isNotEmpty;
-
-                              if (hasDraft) {
-                                final draftText = draft.content
-                                    .trim()
-                                    .replaceAll('\n', ' ');
-                                final displayDraftSnippet = isStealth
-                                    ? '••••••••'
-                                    : draftText;
-
-                                return Text.rich(
-                                  TextSpan(
-                                    children: [
-                                      const TextSpan(
-                                        text: 'Draf: ',
-                                        style: TextStyle(
-                                          color: MekaarColors.softCoral,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                      TextSpan(
-                                        text: displayDraftSnippet,
-                                        style: TextStyle(
-                                          color: MekaarColors.textMutedOf(
-                                            context,
-                                          ),
-                                          fontWeight: FontWeight.w400,
-                                          letterSpacing: isStealth ? 2.0 : null,
-                                        ),
-                                      ),
-                                    ],
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  name,
+                                  style: MekaarTypography.bodyMD.copyWith(
+                                    fontSize: 16,
+                                    fontWeight: unreadCount > 0
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    color: nameColor,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: MekaarTypography.labelLG.copyWith(
-                                    color: MekaarColors.textMutedOf(context),
-                                  ),
-                                );
-                              }
-
-                              final rawLast =
-                                  room['lastMessage'] ?? room['last_message'];
-                              final String? rawLastMsg = rawLast is Message
-                                  ? rawLast.content
-                                  : rawLast?.toString();
-                              final hasMessages = timestamp != null;
-
-                              final displayLastMsg =
-                                  MessagePreviewResolver.sanitizeLastMessage(
-                                    rawLastMsg,
-                                    isStealth: isStealth && hasMessages,
-                                  );
-
-                              final isDots = displayLastMsg == '••••••••';
-
-                              final currentUserId =
-                                  ref.watch(
-                                    authProvider.select((s) => s.user?.id),
-                                  ) ??
-                                  (SupabaseService.isInitialized
-                                      ? Supabase.instance.client.auth.currentUser?.id
-                                      : null);
-                              final lastMsgSenderId =
-                                  room['lastMessageSenderId'] as String? ??
-                                  (rawLast is Message ? rawLast.senderId : null);
-                              final isMe =
-                                  currentUserId != null &&
-                                  lastMsgSenderId != null &&
-                                  lastMsgSenderId == currentUserId;
-                              final isSending =
-                                  room['lastMessageIsSending'] == true ||
-                                  (rawLast is Message && rawLast.isSending);
-
-                              final showReadReceipts = ref.watch(
-                                readReceiptsProvider,
-                              );
-                              final rawOtherLastRead = room['otherLastReadAt'];
-                              final DateTime? otherLastReadAt =
-                                  rawOtherLastRead is DateTime
-                                  ? rawOtherLastRead
-                                  : (rawOtherLastRead is String
-                                      ? DateTime.tryParse(
-                                          rawOtherLastRead,
-                                        )?.toLocal()
-                                      : null);
-
-                              final receiptStatus =
-                                  (!hasDraft && hasMessages && isMe)
-                                  ? resolveChatListReceiptStatus(
-                                      isMe: isMe,
-                                      isGroup: isGroup,
-                                      isSending: isSending,
-                                      showReadReceipts: showReadReceipts,
-                                      messageTime: timestamp,
-                                      otherLastReadAt: otherLastReadAt,
-                                    )
-                                  : null;
-
-                              final previewTextStyle = MekaarTypography.subtitle
-                                  .copyWith(
-                                    fontSize: 13.5,
-                                    fontWeight: unreadCount > 0
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                    letterSpacing: isDots ? 2.0 : null,
+                                ),
+                              ),
+                              if (formattedTime != null) ...[
+                                SizedBox(width: MekaarSpacing.sm),
+                                Text(
+                                  formattedTime,
+                                  style: MekaarTypography.bodySM.copyWith(
                                     color: unreadCount > 0
-                                        ? MekaarColors.textPrimaryOf(context)
-                                        : MekaarColors.textSecondaryOf(context),
-                                  );
-
-                              if (receiptStatus != null) {
-                                return Row(
-                                  children: [
-                                    Padding(
-                                      padding: const EdgeInsets.only(right: 4),
-                                      child: ReadReceiptIcon(
-                                        status: receiptStatus,
-                                        color: MekaarColors.textMutedOf(context),
-                                      ),
-                                    ),
-                                    Expanded(
-                                      child: Text(
-                                        displayLastMsg,
-                                        style: previewTextStyle,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              }
-
-                              return Text(
-                                displayLastMsg,
-                                style: previewTextStyle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              );
-                            },
+                                        ? MekaarColors.accentTextOf(context)
+                                        : MekaarColors.textMutedOf(context),
+                                    fontWeight: unreadCount > 0
+                                        ? FontWeight.w700
+                                        : FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
-                        ),
-                        if (isPinned) ...[
-                          const SizedBox(width: MekaarSpacing.sm),
-                          Icon(
-                            MekaarIcons.pin,
-                            key: ValueKey('chat_tile_pin_$roomId'),
-                            size: 14,
-                            color: MekaarColors.textMutedOf(context),
+                          const SizedBox(height: MekaarSpacing.xs),
+                          Row(
+                            children: [
+                              if (isGuardian) ...[
+                                Icon(
+                                  MekaarIcons.shieldOutline,
+                                  size: 13,
+                                  color: MekaarColors.safeTextOf(context),
+                                ),
+                                const SizedBox(width: MekaarSpacing.xs),
+                              ],
+                              if (isGroup) ...[
+                                Icon(
+                                  MekaarIcons.groupsOutline,
+                                  size: 14,
+                                  color: MekaarColors.errorTextOf(context),
+                                ),
+                                const SizedBox(width: MekaarSpacing.xs),
+                              ],
+                              if (isMuted) ...[
+                                Icon(
+                                  MekaarIcons.notificationsOff,
+                                  size: 13,
+                                  color: MekaarColors.textSecondaryOf(context),
+                                ),
+                                const SizedBox(width: MekaarSpacing.xs),
+                              ],
+                              Expanded(child: previewWidget),
+                              if (isPinned) ...[
+                                const SizedBox(width: MekaarSpacing.sm),
+                                Icon(
+                                  MekaarIcons.pin,
+                                  key: ValueKey('chat_tile_pin_$roomId'),
+                                  size: 14,
+                                  color: MekaarColors.textMutedOf(context),
+                                ),
+                              ],
+                              if (unreadCount > 0) ...[
+                                SizedBox(
+                                  width: isPinned
+                                      ? MekaarSpacing.xs
+                                      : MekaarSpacing.sm,
+                                ),
+                                _UnreadBadge(
+                                  count: unreadCount,
+                                  isMuted: isMuted,
+                                ),
+                              ],
+                            ],
                           ),
                         ],
-                        if (unreadCount > 0) ...[
-                          SizedBox(
-                            width: isPinned ? MekaarSpacing.xs : MekaarSpacing.sm,
-                          ),
-                          _UnreadBadge(count: unreadCount, isMuted: isMuted),
-                        ],
-                      ],
+                      ),
                     ),
                   ],
                 ),
               ),
-            ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
-
-    return tile;
   }
 }
 

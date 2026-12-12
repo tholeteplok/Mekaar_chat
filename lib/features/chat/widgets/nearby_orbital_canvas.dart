@@ -7,6 +7,7 @@ import '../../../core/constants/dimensions.dart';
 import '../../../core/constants/motion.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../data/models/nearby_friend_model.dart';
 
@@ -214,8 +215,22 @@ class _NearbyOrbitalCanvasState extends State<NearbyOrbitalCanvas>
     final scale = isDragging ? 1.14 : 1.0;
     final avatarDiameter = item.avatarSize;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return Semantics(
+      button: item.onTap != null,
+      excludeSemantics: item.onTap != null,
+      label: item.displayName,
+      onTap: item.onTap == null
+          ? null
+          : () {
+              HapticService.trigger(MekaarHapticIntent.selection);
+              item.onTap?.call();
+            },
+      child: MekaarFocusable(
+        enabled: item.onTap != null,
+        borderRadius: BorderRadius.circular(20),
+        onActivate: item.onTap,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
       onPanStart: (details) {
         HapticService.trigger(MekaarHapticIntent.selection);
         _springController.stop();
@@ -387,6 +402,8 @@ class _NearbyOrbitalCanvasState extends State<NearbyOrbitalCanvas>
             ),
           ],
         ),
+      ),
+      ),
       ),
     );
   }

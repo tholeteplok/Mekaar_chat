@@ -12,6 +12,7 @@ import '../../../core/widgets/custom_card.dart';
 import '../../../core/widgets/mekaar_banner.dart';
 import '../../../core/widgets/mekaar_bottom_sheet.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
+import '../../../core/widgets/mekaar_toggle_controls.dart';
 import '../../../data/models/guardian_model.dart';
 import '../../../data/models/saved_place_model.dart';
 import '../../../data/models/trip_model.dart';
@@ -434,50 +435,43 @@ class _QuickTripSheetState extends ConsumerState<QuickTripSheet> {
         final isChecked = _selectedGuardianIds.contains(gId);
         return Container(
           margin: const EdgeInsets.only(bottom: 6),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           decoration: BoxDecoration(
             color: MekaarColors.surface2Of(context),
             borderRadius: BorderRadius.circular(MekaarRadius.md),
             border: Border.all(color: MekaarColors.cardBorderOf(context)),
           ),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 14,
-                backgroundColor: AppColors.blue.withValues(alpha: 0.15),
-                child: Text(
-                  g.name.isNotEmpty ? g.name[0].toUpperCase() : 'W',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.blue,
-                  ),
+          child: MekaarCheckboxTile(
+            value: isChecked,
+            position: MekaarCheckboxPosition.trailing,
+            activeColor: MekaarColors.primaryOf(context),
+            borderRadius: BorderRadius.circular(MekaarRadius.md),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            leading: CircleAvatar(
+              radius: 14,
+              backgroundColor: MekaarColors.accentTextOf(context).withValues(alpha: 0.15),
+              child: Text(
+                g.name.isNotEmpty ? g.name[0].toUpperCase() : 'W',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: MekaarColors.accentTextOf(context),
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  g.name,
-                  style: MekaarTypography.bodyMD.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              Checkbox(
-                value: isChecked,
-                activeColor: AppColors.blue,
-                onChanged: (val) {
-                  HapticService.trigger(MekaarHapticIntent.selection);
-                  setState(() {
-                    if (val == true) {
-                      _selectedGuardianIds.add(gId);
-                    } else {
-                      _selectedGuardianIds.remove(gId);
-                    }
-                  });
-                },
-              ),
-            ],
+            ),
+            label: g.name,
+            labelStyle: MekaarTypography.bodyMD.copyWith(
+              fontWeight: FontWeight.w600,
+              color: MekaarColors.textPrimaryOf(context),
+            ),
+            onChanged: (val) {
+              setState(() {
+                if (val) {
+                  _selectedGuardianIds.add(gId);
+                } else {
+                  _selectedGuardianIds.remove(gId);
+                }
+              });
+            },
           ),
         );
       }).toList(),

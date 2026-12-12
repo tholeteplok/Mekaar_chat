@@ -18,16 +18,101 @@ import '../../../data/models/message_model.dart';
 import '../../../data/models/chat_theme_model.dart';
 import '../../../data/models/location_payload.dart';
 import '../../../data/services/location_service.dart';
+import '../../../data/services/media_compressor.dart';
 import '../../../data/services/media_upload_service.dart';
 import '../../settings/providers/chat_theme_provider.dart';
 import '../providers/chat_provider.dart';
 import '../widgets/document_send_preview_sheet.dart';
 import '../widgets/image_send_preview_sheet.dart';
 
+class MediaPostSanitizeSizeException implements Exception {
+  final int sizeBytes;
+  const MediaPostSanitizeSizeException(this.sizeBytes);
+
+  @override
+  String toString() =>
+      'Ukuran berkas (${MediaAttachmentLimits.formatBytes(sizeBytes)}) melebihi batas maksimal 10.0 MB.';
+}
+
 /// Handler terisolasi untuk pipeline media (gambar, berkas dokumen),
 /// share intent berkas, serta pengiriman sensor lokasi GPS & live location.
 class ChatMediaHandler {
   const ChatMediaHandler._();
+
+  /// Menyalurkan [DocumentSendResult] dari pratinjau dokumen baik pada komposer
+  /// maupun share intent / drag-drop agar opsi konversi visual (EX-02a) konsisten.
+  static Future<void> dispatchDocumentSendResult(
+    DocumentSendResult result,
+    Future<void> Function(
+      File file,
+      MessageType type, {
+      String? caption,
+      bool? isViewOnce,
+      String? albumId,
+    })
+    onSendMedia, {
+    bool Function()? shouldAbort,
+  }) async {
+    for (var i = 0; i < result.items.length; i++) {
+      if (shouldAbort != null && shouldAbort()) return;
+      final item = result.items[i];
+      final cap = i == 0 ? result.caption : null;
+      if (result.sendVisualAsMedia && item.isConvertibleImage) {
+        await onSendMedia(item.file, MessageType.image, caption: cap);
+      } else if (result.sendVisualAsMedia && item.isConvertibleVideo) {
+        await onSendMedia(item.file, MessageType.video, caption: cap);
+      } else {
+        await onSendMedia(item.file, MessageType.file, caption: cap);
+      }
+    }
+  }
+
+  /// Gerbang sanitasi media fail-closed sebelum pembuatan pending message atau
+  /// pengunggahan (EX-01):
+  /// - Flag `preSanitized` hanya berlaku dari 4 titik komposer terdaftar.
+  /// - Tidak memakai heuristik nama berkas (`_compressed.jpg` / `gboard_`).
+  /// - Stiker/GIF dilewati hanya bila `mediaKind` eksplisit dari jalur keyboard.
+  /// - Melakukan cek ulang batas `maxSingleFileBytes` pasca-sanitasi.
+  static Future<File> sanitizeMediaBeforeUpload({
+    required File file,
+    required MessageType type,
+    bool preSanitized = false,
+    String? mediaKind,
+    int maxBytes = MediaAttachmentLimits.maxSingleFileBytes,
+  }) async {
+    var fileToUpload = file;
+    final isExplicitStickerOrGif =
+        type == MessageType.image &&
+        (mediaKind == 'sticker' || mediaKind == 'gif');
+
+    if (type == MessageType.image && !preSanitized && !isExplicitStickerOrGif) {
+      fileToUpload = await MediaCompressor.compressImage(
+        file,
+        shredOriginal: false,
+      );
+    } else if (type == MessageType.video && !preSanitized) {
+      fileToUpload = await MediaCompressor.compressVideo(
+        file,
+        shredOriginal: false,
+      );
+    }
+
+    if (type == MessageType.image || type == MessageType.video) {
+      final finalSize = await fileToUpload.length();
+      if (finalSize > maxBytes) {
+        if (fileToUpload.absolute.path != file.absolute.path) {
+          try {
+            if (await fileToUpload.exists()) {
+              await fileToUpload.delete();
+            }
+          } catch (_) {}
+        }
+        throw MediaPostSanitizeSizeException(finalSize);
+      }
+    }
+
+    return fileToUpload;
+  }
 
   /// Menangani daftar berkas yang diterima dari share intent atau drag-drop
   /// dengan validasi kuota ketat dan pratinjau multi-item sebelum dikirim.
@@ -157,14 +242,11 @@ class ChatMediaHandler {
         ),
       );
       if (result != null && context.mounted) {
-        for (var i = 0; i < result.items.length; i++) {
-          if (!context.mounted) return;
-          await onSendMedia(
-            result.items[i].file,
-            MessageType.file,
-            caption: i == 0 ? result.caption : null,
-          );
-        }
+        await dispatchDocumentSendResult(
+          result,
+          onSendMedia,
+          shouldAbort: () => !context.mounted,
+        );
       }
     }
   }
@@ -227,6 +309,7 @@ class ChatMediaHandler {
     String? caption,
     bool? isViewOnce,
     String? mediaKind,
+    bool preSanitized = false,
     String? albumId,
     Message? replyMessage,
     required int autoDeleteHours,
@@ -235,12 +318,37 @@ class ChatMediaHandler {
     required VoidCallback onScrollToBottom,
     VoidCallback? onAfterSend,
   }) async {
+    // EX-01: Sanitasi fail-closed & cek ulang maxSingleFileBytes SEBELUM
+    // membuat pesan pending atau memulai pengunggahan.
+    File fileToUpload;
+    try {
+      fileToUpload = await sanitizeMediaBeforeUpload(
+        file: file,
+        type: type,
+        preSanitized: preSanitized,
+        mediaKind: mediaKind,
+      );
+    } on MediaSanitizationException catch (e) {
+      if (context.mounted) {
+        MekaarSnackbar.error(context, e.message);
+      }
+      return;
+    } on MediaPostSanitizeSizeException catch (e) {
+      if (context.mounted) {
+        MekaarSnackbar.error(context, e.toString());
+      }
+      return;
+    }
+
+    final File? sanitizedTempFile =
+        fileToUpload.absolute.path != file.absolute.path ? fileToUpload : null;
+
     String? uploadedUrl;
     final uploader = MediaUploadService(Supabase.instance.client);
     final tempId = 'temp_media_${DateTime.now().microsecondsSinceEpoch}';
     final cancelToken = MediaUploadCancelToken();
     final currentUserId = Supabase.instance.client.auth.currentUser?.id ?? '';
-    final fileName = file.path.split(Platform.pathSeparator).last;
+    final fileName = fileToUpload.path.split(Platform.pathSeparator).last;
     final nowUtc = DateTime.now().toUtc();
 
     ref.read(pendingMessagesProvider(chatId).notifier).addPending(
@@ -249,7 +357,7 @@ class ChatMediaHandler {
         roomId: chatId,
         senderId: currentUserId,
         content: caption?.trim() ?? '',
-        mediaUrl: file.path,
+        mediaUrl: fileToUpload.path,
         type: type,
         isViewOnce: isViewOnce ?? false,
         replyToId: replyMessage?.id,
@@ -268,21 +376,33 @@ class ChatMediaHandler {
     );
 
     Future<void> cleanupTempFileIfScratch() async {
-      try {
-        final sysTemp = Directory.systemTemp.path.toLowerCase();
-        final filePathLower = file.path.toLowerCase();
-        if (filePathLower.startsWith(sysTemp) && await file.exists()) {
-          await file.delete();
-        }
-      } catch (_) {}
+      final extraScratch = sanitizedTempFile;
+      for (final candidate in [
+        file,
+        if (extraScratch != null) extraScratch,
+      ]) {
+        try {
+          final sysTemp = Directory.systemTemp.path.toLowerCase();
+          final filePathLower = candidate.path.toLowerCase();
+          if (filePathLower.startsWith(sysTemp) && await candidate.exists()) {
+            await candidate.delete();
+          }
+        } catch (_) {}
+      }
     }
 
     try {
+      final explicitMediaKind =
+          (type == MessageType.image &&
+                  (mediaKind == 'sticker' || mediaKind == 'gif'))
+              ? mediaKind
+              : null;
+
       // S-05: Semua media chat wajib dienkripsi di klien (AES-256-GCM + padding)
       // ke blobs/<uuid>.bin sebelum diunggah ke bucket chat-media, baik pada room E2EE
       // maupun room warisan non-E2EE agar tidak ada byte plaintext yang tersimpan di server.
       final result = await uploader.uploadEncryptedChatMedia(
-        file,
+        fileToUpload,
         chatId,
         cancelToken: cancelToken,
       );
@@ -295,9 +415,7 @@ class ChatMediaHandler {
       }
 
       uploadedUrl = url;
-      final effectiveMediaKind = type == MessageType.image
-          ? (mediaKind ?? inferKeyboardMediaKind(file.path))
-          : null;
+      final effectiveMediaKind = explicitMediaKind;
       final isViewOnceToSend = effectiveMediaKind != null
           ? false
           : (isViewOnce ?? false);
@@ -305,10 +423,10 @@ class ChatMediaHandler {
       final trimmedCaption = caption?.trim();
       String contentPayload;
       if (type == MessageType.file) {
-        final originalFileName = file.path.split(Platform.pathSeparator).last;
-        final fileSize = await file.length();
+        final originalFileName = fileToUpload.path.split(Platform.pathSeparator).last;
+        final fileSize = await fileToUpload.length();
         final mimeType =
-            lookupMimeType(file.path) ?? 'application/octet-stream';
+            lookupMimeType(fileToUpload.path) ?? 'application/octet-stream';
         contentPayload = FileAttachmentMeta(
           fileName: originalFileName,
           fileSize: fileSize,
@@ -343,7 +461,7 @@ class ChatMediaHandler {
           );
 
       // Daftarkan langsung berkas lokal ke memory & disk cache agar tidak berkedip
-      registerLocalMedia(sentMsg.id, file, url: url);
+      registerLocalMedia(sentMsg.id, fileToUpload, url: url);
 
       ref
           .read(chatRoomsProvider.notifier)
@@ -361,6 +479,11 @@ class ChatMediaHandler {
 
       onAfterSend?.call();
       onScrollToBottom();
+    } on MediaSanitizationException catch (e) {
+      await cleanupTempFileIfScratch();
+      if (context.mounted) {
+        MekaarSnackbar.error(context, e.message);
+      }
     } on MediaUploadCancelledException {
       if (uploadedUrl != null && uploadedUrl.isNotEmpty) {
         try {

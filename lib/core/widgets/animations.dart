@@ -1,9 +1,90 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../constants/colors.dart';
 import '../constants/motion.dart';
 import '../services/haptic_service.dart';
 
+/// Membungkus child agar dapat difokus dengan keyboard (`Tab`), diaktivasi lewat
+/// tombol `Enter` atau `Space`, serta menampilkan cincin fokus kontras tinggi.
+class MekaarFocusable extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onActivate;
+  final BorderRadiusGeometry? borderRadius;
+  final EdgeInsetsGeometry? focusPadding;
+  final bool enabled;
+  final bool showFocusHighlight;
+
+  const MekaarFocusable({
+    super.key,
+    required this.child,
+    this.onActivate,
+    this.borderRadius,
+    this.focusPadding,
+    this.enabled = true,
+    this.showFocusHighlight = true,
+  });
+
+  @override
+  State<MekaarFocusable> createState() => _MekaarFocusableState();
+}
+
+class _MekaarFocusableState extends State<MekaarFocusable> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final canActivate = widget.enabled && widget.onActivate != null;
+    if (!canActivate) {
+      return widget.child;
+    }
+
+    Widget wrapped = widget.child;
+    if (widget.focusPadding != null) {
+      wrapped = Padding(padding: widget.focusPadding!, child: wrapped);
+    }
+
+    if (widget.showFocusHighlight) {
+      wrapped = DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: widget.borderRadius ?? BorderRadius.circular(12),
+          border: _focused
+              ? Border.all(
+                  color: MekaarColors.navActiveInkOf(context),
+                  width: 2,
+                )
+              : null,
+        ),
+        child: wrapped,
+      );
+    }
+
+    return FocusableActionDetector(
+      enabled: true,
+      shortcuts: const <ShortcutActivator, Intent>{
+        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+      },
+      actions: <Type, Action<Intent>>{
+        ActivateIntent: CallbackAction<ActivateIntent>(
+          onInvoke: (_) {
+            widget.onActivate?.call();
+            return null;
+          },
+        ),
+      },
+      onShowFocusHighlight: (focused) {
+        if (_focused != focused) {
+          setState(() => _focused = focused);
+        }
+      },
+      child: wrapped,
+    );
+  }
+}
+
 /// Membungkus child agar mengecil sedikit saat ditekan (press feedback)
-/// dengan haptic opsional. Pakai untuk tombol/kartu yang bisa diketuk.
+/// dengan haptic opsional serta dukungan fokus keyboard (AK-15).
 class PressableScale extends StatefulWidget {
   final Widget child;
   final VoidCallback? onTap;
@@ -32,27 +113,48 @@ class _PressableScaleState extends State<PressableScale> {
     setState(() => _pressed = value);
   }
 
+  void _handleActivate() {
+    final action = widget.onTap ?? widget.onLongPress;
+    if (action == null) return;
+    if (widget.haptic) HapticService.trigger(MekaarHapticIntent.selection);
+    action();
+  }
+
   @override
   Widget build(BuildContext context) {
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
-    return GestureDetector(
+    final isInteractive = widget.onTap != null || widget.onLongPress != null;
+    final scaledChild = AnimatedScale(
+      scale: _pressed ? widget.scale : 1.0,
+      duration: animationsDisabled ? Duration.zero : MekaarMotion.fast,
+      curve: MekaarMotion.standard,
+      child: widget.child,
+    );
+
+    final gesture = GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onTapDown: widget.onTap != null ? (_) => _setPressed(true) : null,
-      onTapUp: widget.onTap != null ? (_) => _setPressed(false) : null,
-      onTapCancel: widget.onTap != null ? () => _setPressed(false) : null,
+      onTapDown: isInteractive ? (_) => _setPressed(true) : null,
+      onTapUp: isInteractive ? (_) => _setPressed(false) : null,
+      onTapCancel: isInteractive ? () => _setPressed(false) : null,
       onTap: widget.onTap == null
           ? null
           : () {
-              if (widget.haptic) HapticService.trigger(MekaarHapticIntent.selection);
+              if (widget.haptic) {
+                HapticService.trigger(MekaarHapticIntent.selection);
+              }
               widget.onTap!();
             },
       onLongPress: widget.onLongPress,
-      child: AnimatedScale(
-        scale: _pressed ? widget.scale : 1.0,
-        duration: animationsDisabled ? Duration.zero : MekaarMotion.fast,
-        curve: MekaarMotion.standard,
-        child: widget.child,
-      ),
+      child: scaledChild,
+    );
+
+    if (!isInteractive) {
+      return gesture;
+    }
+
+    return MekaarFocusable(
+      onActivate: _handleActivate,
+      child: gesture,
     );
   }
 }

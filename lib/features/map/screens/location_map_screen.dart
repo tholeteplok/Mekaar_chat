@@ -296,7 +296,12 @@ class _LocationMapScreenState extends ConsumerState<LocationMapScreen> {
                   bottom: MekaarSpacing.lg,
                   child: Semantics(
                     button: true,
+                    excludeSemantics: true,
                     label: 'Pusatkan ke pin lokasi',
+                    onTap: () {
+                      HapticService.trigger(MekaarHapticIntent.selection);
+                      _mapController.move(centerPoint, 16.5);
+                    },
                     child: Material(
                       color: MekaarColors.surfaceOf(context),
                       shape: const CircleBorder(),

@@ -18,10 +18,15 @@ import '../services/haptic_service.dart';
 class MekaarSnackbar {
   MekaarSnackbar._();
 
-  static const Duration _durationShort = Duration(seconds: 2);
-  static const Duration _durationLong = Duration(seconds: 4);
+  static const Duration _durationShort = Duration(milliseconds: 3500);
+  static const Duration _durationLong = Duration(seconds: 5);
+  static const Duration _durationUndo = Duration(seconds: 6);
 
-  /// Sukses — teal, ikon ceklis.
+  static Duration get defaultShortDuration => _durationShort;
+  static Duration get defaultLongDuration => _durationLong;
+  static Duration get defaultUndoDuration => _durationUndo;
+
+  /// Sukses — teal kontras tinggi, ikon ceklis.
   static void success(
     BuildContext context,
     String message, {
@@ -31,13 +36,13 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.safeTeal,
+      MekaarColors.safeTextOf(context),
       SolarIconsOutline.checkCircle,
       duration,
     );
   }
 
-  /// Info netral — cyan, ikon info.
+  /// Info netral — biru/cyan kontras tinggi, ikon info.
   static void info(
     BuildContext context,
     String message, {
@@ -47,13 +52,13 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.info,
+      MekaarColors.accentTextOf(context),
       SolarIconsOutline.infoCircle,
       duration,
     );
   }
 
-  /// Error / destruktif — coral, ikon warning.
+  /// Error / destruktif — coral/merah kontras tinggi, ikon warning.
   static void error(
     BuildContext context,
     String message, {
@@ -65,13 +70,13 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.sosCoral,
+      MekaarColors.errorTextOf(context),
       SolarIconsOutline.dangerCircle,
       duration,
       action: (actionLabel != null && onAction != null)
           ? SnackBarAction(
               label: actionLabel,
-              textColor: MekaarColors.primaryOf(context),
+              textColor: MekaarColors.accentTextOf(context),
               onPressed: () {
                 HapticService.trigger(MekaarHapticIntent.selection);
                 onAction();
@@ -81,7 +86,7 @@ class MekaarSnackbar {
     );
   }
 
-  /// Peringatan — amber, ikon segitiga.
+  /// Peringatan — amber kontras tinggi, ikon segitiga.
   static void warning(
     BuildContext context,
     String message, {
@@ -91,7 +96,7 @@ class MekaarSnackbar {
     _show(
       context,
       message,
-      MekaarColors.warnAmber,
+      MekaarColors.warnTextOf(context),
       SolarIconsOutline.dangerTriangle,
       duration,
     );
@@ -102,24 +107,24 @@ class MekaarSnackbar {
     ScaffoldMessenger.maybeOf(context)?.hideCurrentSnackBar();
   }
 
-  /// Urungkan (Undo) — aksi dapat dibalik, durasi 5 detik, aksi SnackBarAction.
+  /// Urungkan (Undo) — aksi dapat dibalik, durasi 6 detik, aksi SnackBarAction.
   static void undo(
     BuildContext context,
     String message, {
     required VoidCallback onUndo,
-    Duration duration = const Duration(seconds: 5),
+    Duration duration = _durationUndo,
     String actionLabel = 'Urungkan',
   }) {
     HapticService.trigger(MekaarHapticIntent.selection);
     _show(
       context,
       message,
-      MekaarColors.info,
+      MekaarColors.accentTextOf(context),
       SolarIconsOutline.infoCircle,
       duration,
       action: SnackBarAction(
         label: actionLabel,
-        textColor: MekaarColors.primaryOf(context),
+        textColor: MekaarColors.accentTextOf(context),
         onPressed: () {
           HapticService.trigger(MekaarHapticIntent.success);
           onUndo();
@@ -145,29 +150,34 @@ class MekaarSnackbar {
         persist: false,
         dismissDirection: DismissDirection.horizontal,
         action: action,
-        content: Row(
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              decoration: BoxDecoration(
-                color: accentColor.withValues(alpha: 0.15),
-                shape: BoxShape.circle,
+        content: Semantics(
+          liveRegion: true,
+          container: true,
+          label: message,
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.15),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: accentColor, size: 20),
               ),
-              child: Icon(icon, color: accentColor, size: 20),
-            ),
-            const SizedBox(width: MekaarSpacing.md),
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurface,
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+              const SizedBox(width: MekaarSpacing.md),
+              Expanded(
+                child: Text(
+                  message,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         duration: duration,
         behavior: SnackBarBehavior.floating,

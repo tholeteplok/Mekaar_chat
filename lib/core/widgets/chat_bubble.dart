@@ -15,6 +15,7 @@ import '../services/haptic_service.dart';
 import '../theme/chat_preset_resolver.dart';
 import '../utils/emoji_shortcode_parser.dart';
 import 'avatar.dart';
+import 'animations.dart';
 import 'comic_theme_widgets.dart';
 import 'bubbles/animated_preset_bubble_entrance.dart';
 import 'bubbles/bubble_media_helper.dart';
@@ -340,11 +341,29 @@ class ChatBubble extends ConsumerWidget {
             constraints: BoxConstraints(maxWidth: bubbleMaxWidth),
             child: Builder(
               builder: (context) {
+                final gradColors = activeSpec.gradient is LinearGradient
+                    ? (activeSpec.gradient! as LinearGradient).colors
+                    : const <Color>[];
+                final canvasBg = MekaarColors.backgroundOf(context);
+                final baseBg1 = MekaarColors.compositeOver(
+                  activeSpec.backgroundColor,
+                  canvasBg,
+                );
+                final baseBg2 = gradColors.length >= 2
+                    ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+                    : null;
+                final activeScrim = isComic ? null : activeSpec.contentScrimColor;
+                final bg1 = activeScrim != null
+                    ? MekaarColors.compositeOver(activeScrim, baseBg1)
+                    : baseBg1;
+                final bg2 = baseBg2 != null
+                    ? (activeScrim != null
+                          ? MekaarColors.compositeOver(activeScrim, baseBg2)
+                          : baseBg2)
+                    : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
-                    : (isMe
-                          ? textColor.withValues(alpha: 0.7)
-                          : MekaarColors.textMutedOf(context));
+                    : MekaarColors.metaInkFor(bg1, bg2);
 
                 Widget buildTimestampWidget() {
                   if (isSticker && !isDeleted) {
@@ -355,7 +374,7 @@ class ChatBubble extends ConsumerWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.38),
+                        color: Colors.black.withValues(alpha: 0.68),
                         borderRadius: BorderRadius.circular(
                           MekaarRadius.pill,
                         ),
@@ -366,7 +385,7 @@ class ChatBubble extends ConsumerWidget {
                           Text(
                             _bubbleTimeFormat.format(message.createdAt.toLocal()),
                             style: const TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 10.5,
                               fontWeight: FontWeight.w500,
                               color: Colors.white,
                             ),
@@ -377,6 +396,9 @@ class ChatBubble extends ConsumerWidget {
                             ReadReceiptIcon(
                               status: receiptStatus,
                               color: Colors.white,
+                              readColor: MekaarColors.readReceiptColorFor(
+                                Colors.black,
+                              ),
                             ),
                           ],
                         ],
@@ -424,6 +446,10 @@ class ChatBubble extends ConsumerWidget {
                         ReadReceiptIcon(
                           status: receiptStatus,
                           color: metaColor,
+                          readColor: MekaarColors.readReceiptColorFor(
+                            bg1,
+                            bg2,
+                          ),
                         ),
                       ],
                     ],
@@ -448,32 +474,75 @@ class ChatBubble extends ConsumerWidget {
                         senderName != null &&
                         senderName!.isNotEmpty &&
                         !isDeleted) ...[
-                      GestureDetector(
-                        onTap: onSenderTap != null
+                      () {
+                        final handleSenderTap = onSenderTap != null
                             ? () {
                                 HapticService.trigger(
                                   MekaarHapticIntent.selection,
                                 );
                                 onSenderTap!();
                               }
-                            : null,
-                        child: Padding(
-                          padding: const EdgeInsets.only(bottom: 4),
-                          child: Text(
-                            senderName!,
-                            style: resolveBubbleTextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                              color: MekaarColors.accentOf(context),
-                              fontFamily: fontFamily,
+                            : null;
+                        return Semantics(
+                          button: handleSenderTap != null,
+                          excludeSemantics: true,
+                          label: 'Lihat profil ${senderName!}',
+                          onTap: handleSenderTap,
+                          child: MekaarFocusable(
+                            enabled: handleSenderTap != null,
+                            borderRadius: BorderRadius.circular(8),
+                            onActivate: handleSenderTap,
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: handleSenderTap,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  minWidth: handleSenderTap != null ? 48 : 0,
+                                  minHeight: handleSenderTap != null ? 48 : 0,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  widthFactor: 1.0,
+                                  heightFactor: 1.0,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: BubbleContentScrim(
+                                        scrimColor: (!isComic && chatPref.useCustomBubbleColors)
+                                            ? activeSpec.contentScrimColor
+                                            : null,
+                                        child: Text(
+                                          senderName!,
+                                          style: resolveBubbleTextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: (!isComic && chatPref.useCustomBubbleColors)
+                                                ? textColor
+                                                : MekaarColors.accentOf(context),
+                                            fontFamily: fontFamily,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ),
+                              ),
                             ),
                           ),
-                        ),
-                      ),
+                        );
+                      }(),
                     ],
                     // Reply preview
                     if (message.replyToId != null && !isDeleted)
-                      _buildQuotedReplyBox(context, fontFamily),
+                      _buildQuotedReplyBox(
+                        context,
+                        fontFamily,
+                        isCustomColors: !isComic && chatPref.useCustomBubbleColors,
+                        customTextColor: (!isComic && chatPref.useCustomBubbleColors)
+                            ? textColor
+                            : null,
+                        contentScrimColor: isComic
+                            ? null
+                            : activeSpec.contentScrimColor,
+                      ),
                     // Main content
                     _buildContentWidget(
                       context,
@@ -487,6 +556,7 @@ class ChatBubble extends ConsumerWidget {
                       receiptStatus: receiptStatus,
                       caption: mediaPayload.caption,
                       metaWidget: metaWidget,
+                      contentScrimColor: isComic ? null : activeSpec.contentScrimColor,
                       emojiCount: emojiCount,
                       singleCustom: singleCustom,
                     ),
@@ -512,11 +582,29 @@ class ChatBubble extends ConsumerWidget {
                 : null,
             child: Builder(
               builder: (context) {
+                final gradColors = activeSpec.gradient is LinearGradient
+                    ? (activeSpec.gradient! as LinearGradient).colors
+                    : const <Color>[];
+                final canvasBg = MekaarColors.backgroundOf(context);
+                final baseBg1 = MekaarColors.compositeOver(
+                  activeSpec.backgroundColor,
+                  canvasBg,
+                );
+                final baseBg2 = gradColors.length >= 2
+                    ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+                    : null;
+                final activeScrim = isComic ? null : activeSpec.contentScrimColor;
+                final bg1 = activeScrim != null
+                    ? MekaarColors.compositeOver(activeScrim, baseBg1)
+                    : baseBg1;
+                final bg2 = baseBg2 != null
+                    ? (activeScrim != null
+                          ? MekaarColors.compositeOver(activeScrim, baseBg2)
+                          : baseBg2)
+                    : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
-                    : (isMe
-                          ? textColor.withValues(alpha: 0.7)
-                          : MekaarColors.textMutedOf(context));
+                    : MekaarColors.metaInkFor(bg1, bg2);
 
                 Widget buildTimestampWidget() {
                   return Row(
@@ -545,7 +633,7 @@ class ChatBubble extends ConsumerWidget {
                       Text(
                         _bubbleTimeFormat.format(message.createdAt.toLocal()),
                         style: resolveBubbleTextStyle(
-                          fontSize: 9.5,
+                          fontSize: 10.5,
                           fontWeight: FontWeight.w500,
                           color: metaColor,
                           fontFamily: fontFamily,
@@ -559,7 +647,10 @@ class ChatBubble extends ConsumerWidget {
                           color: metaColor,
                           readColor: isComic
                               ? MekaarComicPalette.of(context).readCheck
-                              : null,
+                              : MekaarColors.readReceiptColorFor(
+                                  bg1,
+                                  bg2,
+                                ),
                         ),
                       ],
                     ],
@@ -595,83 +686,171 @@ class ChatBubble extends ConsumerWidget {
                           ),
                         )
                       else
-                        GestureDetector(
-                          onTap: onSenderTap != null
+                        () {
+                          final handleSenderTap = onSenderTap != null
                               ? () {
                                   HapticService.trigger(
                                     MekaarHapticIntent.selection,
                                   );
                                   onSenderTap!();
                                 }
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 2),
-                            child: Text(
-                              senderName!,
-                              style: resolveBubbleTextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                color: MekaarColors.accentOf(context),
-                                fontFamily: fontFamily,
+                              : null;
+                          return Semantics(
+                            button: handleSenderTap != null,
+                            excludeSemantics: true,
+                            label: 'Lihat profil ${senderName!}',
+                            onTap: handleSenderTap,
+                            child: MekaarFocusable(
+                              enabled: handleSenderTap != null,
+                              borderRadius: BorderRadius.circular(8),
+                              onActivate: handleSenderTap,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: handleSenderTap,
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minWidth: handleSenderTap != null ? 48 : 0,
+                                    minHeight: handleSenderTap != null ? 48 : 0,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    widthFactor: 1.0,
+                                    heightFactor: 1.0,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(bottom: 2),
+                                        child: BubbleContentScrim(
+                                          scrimColor: (!isComic && chatPref.useCustomBubbleColors)
+                                              ? activeSpec.contentScrimColor
+                                              : null,
+                                          child: Text(
+                                            senderName!,
+                                            style: resolveBubbleTextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: (!isComic && chatPref.useCustomBubbleColors)
+                                                  ? textColor
+                                                  : MekaarColors.accentOf(context),
+                                              fontFamily: fontFamily,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        }(),
                     ],
                     if (message.replyToId != null && !isDeleted)
                       _buildQuotedReplyBox(
                         context,
                         fontFamily,
                         isComic: isComic,
+                        isCustomColors: !isComic && chatPref.useCustomBubbleColors,
+                        customTextColor: (!isComic && chatPref.useCustomBubbleColors)
+                            ? textColor
+                            : null,
+                        contentScrimColor: isComic
+                            ? null
+                            : activeSpec.contentScrimColor,
                       ),
-                    _buildContentWidget(
-                      context,
-                      textColor,
-                      fontFamily,
-                      spec.textStyle,
-                      isSticker: isSticker,
-                      isComic: isComic,
-                      borderRadius: radius,
-                      isPureFrameless: isPureFramelessImage,
-                      isSelected: isSelected,
-                      receiptStatus: receiptStatus,
-                      caption: mediaPayload.caption,
-                      metaWidget: metaWidget,
-                      emojiCount: emojiCount,
-                      singleCustom: singleCustom,
-                    ),
-                    if (!isPureFramelessImage &&
-                        !hasMediaCaption &&
-                        !isVideo) ...[
-                      const SizedBox(height: 2),
-                      metaWidget,
-                    ],
+                    () {
+                      final contentBody = _buildContentWidget(
+                        context,
+                        textColor,
+                        fontFamily,
+                        spec.textStyle,
+                        isSticker: isSticker,
+                        isComic: isComic,
+                        borderRadius: radius,
+                        isPureFrameless: isPureFramelessImage,
+                        isSelected: isSelected,
+                        receiptStatus: receiptStatus,
+                        caption: mediaPayload.caption,
+                        metaWidget: metaWidget,
+                        contentScrimColor: isComic ? null : activeSpec.contentScrimColor,
+                        emojiCount: emojiCount,
+                        singleCustom: singleCustom,
+                      );
+                      if (activeSpec.contentScrimColor != null &&
+                          !isPureFramelessImage &&
+                          !hasMediaCaption &&
+                          !isVideo) {
+                        // Pengecualian terdokumentasi Keputusan 1A: scrim >= 4,6:1
+                        // sesudah kuantisasi 8-bit, konsisten dengan pratinjau pemilih.
+                        return BubbleContentScrim(
+                          scrimColor: activeSpec.contentScrimColor,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              contentBody,
+                              const SizedBox(height: 2),
+                              metaWidget,
+                            ],
+                          ),
+                        );
+                      }
+                      if (!isPureFramelessImage &&
+                          !hasMediaCaption &&
+                          !isVideo) {
+                        return Column(
+                          crossAxisAlignment: isMe
+                              ? CrossAxisAlignment.end
+                              : CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            contentBody,
+                            const SizedBox(height: 2),
+                            metaWidget,
+                          ],
+                        );
+                      }
+                      return contentBody;
+                    }(),
                   ],
                 );
               },
             ),
           );
 
+    final VoidCallback? bubbleActivate = isSelectionMode
+        ? onSelectionTap
+        : (!isDeleted
+              ? () {
+                  if (onSelectionLongPress != null) {
+                    onSelectionLongPress!();
+                  } else {
+                    _showContextMenu(context);
+                  }
+                }
+              : null);
+
     final bubbleBody = Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
-      child: GestureDetector(
-        onTap: isSelectionMode ? onSelectionTap : null,
-        onLongPress: !isDeleted
-            ? () {
-                if (onSelectionLongPress != null) {
-                  onSelectionLongPress!();
-                } else {
-                  _showContextMenu(context);
+      child: MekaarFocusable(
+        enabled: bubbleActivate != null,
+        borderRadius: BorderRadius.circular(14),
+        onActivate: bubbleActivate,
+        child: GestureDetector(
+          onTap: isSelectionMode ? onSelectionTap : null,
+          onLongPress: !isDeleted
+              ? () {
+                  if (onSelectionLongPress != null) {
+                    onSelectionLongPress!();
+                  } else {
+                    _showContextMenu(context);
+                  }
                 }
-              }
-            : null,
-        onDoubleTap: (!isDeleted && onReact != null && !isSelectionMode)
-            ? () {
-                HapticService.trigger(MekaarHapticIntent.selection);
-                onReact!(message, '❤️');
-              }
-            : null,
-        child: Column(
+              : null,
+          onDoubleTap: (!isDeleted && onReact != null && !isSelectionMode)
+              ? () {
+                  HapticService.trigger(MekaarHapticIntent.selection);
+                  onReact!(message, '❤️');
+                }
+              : null,
+          child: Column(
           crossAxisAlignment: isMe
               ? CrossAxisAlignment.end
               : CrossAxisAlignment.start,
@@ -754,6 +933,7 @@ class ChatBubble extends ConsumerWidget {
           ],
         ),
       ),
+      ),
     );
 
     if (!shouldAnimateEntrance) {
@@ -824,6 +1004,7 @@ class ChatBubble extends ConsumerWidget {
     ReadReceiptStatus? receiptStatus,
     String caption = '',
     Widget? metaWidget,
+    Color? contentScrimColor,
     int? emojiCount,
     bool? singleCustom,
   }) {
@@ -1041,6 +1222,7 @@ class ChatBubble extends ConsumerWidget {
           receiptStatus: receiptStatus,
           caption: caption,
           metaWidget: metaWidget,
+          contentScrimColor: contentScrimColor,
           onViewOnceOpened: () => ViewOnceStore.markViewed(message.id),
           onSaveToVault:
               onSaveToVault != null && isMessageEligibleForVault(message)
@@ -1090,6 +1272,7 @@ class ChatBubble extends ConsumerWidget {
             isSelected: isSelected,
             receiptStatus: receiptStatus,
             caption: caption,
+            contentScrimColor: contentScrimColor,
             onViewOnceOpened: () => ViewOnceStore.markViewed(message.id),
             onSaveToVault:
                 onSaveToVault != null && isMessageEligibleForVault(message)
@@ -1108,6 +1291,7 @@ class ChatBubble extends ConsumerWidget {
           receiptStatus: receiptStatus,
           caption: caption,
           metaWidget: metaWidget,
+          contentScrimColor: contentScrimColor,
           fontFamily: fontFamily,
           onSaveToVault:
               onSaveToVault != null && isMessageEligibleForVault(message)
@@ -1124,6 +1308,9 @@ class ChatBubble extends ConsumerWidget {
     BuildContext context,
     String? fontFamily, {
     bool isComic = false,
+    bool isCustomColors = false,
+    Color? customTextColor,
+    Color? contentScrimColor,
   }) {
     String senderTitle = replyToSenderName ?? 'Pengirim';
     String previewText = 'Pesan yang dibalas';
@@ -1203,25 +1390,36 @@ class ChatBubble extends ConsumerWidget {
       );
     }
 
-    final accentColor = isMe
-        ? MekaarColors.accentOf(context)
-        : (Theme.of(context).brightness == Brightness.dark
-              ? MekaarColors.cyan
-              : MekaarColors.guardianTeal);
+    final useResolverColors = !isComic && isCustomColors && customTextColor != null;
+    final accentColor = useResolverColors
+        ? customTextColor
+        : (isMe
+              ? MekaarColors.accentOf(context)
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? MekaarColors.cyan
+                    : MekaarColors.guardianTeal));
 
-    final quoteBg = isMe
-        ? Colors.black.withValues(alpha: 0.15)
-        : (Theme.of(context).brightness == Brightness.dark
-              ? Colors.black.withValues(alpha: 0.25)
-              : Colors.black.withValues(alpha: 0.05));
+    final quoteBg = useResolverColors
+        ? Colors.transparent
+        : (isMe
+              ? Colors.black.withValues(alpha: 0.15)
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? Colors.black.withValues(alpha: 0.25)
+                    : Colors.black.withValues(alpha: 0.05)));
 
-    final titleColor = isMe ? Colors.white : accentColor;
-    final bodyColor = isMe
-        ? Colors.white.withValues(alpha: 0.85)
-        : MekaarColors.textSecondaryOf(context);
+    final titleColor = useResolverColors
+        ? customTextColor
+        : (isMe ? Colors.white : accentColor);
+    final bodyColor = useResolverColors
+        ? customTextColor
+        : (isMe
+              ? Colors.white.withValues(alpha: 0.85)
+              : MekaarColors.textSecondaryOf(context));
 
-    final box = Container(
-      margin: const EdgeInsets.only(bottom: 6),
+    final innerBox = Container(
+      margin: useResolverColors
+          ? EdgeInsets.zero
+          : const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: quoteBg,
@@ -1257,13 +1455,33 @@ class ChatBubble extends ConsumerWidget {
         ],
       ),
     );
+    final box = useResolverColors
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: BubbleContentScrim(
+              scrimColor: contentScrimColor,
+              padding: EdgeInsets.zero,
+              child: innerBox,
+            ),
+          )
+        : innerBox;
 
     if (!canTap) return box;
 
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    return Semantics(
+      button: true,
+      excludeSemantics: true,
+      label: 'Lihat pesan yang dibalas dari $senderTitle',
       onTap: () => onReplyTap!(replyId),
-      child: box,
+      child: MekaarFocusable(
+        borderRadius: BorderRadius.circular(10),
+        onActivate: () => onReplyTap!(replyId),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => onReplyTap!(replyId),
+          child: box,
+        ),
+      ),
     );
   }
 }

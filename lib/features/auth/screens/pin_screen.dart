@@ -17,8 +17,10 @@ import '../../../core/widgets/mekaar_snackbar.dart';
 import '../../../core/widgets/sos_button.dart';
 import '../../guardian/providers/guardian_provider.dart';
 import '../../sos/providers/sos_provider.dart';
+import '../../sos/utils/sos_quick_trigger.dart';
 import '../../../data/services/e2ee_service.dart';
 import '../../../data/services/database_key_service.dart';
+import '../../../data/services/deep_link_service.dart';
 import '../../../data/services/local_vault_database.dart';
 import '../../../data/services/privacy_consent_service.dart';
 import '../../chat/providers/private_vault_provider.dart';
@@ -45,7 +47,6 @@ class _PinScreenState extends ConsumerState<PinScreen> {
   String _statusMessage = '';
   bool _hasError = false;
   bool _isValidating = false;
-  bool _isCheckingSOSGuardians = false;
   bool _obscurePin = true;
   AutoLockController? _autoLockController;
 
@@ -222,8 +223,12 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               final pendingRoutes = autoLock.consumePendingRoutes(
                 isMasterAuth: true,
               );
+              final hasPendingRecovery =
+                  DeepLinkService.consumePendingPasswordRecovery();
 
-              if (authState.needsUsername) {
+              if (hasPendingRecovery) {
+                Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
+              } else if (authState.needsUsername) {
                 Navigator.pushReplacementNamed(context, AppRoutes.setUsername);
               } else {
                 Navigator.pushReplacementNamed(context, AppRoutes.home);
@@ -322,11 +327,16 @@ class _PinScreenState extends ConsumerState<PinScreen> {
 
           final autoLock = ref.read(autoLockControllerProvider);
           autoLock.markAppUnlocked();
+          final isMasterAuth = !isDuress && !isDecoy;
           final pendingRoutes = autoLock.consumePendingRoutes(
-            isMasterAuth: !isDuress && !isDecoy,
+            isMasterAuth: isMasterAuth,
           );
+          final hasPendingRecovery =
+              DeepLinkService.consumePendingPasswordRecovery();
 
-          if (authState.needsUsername) {
+          if (hasPendingRecovery && isMasterAuth) {
+            Navigator.pushReplacementNamed(context, AppRoutes.newPassword);
+          } else if (authState.needsUsername) {
             Navigator.pushReplacementNamed(context, AppRoutes.setUsername);
           } else {
             Navigator.pushReplacementNamed(context, AppRoutes.home);
@@ -365,29 +375,6 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     }
   }
 
-  Future<void> _triggerSOS() async {
-    if (_isCheckingSOSGuardians) return;
-    _isCheckingSOSGuardians = true;
-    try {
-      final loadStatus = ref.read(guardianLoadStatusProvider);
-      if (loadStatus != GuardianLoadStatus.data) {
-        await ref.read(guardianProvider.notifier).refreshGuardians();
-      }
-      if (!mounted) return;
-
-      if (activeGuardiansOf(ref.read(guardianProvider)).isEmpty) {
-        final shouldProceed = await MekaarDialog.showNoActiveGuardianWarning(
-          context: context,
-        );
-        if (!mounted || !shouldProceed) return;
-      }
-
-      Navigator.pushNamed(context, AppRoutes.sosActive);
-    } finally {
-      _isCheckingSOSGuardians = false;
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
@@ -400,12 +387,18 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     return MekaarScaffold(
       flat: true,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
+        child: LayoutBuilder(
+          builder: (context, constraints) => SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: (constraints.maxHeight - 24).clamp(0.0, double.infinity),
+              ),
+              child: IntrinsicHeight(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
               // ── Section Atas: Emblem Shield & Judul ──
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -555,40 +548,60 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               // ── Section Bottom: SOS Bar (100% Center Horizontal) ──
               Consumer(
                 builder: (context, ref, _) {
-                  final isSosEnabled = ref.watch(sosFeatureEnabledProvider);
-                  if (!isSosEnabled) {
+                  if (_isSetupMode) {
                     return const SizedBox.shrink();
                   }
-                  final isDuress = ref.watch(authProvider).lastUnlockWasDuress;
+                  final auth = ref.watch(authProvider);
+                  final isSosEnabled = ref.watch(sosFeatureEnabledProvider);
+                  final myGuardians = ref.watch(guardianProvider);
+                  final showSosFab = shouldShowSosFab(
+                    isSosEnabled: isSosEnabled,
+                    guardians: myGuardians,
+                    isDecoy: auth.isGuestActive,
+                    isDuress: auth.isDuressActive,
+                  );
+                  if (!showSosFab) {
+                    return const SizedBox.shrink();
+                  }
+                  final isDuress = auth.lastUnlockWasDuress;
                   final isSosActive =
                       ref.watch(sosProvider).status == SOSStatus.active &&
                       !isDuress;
                   return Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      crossAxisAlignment: CrossAxisAlignment.center,
-                      children: [
-                        SOSButton(
-                          onPressed: _triggerSOS,
-                          isActive: isSosActive,
-                          size: 54,
-                        ),
-                        const SizedBox(width: 14),
-                        Text(
-                          isSosActive
-                              ? 'Sesi darurat SOS sedang aktif'
-                              : MekaarCopy.discreetEmergencyAction,
-                          style: TextStyle(
-                            color: isSosActive
-                                ? MekaarColors.sosRed
-                                : MekaarColors.sosCoral,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            letterSpacing: 0.1,
+                    child: MergeSemantics(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          SOSButton(
+                            key: const ValueKey('pin_sos_fab'),
+                            onPressed: () => triggerSosFromQuickButton(
+                              context: context,
+                              ref: ref,
+                              isMounted: () => mounted,
+                            ),
+                            isActive: isSosActive,
+                            size: 54,
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 14),
+                          Flexible(
+                            child: Text(
+                              isSosActive
+                                  ? 'Sesi darurat SOS sedang aktif'
+                                  : MekaarCopy.discreetEmergencyAction,
+                              style: TextStyle(
+                                color: isSosActive
+                                    ? MekaarColors.sosRed
+                                    : MekaarColors.sosCoral,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.1,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },
@@ -596,6 +609,9 @@ class _PinScreenState extends ConsumerState<PinScreen> {
             ],
           ),
         ),
+      ),
+    ),
+  ),
       ),
     );
   }
@@ -885,31 +901,22 @@ class _PinScreenState extends ConsumerState<PinScreen> {
               onPressed: isLoading
                   ? null
                   : () async {
-                      // Reset E2EE secara sadar
-                      final confirmReset = await MekaarDialog.showConfirmation<bool>(
+                      // PM-05: Reset E2EE destruktif memerlukan konfirmasi ketik eksplisit
+                      final confirmReset =
+                          await MekaarDialog.showTypedConfirmation(
                         context: ctx,
                         title: 'Reset Kunci E2EE?',
                         message:
                             'Riwayat obrolan lama yang terenkripsi TIDAK akan '
-                            'bisa dibaca lagi selamanya. Hanya pesan baru yang '
-                            'akan terenkripsi dengan kunci baru.\n\n'
+                            'bisa dibaca lagi selamanya. Backup kunci lama juga '
+                            'akan dihapus dan hanya pesan baru yang terenkripsi '
+                            'dengan kunci baru.\n\n'
                             'Tindakan ini tidak dapat dibatalkan.',
+                        requiredPhrase: 'RESET ENKRIPSI',
+                        confirmLabel: 'Reset E2EE',
                         isDestructive: true,
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(ctx, false),
-                            child: const Text('Batal'),
-                          ),
-                          FilledButton(
-                            style: FilledButton.styleFrom(
-                              backgroundColor: MekaarColors.sosRed,
-                            ),
-                            onPressed: () => Navigator.pop(ctx, true),
-                            child: const Text('Reset E2EE'),
-                          ),
-                        ],
                       );
-                      if (confirmReset == true && ctx.mounted) {
+                      if (confirmReset && ctx.mounted) {
                         Navigator.pop(ctx, 'reset');
                       }
                     },
@@ -959,8 +966,19 @@ class _PinScreenState extends ConsumerState<PinScreen> {
     pinController.dispose();
 
     if (result == 'reset' && mounted) {
-      await E2eeService.instance.forceResetIdentity();
-      ref.read(authProvider.notifier).setE2eeNeedsRestore(false);
+      try {
+        await E2eeService.instance.forceResetIdentity();
+        if (mounted) {
+          ref.read(authProvider.notifier).setE2eeNeedsRestore(false);
+        }
+      } catch (e) {
+        if (mounted) {
+          MekaarSnackbar.error(
+            context,
+            'Gagal mereset kunci enkripsi. Periksa koneksi Anda lalu coba lagi.',
+          );
+        }
+      }
     } else if (result == 'restored' && mounted) {
       ref.read(authProvider.notifier).setE2eeNeedsRestore(false);
     }

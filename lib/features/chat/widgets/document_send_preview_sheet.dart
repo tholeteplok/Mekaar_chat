@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:mime/mime.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/icons.dart';
@@ -7,6 +8,8 @@ import '../../../core/constants/media_attachment_limits.dart';
 import '../../../core/constants/themes.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/theme/chat_preset_resolver.dart';
+import '../../../core/widgets/animations.dart';
+import '../../../core/widgets/mekaar_banner.dart';
 import '../../../data/models/message_model.dart';
 
 /// Item dokumen kandidat pada lembar pratinjau kirim dokumen.
@@ -14,18 +17,199 @@ class DocumentDraftItem {
   final File file;
   final String fileName;
   final int fileSize;
+  final List<int>? headerBytes;
+
+  static const Set<String> _convertibleImageMimes = {
+    'image/jpeg',
+    'image/png',
+    'image/heic',
+    'image/heif',
+    'image/webp',
+    'image/gif',
+    'image/bmp',
+    'image/x-ms-bmp',
+    'image/tiff',
+    'image/avif',
+  };
+
+  static const Set<String> _convertibleImageExts = {
+    'jpg',
+    'jpeg',
+    'png',
+    'heic',
+    'heif',
+    'webp',
+    'gif',
+    'bmp',
+    'tif',
+    'tiff',
+    'avif',
+  };
+
+  static const Set<String> _convertibleVideoMimes = {
+    'video/mp4',
+    'video/quicktime',
+    'video/3gpp',
+    'video/x-matroska',
+    'video/webm',
+    'video/x-msvideo',
+    'video/avi',
+    'video/x-m4v',
+  };
+
+  static const Set<String> _convertibleVideoExts = {
+    'mp4',
+    'mov',
+    '3gp',
+    'mkv',
+    'webm',
+    'avi',
+    'm4v',
+  };
 
   const DocumentDraftItem({
     required this.file,
     required this.fileName,
     required this.fileSize,
+    this.headerBytes,
   });
+
+  String get _lowerExt {
+    final idx = fileName.lastIndexOf('.');
+    if (idx == -1 || idx >= fileName.length - 1) return '';
+    return fileName.substring(idx + 1).toLowerCase();
+  }
+
+  List<int>? _effectiveHeaderBytes() {
+    if (headerBytes != null) return headerBytes;
+    try {
+      if (!file.existsSync()) return null;
+      final raf = file.openSync(mode: FileMode.read);
+      try {
+        return raf.readSync(32);
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static bool _matchesAsciiAt(List<int> h, int offset, String sig) {
+    if (h.length < offset + sig.length) return false;
+    for (var i = 0; i < sig.length; i++) {
+      if (h[offset + i] != sig.codeUnitAt(i)) return false;
+    }
+    return true;
+  }
+
+  static bool _isImageMagicBytes(List<int> h) {
+    if (h.length >= 3 && h[0] == 0xFF && h[1] == 0xD8 && h[2] == 0xFF) {
+      return true; // JPEG
+    }
+    if (h.length >= 8 &&
+        h[0] == 0x89 &&
+        h[1] == 0x50 &&
+        h[2] == 0x4E &&
+        h[3] == 0x47 &&
+        h[4] == 0x0D &&
+        h[5] == 0x0A &&
+        h[6] == 0x1A &&
+        h[7] == 0x0A) {
+      return true; // PNG
+    }
+    if (_matchesAsciiAt(h, 0, 'GIF87a') || _matchesAsciiAt(h, 0, 'GIF89a')) {
+      return true; // GIF
+    }
+    if (_matchesAsciiAt(h, 0, 'RIFF') && _matchesAsciiAt(h, 8, 'WEBP')) {
+      return true; // WebP
+    }
+    if (h.length >= 2 && h[0] == 0x42 && h[1] == 0x4D) {
+      return true; // BMP
+    }
+    if (h.length >= 4 &&
+        ((h[0] == 0x49 && h[1] == 0x49 && h[2] == 0x2A && h[3] == 0x00) ||
+            (h[0] == 0x4D && h[1] == 0x4D && h[2] == 0x00 && h[3] == 0x2A))) {
+      return true; // TIFF
+    }
+    if (_matchesAsciiAt(h, 4, 'ftyp') && h.length >= 12) {
+      final brand = String.fromCharCodes(h.sublist(8, 12));
+      const imageBrands = {
+        'heic',
+        'heix',
+        'hevc',
+        'hevx',
+        'mif1',
+        'msf1',
+        'avif',
+        'avis',
+      };
+      if (imageBrands.contains(brand)) return true;
+    }
+    return false;
+  }
+
+  static bool _isVideoMagicBytes(List<int> h) {
+    if (h.length >= 4 &&
+        h[0] == 0x1A &&
+        h[1] == 0x45 &&
+        h[2] == 0xDF &&
+        h[3] == 0xA3) {
+      return true; // WebM / MKV
+    }
+    if (_matchesAsciiAt(h, 0, 'RIFF') && _matchesAsciiAt(h, 8, 'AVI ')) {
+      return true; // AVI
+    }
+    if (_matchesAsciiAt(h, 4, 'ftyp') && h.length >= 12) {
+      final brand = String.fromCharCodes(h.sublist(8, 12));
+      const videoBrands = {
+        'mp41',
+        'mp42',
+        'isom',
+        'iso2',
+        'avc1',
+        'M4V ',
+        'qt  ',
+        '3gp4',
+        '3gp5',
+        '3gp6',
+        '3g2a',
+      };
+      if (videoBrands.contains(brand)) return true;
+    }
+    return false;
+  }
+
+  bool get isConvertibleImage {
+    final h = _effectiveHeaderBytes();
+    if (h != null && _isImageMagicBytes(h)) {
+      return true;
+    }
+    final mime = lookupMimeType(fileName)?.toLowerCase();
+    if (mime != null) {
+      return _convertibleImageMimes.contains(mime);
+    }
+    return _convertibleImageExts.contains(_lowerExt);
+  }
+
+  bool get isConvertibleVideo {
+    final h = _effectiveHeaderBytes();
+    if (h != null && _isVideoMagicBytes(h)) {
+      return true;
+    }
+    final mime = lookupMimeType(fileName)?.toLowerCase();
+    if (mime != null) {
+      return _convertibleVideoMimes.contains(mime);
+    }
+    return _convertibleVideoExts.contains(_lowerExt);
+  }
 }
 
 /// Hasil dari lembar konfirmasi/pratinjau pengiriman dokumen berkas.
 class DocumentSendResult {
   final List<DocumentDraftItem> items;
   final String caption;
+  final bool sendVisualAsMedia;
 
   File get file => items.first.file;
   String get fileName => items.first.fileName;
@@ -36,6 +220,7 @@ class DocumentSendResult {
     required String fileName,
     required int fileSize,
     required this.caption,
+    this.sendVisualAsMedia = false,
   }) : items = [
          DocumentDraftItem(file: file, fileName: fileName, fileSize: fileSize),
        ];
@@ -43,6 +228,7 @@ class DocumentSendResult {
   DocumentSendResult.multi({
     required this.items,
     required this.caption,
+    this.sendVisualAsMedia = false,
   }) : assert(items.isNotEmpty, 'Minimal 1 dokumen harus disediakan.');
 }
 
@@ -113,13 +299,17 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
     setState(() => _items.removeAt(index));
   }
 
-  void _handleSend() {
+  bool get _hasVisualMedia =>
+      _items.any((d) => d.isConvertibleImage || d.isConvertibleVideo);
+
+  void _handleSend({bool sendVisualAsMedia = false}) {
     if (_items.isEmpty) return;
     HapticService.trigger(MekaarHapticIntent.selection);
     Navigator.of(context).pop(
       DocumentSendResult.multi(
         items: List<DocumentDraftItem>.unmodifiable(_items),
         caption: _captionController.text.trim(),
+        sendVisualAsMedia: sendVisualAsMedia,
       ),
     );
   }
@@ -178,6 +368,7 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
         backgroundColor: surfaceColor,
         elevation: 0,
         leading: IconButton(
+          tooltip: 'Kembali',
           icon: Icon(MekaarIcons.back, color: textPrimary),
           onPressed: () => Navigator.of(context).pop(null),
         ),
@@ -215,6 +406,13 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
                   ),
                 ),
               ),
+            MekaarBanner.documentMetadataWarning(
+              hasVisualMedia: _hasVisualMedia,
+              onSendAsMedia: _hasVisualMedia
+                  ? () => _handleSend(sendVisualAsMedia: true)
+                  : null,
+              margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+            ),
             Expanded(
               child: isMulti
                   ? ListView.separated(
@@ -391,6 +589,7 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
                             ),
                           ),
                           IconButton(
+                            tooltip: 'Batal balas pesan',
                             icon: Icon(
                               SolarIconsOutline.closeCircle,
                               size: 18,
@@ -433,19 +632,29 @@ class _DocumentSendPreviewSheetState extends State<DocumentSendPreviewSheet> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      GestureDetector(
+                      Semantics(
+                        button: true,
+                        excludeSemantics: true,
+                        label: 'Kirim dokumen',
                         onTap: _handleSend,
-                        child: Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: primaryAccent,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            SolarIconsBold.plain2,
-                            color: Colors.white,
-                            size: 22,
+                        child: MekaarFocusable(
+                          borderRadius: BorderRadius.circular(999),
+                          onActivate: _handleSend,
+                          child: GestureDetector(
+                            onTap: _handleSend,
+                            child: Container(
+                              width: 48,
+                              height: 48,
+                              decoration: BoxDecoration(
+                                color: primaryAccent,
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                SolarIconsBold.plain2,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                            ),
                           ),
                         ),
                       ),

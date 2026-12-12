@@ -6,6 +6,7 @@ import 'package:solar_icons/solar_icons.dart';
 import '../../../core/constants/colors.dart';
 import '../../../core/constants/motion.dart';
 import '../../../core/services/haptic_service.dart';
+import '../../../core/widgets/animations.dart';
 
 /// Hasil tangkapan dari layar kamera terpadu (foto atau video).
 class CameraCaptureResult {
@@ -498,6 +499,7 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     IconButton(
+                      tooltip: 'Tutup kamera',
                       icon: Container(
                         padding: const EdgeInsets.all(6),
                         decoration: BoxDecoration(
@@ -576,36 +578,53 @@ class _UnifiedCameraScreenState extends State<UnifiedCameraScreen>
                           ),
 
                           // Tombol Shutter Terpadu (Tengah)
-                          GestureDetector(
-                            onTap: _takePhoto,
-                            onLongPressStart: (_) => _startVideoRecording(),
-                            onLongPressEnd: (_) => _stopVideoRecording(),
-                            onLongPressCancel: () => _stopVideoRecording(),
-                            child: ScaleTransition(
-                              scale: _shutterScaleAnim,
-                              child: Container(
-                                width: 80,
-                                height: 80,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  border: Border.all(
-                                    color: _isRecording
-                                        ? Colors.red
-                                        : Colors.white,
-                                    width: 4,
-                                  ),
-                                ),
-                                child: Center(
-                                  child: AnimatedContainer(
-                                    duration: context.motion(MekaarMotion.fast),
-                                    width: _isRecording ? 36 : 64,
-                                    height: _isRecording ? 36 : 64,
+                          Semantics(
+                            button: true,
+                            excludeSemantics: true,
+                            label: _isRecording
+                                ? 'Berhenti merekam video'
+                                : 'Ambil foto',
+                            onTap: _isRecording
+                                ? _stopVideoRecording
+                                : _takePhoto,
+                            onLongPress: _startVideoRecording,
+                            child: MekaarFocusable(
+                              borderRadius: BorderRadius.circular(999),
+                              onActivate: _isRecording
+                                  ? _stopVideoRecording
+                                  : _takePhoto,
+                              child: GestureDetector(
+                                onTap: _takePhoto,
+                                onLongPressStart: (_) => _startVideoRecording(),
+                                onLongPressEnd: (_) => _stopVideoRecording(),
+                                onLongPressCancel: () => _stopVideoRecording(),
+                                child: ScaleTransition(
+                                  scale: _shutterScaleAnim,
+                                  child: Container(
+                                    width: 80,
+                                    height: 80,
                                     decoration: BoxDecoration(
-                                      color: _isRecording
-                                          ? Colors.red
-                                          : Colors.white,
-                                      borderRadius: BorderRadius.circular(
-                                        _isRecording ? 8 : 40,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: _isRecording
+                                            ? Colors.red
+                                            : Colors.white,
+                                        width: 4,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: AnimatedContainer(
+                                        duration: context.motion(MekaarMotion.fast),
+                                        width: _isRecording ? 36 : 64,
+                                        height: _isRecording ? 36 : 64,
+                                        decoration: BoxDecoration(
+                                          color: _isRecording
+                                              ? Colors.red
+                                              : Colors.white,
+                                          borderRadius: BorderRadius.circular(
+                                            _isRecording ? 8 : 40,
+                                          ),
+                                        ),
                                       ),
                                     ),
                                   ),

@@ -5,6 +5,7 @@ import '../constants/colors.dart';
 import '../constants/dimensions.dart';
 import '../constants/motion.dart';
 import '../constants/typography.dart';
+import 'mekaar_dialog.dart';
 import 'mekaar_snackbar.dart';
 import '../services/haptic_service.dart';
 
@@ -29,7 +30,7 @@ class SOSButton extends StatefulWidget {
 }
 
 class _SOSButtonState extends State<SOSButton>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late AnimationController _pulseController;
   late Animation<double> _pulseAnimation;
 
@@ -40,6 +41,7 @@ class _SOSButtonState extends State<SOSButton>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 1. Controller untuk animasi pulsasi idle saat status aktif
     _pulseController = AnimationController(
       duration: MekaarMotion.idle,
@@ -85,6 +87,16 @@ class _SOSButtonState extends State<SOSButton>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _syncPulseState();
+    if (ModalRoute.of(context)?.isCurrent == false) {
+      _resetHoldWithoutSetState();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) {
+      _cancelHoldImmediately();
+    }
   }
 
   @override
@@ -92,11 +104,12 @@ class _SOSButtonState extends State<SOSButton>
     super.didUpdateWidget(oldWidget);
     if (widget.isActive != oldWidget.isActive) {
       _syncPulseState();
-      if (widget.isActive && _isHolding) {
-        _hapticTimer?.cancel();
-        _isHolding = false;
-        _holdController.reset();
+      if (widget.isActive) {
+        _resetHoldWithoutSetState();
       }
+    }
+    if (widget.onPressed == null && oldWidget.onPressed != null) {
+      _resetHoldWithoutSetState();
     }
     if (widget.holdDuration != oldWidget.holdDuration) {
       _holdController.duration = widget.holdDuration;
@@ -105,10 +118,29 @@ class _SOSButtonState extends State<SOSButton>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hapticTimer?.cancel();
     _pulseController.dispose();
     _holdController.dispose();
     super.dispose();
+  }
+
+  void _resetHoldWithoutSetState() {
+    _hapticTimer?.cancel();
+    _hapticTimer = null;
+    _isHolding = false;
+    if (_holdController.isAnimating || _holdController.value > 0) {
+      _holdController.stop();
+      _holdController.reset();
+    }
+  }
+
+  void _cancelHoldImmediately() {
+    final wasHolding = _isHolding;
+    _resetHoldWithoutSetState();
+    if (wasHolding && mounted) {
+      setState(() {});
+    }
   }
 
   void _onTapDown(TapDownDetails details) {
@@ -150,6 +182,43 @@ class _SOSButtonState extends State<SOSButton>
     }
     if (_holdController.status != AnimationStatus.completed) {
       _holdController.reverse();
+    }
+  }
+
+  /// Jalur aktivasi aksesibel (TalkBack / VoiceOver / Switch Access) via
+  /// `SemanticsAction.tap`. Saat idle, menampilkan dialog konfirmasi 2 langkah
+  /// terpusat agar tidak memicu SOS secara tidak sengaja tanpa gestur tahan.
+  Future<void> _handleSemanticActivate() async {
+    final onPressed = widget.onPressed;
+    if (onPressed == null) return;
+
+    if (widget.isActive) {
+      HapticService.trigger(MekaarHapticIntent.selection);
+      onPressed();
+      return;
+    }
+
+    final confirmed = await MekaarDialog.showConfirmation<bool>(
+      context: context,
+      title: 'Aktifkan SOS Darurat?',
+      message:
+          'Sinyal darurat akan dikirim ke Guardian dan kontak terdekat Anda.',
+      isDestructive: true,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: const Text('Aktifkan SOS'),
+        ),
+      ],
+    );
+
+    if (confirmed == true && mounted) {
+      HapticService.trigger(MekaarHapticIntent.destructive);
+      onPressed();
     }
   }
 
@@ -235,12 +304,13 @@ class _SOSButtonState extends State<SOSButton>
       button: true,
       enabled: widget.onPressed != null,
       liveRegion: true,
+      onTap: widget.onPressed != null ? _handleSemanticActivate : null,
       label: widget.isActive
           ? 'Sesi Darurat SOS Sedang Aktif'
           : 'Tombol Darurat SOS',
       hint: widget.isActive
           ? 'Ketuk untuk melihat status darurat'
-          : 'Tahan ${widget.holdDuration.inSeconds} detik untuk mengirim sinyal darurat ke Guardian dan kontak terdekat',
+          : 'Tahan ${widget.holdDuration.inSeconds} detik atau ketuk melalui pembaca layar untuk mengonfirmasi sinyal darurat',
       child: ConstrainedBox(
         constraints: BoxConstraints(minWidth: targetSize, minHeight: targetSize),
         child: GestureDetector(

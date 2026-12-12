@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:uuid/uuid.dart';
 import '../../core/utils/error_resolver.dart';
 import '../../core/utils/message_preview_resolver.dart';
 import '../../core/widgets/bubbles/bubble_media_helper.dart';
@@ -17,6 +18,7 @@ import '../services/group_key_distribution_service.dart';
 import '../services/group_sender_key_store.dart';
 import '../services/local_message_database.dart';
 import '../services/aegis_shredder_service.dart';
+import '../services/media_compressor.dart';
 import '../services/media_upload_service.dart';
 import '../services/push_notification_service.dart';
 import 'reconnect_policy.dart';
@@ -2527,22 +2529,9 @@ class ChatRepository {
       }
     }
 
-    try {
-      final response = await _supabaseService.client.rpc(
-        'purge_expired_messages',
-      );
-      final serverDeleted = (response as int?) ?? 0;
-      if (serverDeleted > 0 &&
-          localExpiredCount == 0 &&
-          wipedRoomIds.isEmpty) {
-        unawaited(reconnectActiveRoomStreams());
-      }
-      return serverDeleted > wipedRoomIds.length
-          ? serverDeleted
-          : wipedRoomIds.length;
-    } catch (_) {
-      return wipedRoomIds.length;
-    }
+    return wipedRoomIds.length > localExpiredCount
+        ? wipedRoomIds.length
+        : localExpiredCount;
   }
 
   /// Fetch a public profile by id (for display in block list, etc).
@@ -3551,27 +3540,44 @@ class ChatRepository {
     );
   }
 
-  /// Mengunggah foto avatar grup ke storage bucket 'avatars'.
+  /// Mengunggah foto avatar grup ke storage bucket 'avatars' setelah
+  /// selalu melakukan re-encode 512/q82 fail-closed (EX-04).
   Future<String?> uploadGroupAvatar(File imageFile, String roomId) async {
+    File? sanitizedFile;
     try {
       final userId = _supabaseService.currentUserId;
       if (userId == null) return null;
 
-      final bytes = await imageFile.readAsBytes();
-      final ext = imageFile.path.split('.').last.toLowerCase();
-      final filename =
-          'group_${roomId}_${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final fileToUpload = await MediaCompressor.compressImage(
+        imageFile,
+        shredOriginal: false,
+        maxDimension: 512,
+        qualityOverride: 82,
+      );
+      if (fileToUpload.absolute.path != imageFile.absolute.path) {
+        sanitizedFile = fileToUpload;
+      }
+
+      final bytes = await fileToUpload.readAsBytes();
+      final filename = 'group_${const Uuid().v4()}.jpg';
       final path = '$userId/$filename';
 
       await _supabaseService.client.storage.from('avatars').uploadBinary(
             path,
             bytes,
-            fileOptions: const FileOptions(upsert: true),
+            fileOptions: const FileOptions(
+              upsert: true,
+              contentType: 'image/jpeg',
+            ),
           );
 
       return _supabaseService.client.storage.from('avatars').getPublicUrl(path);
     } catch (_) {
       return null;
+    } finally {
+      if (sanitizedFile != null) {
+        await AegisShredderService.instance.shredFile(sanitizedFile.path);
+      }
     }
   }
 }

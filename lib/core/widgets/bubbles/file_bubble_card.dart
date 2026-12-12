@@ -236,7 +236,7 @@ class _FileBubbleCardState extends State<FileBubbleCard> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: resolveBubbleTextStyle(
-                                  color: Colors.amber.shade800,
+                                  color: widget.textColor,
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w600,
                                   fontFamily: widget.fontFamily,
@@ -248,7 +248,7 @@ class _FileBubbleCardState extends State<FileBubbleCard> {
                             Text(
                               meta.formattedFileSize,
                               style: resolveBubbleTextStyle(
-                                color: widget.textColor.withValues(alpha: 0.7),
+                                color: widget.textColor,
                                 fontSize: 11.5,
                                 fontFamily: widget.fontFamily,
                               ),

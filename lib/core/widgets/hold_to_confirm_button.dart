@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:solar_icons/solar_icons.dart';
 import '../constants/colors.dart';
 import '../services/haptic_service.dart';
+import 'mekaar_dialog.dart';
 
 /// Tombol konfirmasi berbasis tahan (Hold-to-Confirm) untuk aksi destruktif atau krusial.
 /// Membutuhkan penahanan terus-menerus selama durasi yang ditentukan sebelum memicu [onTrigger].
@@ -90,6 +91,32 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton>
     _controller.reverse();
   }
 
+  /// Jalur aktivasi aksesibel (TalkBack / VoiceOver / Switch Access) via
+  /// dialog konfirmasi 2 langkah terpusat untuk aksi destruktif/krusial.
+  Future<void> _handleSemanticActivate() async {
+    final confirmed = await MekaarDialog.showConfirmation<bool>(
+      context: context,
+      title: 'Konfirmasi ${widget.label}',
+      message: 'Apakah Anda yakin ingin melanjutkan: ${widget.label}?',
+      isDestructive: true,
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(widget.label),
+        ),
+      ],
+    );
+
+    if (confirmed == true && mounted) {
+      HapticService.trigger(MekaarHapticIntent.success);
+      widget.onTrigger();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final animationsDisabled = MediaQuery.disableAnimationsOf(context);
@@ -99,7 +126,10 @@ class _HoldToConfirmButtonState extends State<HoldToConfirmButton>
 
     return Semantics(
       button: true,
-      hint: 'Tahan ${widget.duration.inSeconds} detik untuk ${widget.label}',
+      label: widget.label,
+      onTap: _handleSemanticActivate,
+      hint:
+          'Tahan ${widget.duration.inSeconds} detik atau ketuk melalui pembaca layar untuk ${widget.label}',
       child: GestureDetector(
         onTapDown: _onTapDown,
         onTapUp: _onTapUp,

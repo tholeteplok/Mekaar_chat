@@ -39,6 +39,9 @@ class _FakeAuthRepository implements AuthRepository {
     if (memberName == #is2faVerified) {
       return Future.value(true);
     }
+    if (memberName == #getProfile) {
+      return Future<Profile?>.value(null);
+    }
     return super.noSuchMethod(invocation);
   }
 }

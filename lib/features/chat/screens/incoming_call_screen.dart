@@ -520,6 +520,9 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                             _effectiveVaultLocked
                                 ? 'Panggilan Masuk'
                                 : widget.callerName,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: isCompact ? 20 : 26,
                               fontWeight: FontWeight.bold,
@@ -571,13 +574,17 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                                 size: 20,
                               ),
                               const SizedBox(width: 8),
-                              Text(
-                                isVideo
-                                    ? 'Panggilan Video Masuk...'
-                                    : 'Panggilan Suara Masuk...',
-                                style: TextStyle(
-                                  fontSize: isCompact ? 14 : 16,
-                                  color: Colors.white70,
+                              Flexible(
+                                child: Text(
+                                  isVideo
+                                      ? 'Panggilan Video Masuk...'
+                                      : 'Panggilan Suara Masuk...',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: isCompact ? 14 : 16,
+                                    color: Colors.white70,
+                                  ),
                                 ),
                               ),
                             ],
@@ -585,6 +592,9 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                           const SizedBox(height: 8),
                           const Text(
                             'Geser ke atas untuk merespons',
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 12,
                               color: Colors.white38,
@@ -600,8 +610,13 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                           child: Semantics(
                             label: 'Tolak panggilan dengan pesan cepat',
                             button: true,
+                            excludeSemantics: true,
+                            onTap: _isResponding
+                                ? null
+                                : _showDeclineWithMessageSheet,
                             child: Tooltip(
                               message: 'Tolak dengan pesan',
+                              excludeFromSemantics: true,
                               child: TextButton.icon(
                                 onPressed: _isResponding
                                     ? null
@@ -651,6 +666,7 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
                               label: 'Terima',
                               icon: SolarIconsBold.phone,
                               color: MekaarColors.safeTeal,
+                              iconColor: MekaarColors.textOnTeal,
                               onTrigger: _acceptCall,
                               disabled: _isResponding,
                             ),
@@ -674,6 +690,7 @@ class _SlideUpCallButton extends StatefulWidget {
   final String label;
   final IconData icon;
   final Color color;
+  final Color? iconColor;
   final VoidCallback onTrigger;
   final bool disabled;
 
@@ -681,6 +698,7 @@ class _SlideUpCallButton extends StatefulWidget {
     required this.label,
     required this.icon,
     required this.color,
+    this.iconColor,
     required this.onTrigger,
     required this.disabled,
   });
@@ -814,7 +832,7 @@ class _SlideUpCallButtonState extends State<_SlideUpCallButton>
                 ),
                 child: Icon(
                   widget.icon,
-                  color: Colors.white,
+                  color: widget.iconColor ?? Colors.white,
                   size: 34,
                 ),
               ),

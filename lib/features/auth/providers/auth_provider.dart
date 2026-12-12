@@ -156,8 +156,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
         case AuthChangeEvent.signedIn:
         case AuthChangeEvent.tokenRefreshed:
         case AuthChangeEvent.userUpdated:
-          if (data.session?.user != null) {
-            state = state.copyWith(user: data.session!.user);
+          final incomingUser = data.session?.user;
+          if (incomingUser != null) {
+            final prevUid = state.user?.id;
+            if (prevUid != null && prevUid != incomingUser.id) {
+              unawaited(
+                _authRepository.clearStaleLocalStateIfUserChanged(
+                  incomingUser.id,
+                ),
+              );
+            }
+            state = state.copyWith(user: incomingUser);
           }
         case AuthChangeEvent.signedOut:
           unawaited(PushNotificationService.syncSessionUnlockMode('master'));
@@ -182,6 +191,10 @@ class AuthNotifier extends StateNotifier<AuthState> {
       final session = Supabase.instance.client.auth.currentSession;
       if (session != null) {
         state = state.copyWith(user: session.user);
+        await _authRepository.clearStaleLocalStateIfUserChanged(
+          session.user.id,
+          isExistingColdSession: true,
+        );
       }
 
       // 2. Baca seluruh data lokal (lockout, unlockMode, isPinSet, cachedProfile) secara paralel (<50ms).
@@ -305,29 +318,29 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
   }
 
-  /// Kirim email reset password. Mengembalikan alamat email teresolusi.
-  Future<String?> sendPasswordReset(String input) async {
+  /// Kirim email reset password melalui Edge Function tanpa oracle email.
+  Future<bool> sendPasswordReset(String input) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
-      final email = await _authRepository.sendPasswordResetEmail(input);
+      await _authRepository.sendPasswordResetEmail(input);
       state = state.copyWith(isLoading: false);
-      return email;
+      return true;
     } catch (e) {
       state = state.copyWith(isLoading: false, error: _translateError(e));
-      return null;
+      return false;
     }
   }
 
-  /// Verifikasi kode OTP pemulihan dan perbarui password pengguna.
+  /// Verifikasi kode OTP pemulihan dan perbarui password pengguna di server.
   Future<bool> confirmPasswordReset({
-    required String email,
+    required String identifier,
     required String token,
     required String newPassword,
   }) async {
     state = state.copyWith(isLoading: true, error: null);
     try {
       await _authRepository.resetPasswordWithOtp(
-        email: email,
+        identifier: identifier,
         token: token,
         newPassword: newPassword,
       );
@@ -537,9 +550,60 @@ class AuthNotifier extends StateNotifier<AuthState> {
     state = AuthState(isLoading: false);
   }
 
+  /// Apakah akun aktif terdeteksi sebagai Google-only (tanpa identitas email/sandi).
+  bool get isGoogleOnlyAccount => _authRepository.isGoogleOnlyAccount(state.user);
+
+  /// Mengambil ID Token Google segar tanpa menukar sesi Supabase aktif (T-E1-4).
+  Future<String?> reauthenticateWithGoogle() =>
+      _authRepository.reauthenticateWithGoogle();
+
+  /// Memeriksa apakah PIN lokal telah disetel untuk [userId] tertentu (mendukung
+  /// verifikasi penghapusan akun pada layar suspensi pasca-signOut).
+  Future<bool> isPinSetForUser(String? userId, {bool failClosed = false}) =>
+      _authRepository.isPinSetForUser(userId: userId, failClosed: failClosed);
+
+  /// Evaluasi fail-closed status PIN Master sebelum penghapusan akun tersuspensi.
+  Future<SuspendedPinGateDecision> evaluateSuspendedDeletePinGate({
+    String? userId,
+    bool? serverHasPin,
+    bool serverHasPinIsFresh = false,
+  }) =>
+      _authRepository.evaluateSuspendedDeletePinGate(
+        userId: userId,
+        serverHasPin: serverHasPin,
+        serverHasPinIsFresh: serverHasPinIsFresh,
+      );
+
   /// Menghapus akun secara permanen di server dan membersihkan seluruh status memori lokal.
-  Future<void> deleteAccount() async {
-    await _authRepository.deleteAccount();
+  Future<void> deleteAccount({required String password}) =>
+      deleteAccountWithVerification(password: password);
+
+  /// Menghapus akun secara permanen dengan re-autentikasi kata sandi atau Google ID Token
+  /// segar (mendukung jalur akun tersuspensi).
+  Future<void> deleteAccountWithVerification({
+    String? password,
+    String? googleIdToken,
+    bool suspendedDeletion = false,
+    String? identifier,
+    String? userId,
+  }) async {
+    if (state.isDecoyActive || state.unlockMode != AuthUnlockMode.master) {
+      throw StateError('Hapus akun hanya dari sesi master');
+    }
+    if (password != null &&
+        password.isNotEmpty &&
+        (googleIdToken == null || googleIdToken.isEmpty) &&
+        !suspendedDeletion) {
+      await _authRepository.deleteAccount(password: password);
+    } else {
+      await _authRepository.deleteAccountWithVerification(
+        password: password,
+        googleIdToken: googleIdToken,
+        suspendedDeletion: suspendedDeletion,
+        identifier: identifier,
+        userId: userId ?? state.user?.id,
+      );
+    }
     unawaited(AegisMemoryGuardService.instance.zeroizeAllKeys());
     unawaited(DatabaseKeyService.instance.clearPinlessMasterVaultUnlock());
     unawaited(DatabaseKeyService.instance.lockVault());
@@ -773,7 +837,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
   /// Memverifikasi PIN yang terikat eksklusif ke mode sesi aktif saat ini
   /// tanpa mengubah global `unlockMode` (mencegah eskalasi/downgrade sesi diam-diam).
-  Future<bool> verifyActiveSessionPin(String pin) async {
+  Future<bool> verifyActiveSessionPin(String pin, {String? userId}) async {
     if (state.isPinLocked) return false;
 
     state = state.copyWith(isLoading: true);
@@ -784,7 +848,9 @@ class AuthNotifier extends StateNotifier<AuthState> {
     } else if (state.isGuestActive) {
       isValid = await _authRepository.validateDecoyPIN(pin);
     } else {
-      isValid = await _authRepository.validatePIN(pin);
+      isValid = userId != null && userId.isNotEmpty
+          ? await _authRepository.validatePinForUser(pin, userId: userId)
+          : await _authRepository.validatePIN(pin);
     }
 
     if (isValid) {
@@ -997,8 +1063,16 @@ class AuthNotifier extends StateNotifier<AuthState> {
       if (msg.contains('too many requests') || msg.contains('rate limit')) {
         return 'Terlalu banyak percobaan login. Tunggu beberapa saat lalu coba lagi.';
       }
+      if (msg.contains('user is banned') || msg.contains('banned')) {
+        return 'Akun Anda telah ditangguhkan oleh administrator.';
+      }
       // Fallback for other AuthException — tampilkan pesan asli
       return e.message.isNotEmpty ? e.message : 'Autentikasi gagal. Coba lagi.';
+    }
+
+    if (lowerError.contains('akun ditangguhkan') ||
+        lowerError.contains('user is banned')) {
+      return errorStr.replaceFirst(RegExp(r'^Exception:\s*'), '');
     }
 
     // String-based matching for non-AuthException errors

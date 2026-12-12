@@ -30,6 +30,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_localizations:
+    sdk: flutter
 
   cupertino_icons: ^1.0.8
 
@@ -89,7 +91,7 @@ dependencies:
 
   # Utilities
   receive_sharing_intent: 1.8.1
-  intl: ^0.19.0
+  intl: any # Versi dikelola otomatis oleh flutter_localizations SDK
   url_launcher: ^6.3.0
   connectivity_plus: ^6.0.3
   device_info_plus: ^10.1.0

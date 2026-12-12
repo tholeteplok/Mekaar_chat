@@ -21,6 +21,7 @@ import '../../../core/constants/media_attachment_limits.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/constants/motion.dart';
 import '../../../data/services/media_compressor.dart';
+import '../../../data/services/media_metadata_stripper.dart';
 import '../../../core/services/haptic_service.dart';
 import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/bubbles/bubble_media_helper.dart';
@@ -70,6 +71,16 @@ class ChatComposer extends ConsumerStatefulWidget {
     String? albumId,
   })?
   onSendMedia;
+  final Future<void> Function(
+    File file,
+    MessageType type, {
+    String? caption,
+    bool? isViewOnce,
+    String? albumId,
+    String? mediaKind,
+    bool preSanitized,
+  })?
+  onSendMediaWithMeta;
   final Future<void> Function({double? latitude, double? longitude})?
   onSendLocation;
   final Future<void> Function(int durationMinutes)? onShareLiveLocation;
@@ -100,6 +111,7 @@ class ChatComposer extends ConsumerStatefulWidget {
     this.editingMessage,
     this.onCancelEdit,
     this.onSendMedia,
+    this.onSendMediaWithMeta,
     this.onSendLocation,
     this.onShareLiveLocation,
     this.mentionCandidates = const [],
@@ -580,14 +592,51 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         path.endsWith('.3gp');
   }
 
+  Future<void> _dispatchMedia(
+    File file,
+    MessageType type, {
+    String? caption,
+    bool? isViewOnce,
+    String? albumId,
+    String? mediaKind,
+    bool preSanitized = false,
+  }) {
+    final metaHandler = widget.onSendMediaWithMeta;
+    if (metaHandler != null) {
+      return metaHandler(
+        file,
+        type,
+        caption: caption,
+        isViewOnce: isViewOnce,
+        albumId: albumId,
+        mediaKind: mediaKind,
+        preSanitized: preSanitized,
+      );
+    }
+    final fallbackHandler = widget.onSendMedia;
+    if (fallbackHandler != null) {
+      return fallbackHandler(
+        file,
+        type,
+        caption: caption,
+        isViewOnce: isViewOnce,
+        albumId: albumId,
+      );
+    }
+    return Future.value();
+  }
+
   Future<void> _pickMediaFromGallery() async {
-    if (widget.onSendMedia == null) return;
+    if (widget.onSendMedia == null && widget.onSendMediaWithMeta == null) {
+      return;
+    }
     try {
       final pickedList = await _picker.pickMultipleMedia(
         limit: MediaAttachmentLimits.maxImagesPerBatch,
         imageQuality: 85,
         maxWidth: 1920,
         maxHeight: 1920,
+        requestFullMetadata: false,
       );
       if (pickedList.isEmpty || !mounted) return;
 
@@ -616,7 +665,7 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         if (mounted) {
           setState(() => _uploadStatusText = 'Mengirim video...');
         }
-        await widget.onSendMedia!(compressed, MessageType.video);
+        await _dispatchMedia(compressed, MessageType.video, preSanitized: true);
         return;
       }
 
@@ -708,13 +757,18 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                 'Mengirim ${i + 1}/${result.files.length}...',
           );
         }
-        await widget.onSendMedia!(
+        await _dispatchMedia(
           result.files[i],
           MessageType.image,
           caption: i == 0 ? result.caption : null,
           isViewOnce: result.files.length == 1 ? result.isViewOnce : false,
           albumId: albumId,
+          preSanitized: true,
         );
+      }
+    } on MediaSanitizationException catch (e) {
+      if (mounted) {
+        MekaarSnackbar.error(context, e.message);
       }
     } catch (_) {
     } finally {
@@ -794,11 +848,31 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                 'Mengirim berkas ${i + 1}/${sendResult.items.length}...',
           );
         }
-        await widget.onSendMedia!(
-          sendResult.items[i].file,
-          MessageType.file,
-          caption: i == 0 ? sendResult.caption : null,
-        );
+        final item = sendResult.items[i];
+        final cap = i == 0 ? sendResult.caption : null;
+        if (sendResult.sendVisualAsMedia && item.isConvertibleImage) {
+          await widget.onSendMedia!(
+            item.file,
+            MessageType.image,
+            caption: cap,
+          );
+        } else if (sendResult.sendVisualAsMedia && item.isConvertibleVideo) {
+          await widget.onSendMedia!(
+            item.file,
+            MessageType.video,
+            caption: cap,
+          );
+        } else {
+          await widget.onSendMedia!(
+            item.file,
+            MessageType.file,
+            caption: cap,
+          );
+        }
+      }
+    } on MediaSanitizationException catch (e) {
+      if (mounted) {
+        MekaarSnackbar.error(context, e.message);
       }
     } catch (e) {
       if (mounted) {
@@ -847,10 +921,14 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         if (mounted) {
           setState(() => _uploadStatusText = 'Mengirim video...');
         }
-        await widget.onSendMedia!(compressed, MessageType.video);
-      } catch (e) {
+        await _dispatchMedia(compressed, MessageType.video, preSanitized: true);
+      } on MediaSanitizationException catch (e) {
         if (mounted) {
-          MekaarSnackbar.error(context, 'Gagal memproses video: $e');
+          MekaarSnackbar.error(context, e.message);
+        }
+      } catch (_) {
+        if (mounted) {
+          MekaarSnackbar.error(context, MediaCompressor.sanitizationFailedMessage);
         }
       } finally {
         if (mounted) setState(() => _isUploading = false);
@@ -876,15 +954,20 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         if (previewResult == null || !mounted) return;
 
         setState(() => _isUploading = true);
-        await widget.onSendMedia!(
+        await _dispatchMedia(
           previewResult.file,
           MessageType.image,
           caption: previewResult.caption,
           isViewOnce: previewResult.isViewOnce,
+          preSanitized: true,
         );
-      } catch (e) {
+      } on MediaSanitizationException catch (e) {
         if (mounted) {
-          MekaarSnackbar.error(context, 'Gagal memproses foto: $e');
+          MekaarSnackbar.error(context, e.message);
+        }
+      } catch (_) {
+        if (mounted) {
+          MekaarSnackbar.error(context, MediaCompressor.sanitizationFailedMessage);
         }
       } finally {
         if (mounted) setState(() => _isUploading = false);
@@ -1139,55 +1222,73 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
   }) {
     return Padding(
       padding: const EdgeInsets.only(right: MekaarSpacing.sm),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        excludeSemantics: true,
+        label: label,
         onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          constraints: const BoxConstraints(minHeight: 32),
-          decoration: BoxDecoration(
-            color: selected
-                ? MekaarColors.primaryOf(context).withValues(alpha: 0.12)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(MekaarRadius.pill),
-            border: Border.all(
-              color: selected
-                  ? MekaarColors.primaryOf(context)
-                  : MekaarColors.borderOf(context),
-            ),
-          ),
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (coverUrl != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    coverUrl,
-                    width: 18,
-                    height: 18,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Icon(
-                      SolarIconsBold.stickerSmileCircle,
-                      size: 16,
-                      color: MekaarColors.textSecondaryOf(context),
-                    ),
+        child: MekaarFocusable(
+          borderRadius: BorderRadius.circular(MekaarRadius.pill),
+          onActivate: onTap,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTap,
+            child: ConstrainedBox(
+            constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+            child: Center(
+              widthFactor: 1.0,
+              heightFactor: 1.0,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                constraints: const BoxConstraints(minHeight: 32),
+                decoration: BoxDecoration(
+                  color: selected
+                      ? MekaarColors.navActiveInkOf(context).withValues(alpha: 0.12)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(MekaarRadius.pill),
+                  border: Border.all(
+                    color: selected
+                        ? MekaarColors.navActiveInkOf(context)
+                        : MekaarColors.borderOf(context),
                   ),
                 ),
-                const SizedBox(width: 6),
-              ],
-              Text(
-                label,
-                style: MekaarTypography.labelMD.copyWith(
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? MekaarColors.primaryOf(context)
-                      : MekaarColors.textSecondaryOf(context),
+                alignment: Alignment.center,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (coverUrl != null) ...[
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: Image.network(
+                          coverUrl,
+                          width: 18,
+                          height: 18,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => Icon(
+                            SolarIconsBold.stickerSmileCircle,
+                            size: 16,
+                            color: MekaarColors.textSecondaryOf(context),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Text(
+                      label,
+                      style: MekaarTypography.labelMD.copyWith(
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected
+                            ? MekaarColors.navActiveInkOf(context)
+                            : MekaarColors.textSecondaryOf(context),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ],
+            ),
           ),
+        ),
         ),
       ),
     );
@@ -1269,16 +1370,42 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                   ),
                 ),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
+                  spacing: 2,
+                  runSpacing: 2,
                   children: _recentEmojis.map((emoji) {
-                    return GestureDetector(
-                      onTap: () {
-                        HapticService.trigger(MekaarHapticIntent.selection);
-                        _saveRecentEmoji(emoji);
-                        _insertAtCursor(emoji);
-                      },
-                      child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                    void insertEmoji() {
+                      HapticService.trigger(MekaarHapticIntent.selection);
+                      _saveRecentEmoji(emoji);
+                      _insertAtCursor(emoji);
+                    }
+
+                    return Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: 'Sisipkan emoji $emoji',
+                      onTap: insertEmoji,
+                      child: MekaarFocusable(
+                        borderRadius: BorderRadius.circular(10),
+                        onActivate: insertEmoji,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: insertEmoji,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            child: Center(
+                              widthFactor: 1.0,
+                              heightFactor: 1.0,
+                              child: Text(
+                                emoji,
+                                style: const TextStyle(fontSize: 26),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     );
                   }).toList(),
                 ),
@@ -1308,16 +1435,42 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                   ),
                 ),
                 Wrap(
-                  spacing: 12,
-                  runSpacing: 10,
+                  spacing: 2,
+                  runSpacing: 2,
                   children: category.emojis.map((emoji) {
-                    return GestureDetector(
-                      onTap: () {
-                        HapticService.trigger(MekaarHapticIntent.selection);
-                        _saveRecentEmoji(emoji);
-                        _insertAtCursor(emoji);
-                      },
-                      child: Text(emoji, style: const TextStyle(fontSize: 26)),
+                    void insertEmoji() {
+                      HapticService.trigger(MekaarHapticIntent.selection);
+                      _saveRecentEmoji(emoji);
+                      _insertAtCursor(emoji);
+                    }
+
+                    return Semantics(
+                      button: true,
+                      excludeSemantics: true,
+                      label: 'Sisipkan emoji $emoji',
+                      onTap: insertEmoji,
+                      child: MekaarFocusable(
+                        borderRadius: BorderRadius.circular(10),
+                        onActivate: insertEmoji,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: insertEmoji,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            child: Center(
+                              widthFactor: 1.0,
+                              heightFactor: 1.0,
+                              child: Text(
+                                emoji,
+                                style: const TextStyle(fontSize: 26),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                     );
                   }).toList(),
                 ),
@@ -1376,36 +1529,48 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
       itemCount: items.length,
       itemBuilder: (context, index) {
         final item = items[index];
-        return GestureDetector(
-          onTap: () async {
-            HapticService.trigger(MekaarHapticIntent.selection);
-            final file = await service.resolveLocalFile(item.shortcode);
-            if (!mounted) return;
-            if (file == null) {
-              // File lokal hilang (mis. dibersihkan OS): minta unduh ulang.
-              await ref
-                  .read(installedPacksProvider.notifier)
-                  .install(pack.slug);
-              return;
-            }
-            _insertAtCursor(':${item.shortcode}:');
-          },
-          child: FutureBuilder<File?>(
-            future: service.resolveLocalFile(item.shortcode),
-            builder: (context, snap) {
-              final file = snap.data;
-              if (file == null) {
-                return ColoredBox(
-                  color: MekaarColors.surface2Of(context),
-                  child: Icon(
-                    SolarIconsBold.stickerSmileCircle,
-                    size: 22,
-                    color: MekaarColors.textMutedOf(context),
-                  ),
-                );
-              }
-              return Image.file(file, fit: BoxFit.contain);
-            },
+        Future<void> insertCustomEmoji() async {
+          HapticService.trigger(MekaarHapticIntent.selection);
+          final file = await service.resolveLocalFile(item.shortcode);
+          if (!mounted) return;
+          if (file == null) {
+            // File lokal hilang (mis. dibersihkan OS): minta unduh ulang.
+            await ref
+                .read(installedPacksProvider.notifier)
+                .install(pack.slug);
+            return;
+          }
+          _insertAtCursor(':${item.shortcode}:');
+        }
+
+        return Semantics(
+          button: true,
+          excludeSemantics: true,
+          label: 'Sisipkan stiker ${item.shortcode}',
+          onTap: insertCustomEmoji,
+          child: MekaarFocusable(
+            borderRadius: BorderRadius.circular(10),
+            onActivate: insertCustomEmoji,
+            child: GestureDetector(
+              onTap: insertCustomEmoji,
+              child: FutureBuilder<File?>(
+                future: service.resolveLocalFile(item.shortcode),
+                builder: (context, snap) {
+                  final file = snap.data;
+                  if (file == null) {
+                    return ColoredBox(
+                      color: MekaarColors.surface2Of(context),
+                      child: Icon(
+                        SolarIconsBold.stickerSmileCircle,
+                        size: 22,
+                        color: MekaarColors.textMutedOf(context),
+                      ),
+                    );
+                  }
+                  return Image.file(file, fit: BoxFit.contain);
+                },
+              ),
+            ),
           ),
         );
       },
@@ -1429,7 +1594,10 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
   Future<void> _handleKeyboardContentInserted(
     KeyboardInsertedContent content,
   ) async {
-    if (!widget.enabled || widget.onSendMedia == null) return;
+    if (!widget.enabled ||
+        (widget.onSendMedia == null && widget.onSendMediaWithMeta == null)) {
+      return;
+    }
 
     try {
       setState(() => _isUploading = true);
@@ -1457,17 +1625,49 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
         return;
       }
 
-      final ext = content.mimeType.contains('gif')
-          ? 'gif'
-          : (content.mimeType.contains('webp') ? 'webp' : 'png');
-
+      final mime = content.mimeType.toLowerCase();
       final tempDir = await getTemporaryDirectory();
-      final tempFile = File(
-        '${tempDir.path}/gboard_${DateTime.now().millisecondsSinceEpoch}.$ext',
-      );
-      await tempFile.writeAsBytes(bytes);
+      final stamp = DateTime.now().millisecondsSinceEpoch;
 
-      await widget.onSendMedia!(tempFile, MessageType.image, isViewOnce: false);
+      if (MediaMetadataStripper.isJpeg(bytes) ||
+          mime.contains('jpeg') ||
+          mime.contains('jpg')) {
+        final strippedJpeg = MediaMetadataStripper.stripJpeg(bytes);
+        final rawTemp = File('${tempDir.path}/kb_photo_$stamp.jpg');
+        await rawTemp.writeAsBytes(strippedJpeg);
+        final sanitizedFile = await MediaCompressor.compressImage(
+          rawTemp,
+          shredOriginal: true,
+        );
+        await _dispatchMedia(
+          sanitizedFile,
+          MessageType.image,
+          isViewOnce: false,
+          preSanitized: true,
+        );
+        return;
+      }
+
+      final sanitized = MediaMetadataStripper.stripKeyboardMedia(bytes);
+      final isGif = MediaMetadataStripper.isGif(bytes) || mime.contains('gif');
+      final isWebp =
+          MediaMetadataStripper.isWebp(bytes) || mime.contains('webp');
+      final ext = isGif ? 'gif' : (isWebp ? 'webp' : 'png');
+      final kind = isGif ? 'gif' : 'sticker';
+
+      final tempFile = File('${tempDir.path}/gboard_$stamp.$ext');
+      await tempFile.writeAsBytes(sanitized);
+
+      await _dispatchMedia(
+        tempFile,
+        MessageType.image,
+        isViewOnce: false,
+        mediaKind: kind,
+      );
+    } on MediaSanitizationException catch (e) {
+      if (mounted) {
+        MekaarSnackbar.error(context, e.message);
+      }
     } catch (e) {
       if (mounted) {
         MekaarSnackbar.error(
@@ -2075,7 +2275,9 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                       ),
                       Semantics(
                         button: true,
+                        excludeSemantics: true,
                         label: 'Batal edit',
+                        onTap: widget.onCancelEdit,
                         child: InkWell(
                           onTap: widget.onCancelEdit,
                           borderRadius: BorderRadius.circular(MekaarRadius.pill),
@@ -2146,44 +2348,47 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                   children: [
                     // ──── Container 1 (Kiri & Tengah): Kapsul Kaca / Panel Komik [ 😀 Emoji | Input Teks | 📎 Lampiran ] ────
                     Expanded(
-                      child: isComic
-                          ? Container(
-                              constraints: const BoxConstraints(
-                                minHeight: 48,
-                                maxHeight: 130,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 0,
-                              ),
-                              decoration: ComicPanelDecoration.panel(
-                                backgroundColor: comicPalette!.incomingBg,
-                                borderColor: comicPalette.mastheadBorder,
-                                shadowColor: comicPalette.hardShadow,
-                                borderWidth: MekaarComicMetrics.borderWidth,
-                                borderRadius: BorderRadius.circular(
-                                  MekaarComicMetrics.panelRadius,
+                      child: () {
+                        final textScale = MediaQuery.textScalerOf(
+                          context,
+                        ).scale(1.0).clamp(1.0, 2.5);
+                        final inputBoxConstraints = BoxConstraints(
+                          minHeight: 48,
+                          maxHeight: 130.0 * textScale,
+                        );
+                        return isComic
+                            ? Container(
+                                constraints: inputBoxConstraints,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 0,
                                 ),
-                                shadowOffset:
-                                    MekaarComicMetrics.smallShadowOffset,
-                              ),
-                              child: inputRow,
-                            )
-                          : MekaarGlassBlurContainer(
-                              isFloating: true,
-                              constraints: const BoxConstraints(
-                                minHeight: 48,
-                                maxHeight: 130,
-                              ),
-                              borderRadius: BorderRadius.circular(24),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 0,
-                              ),
-                              border: glassBorder,
-                              customColor: glassBg,
-                              child: inputRow,
-                            ),
+                                decoration: ComicPanelDecoration.panel(
+                                  backgroundColor: comicPalette!.incomingBg,
+                                  borderColor: comicPalette.mastheadBorder,
+                                  shadowColor: comicPalette.hardShadow,
+                                  borderWidth: MekaarComicMetrics.borderWidth,
+                                  borderRadius: BorderRadius.circular(
+                                    MekaarComicMetrics.panelRadius,
+                                  ),
+                                  shadowOffset:
+                                      MekaarComicMetrics.smallShadowOffset,
+                                ),
+                                child: inputRow,
+                              )
+                            : MekaarGlassBlurContainer(
+                                isFloating: true,
+                                constraints: inputBoxConstraints,
+                                borderRadius: BorderRadius.circular(24),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                  vertical: 0,
+                                ),
+                                border: glassBorder,
+                                customColor: glassBg,
+                                child: inputRow,
+                              );
+                      }(),
                     ),
 
                     const SizedBox(width: 8),
@@ -2195,68 +2400,75 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                         if (!_hasText && !_isEditMode && !_isVoiceSessionActive)
                           Semantics(
                             button: true,
+                            excludeSemantics: true,
                             label: _quickActionMode == QuickActionMode.mic
                                 ? 'Beralih ke kamera'
                                 : 'Beralih ke mikrofon',
-                            child: GestureDetector(
-                              behavior: HitTestBehavior.opaque,
-                              onTap: _toggleQuickActionMode,
-                              child: Container(
-                                margin: const EdgeInsets.only(bottom: 4),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 5,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color:
-                                      (Theme.of(context).brightness ==
-                                          Brightness.dark)
-                                      ? Colors.black.withValues(alpha: 0.5)
-                                      : Colors.white.withValues(alpha: 0.85),
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: primaryAccent.withValues(
-                                      alpha: 0.35,
-                                    ),
-                                    width: 0.8,
+                            onTap: _toggleQuickActionMode,
+                            child: MekaarFocusable(
+                              borderRadius: BorderRadius.circular(10),
+                              onActivate: _toggleQuickActionMode,
+                              child: GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: _toggleQuickActionMode,
+                                child: Container(
+                                  margin: const EdgeInsets.only(bottom: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 5,
+                                    vertical: 2,
                                   ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: Colors.black.withValues(
-                                        alpha:
-                                            (Theme.of(context).brightness ==
-                                                Brightness.dark)
-                                            ? 0.3
-                                            : 0.08,
+                                  decoration: BoxDecoration(
+                                    color:
+                                        (Theme.of(context).brightness ==
+                                            Brightness.dark)
+                                        ? Colors.black.withValues(alpha: 0.5)
+                                        : Colors.white.withValues(alpha: 0.85),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: primaryAccent.withValues(
+                                        alpha: 0.35,
                                       ),
-                                      blurRadius: 4,
-                                      offset: const Offset(0, 1),
+                                      width: 0.8,
                                     ),
-                                  ],
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      _quickActionMode == QuickActionMode.mic
-                                          ? SolarIconsOutline.camera
-                                          : SolarIconsOutline.microphone,
-                                      size: 11,
-                                      color: primaryAccent,
-                                    ),
-                                    const SizedBox(width: 1),
-                                    Icon(
-                                      SolarIconsOutline.altArrowUp,
-                                      size: 9,
-                                      color: primaryAccent,
-                                    ),
-                                  ],
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha:
+                                              (Theme.of(context).brightness ==
+                                                  Brightness.dark)
+                                              ? 0.3
+                                              : 0.08,
+                                        ),
+                                        blurRadius: 4,
+                                        offset: const Offset(0, 1),
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _quickActionMode == QuickActionMode.mic
+                                            ? SolarIconsOutline.camera
+                                            : SolarIconsOutline.microphone,
+                                        size: 11,
+                                        color: primaryAccent,
+                                      ),
+                                      const SizedBox(width: 1),
+                                      Icon(
+                                        SolarIconsOutline.altArrowUp,
+                                        size: 9,
+                                        color: primaryAccent,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
                         Semantics(
                           button: true,
+                          excludeSemantics: true,
                           label: _isEditMode
                               ? 'Simpan edit'
                               : (_hasText
@@ -2264,6 +2476,13 @@ class ChatComposerState extends ConsumerState<ChatComposer> {
                                     : (_quickActionMode == QuickActionMode.mic
                                           ? 'Rekam suara'
                                           : 'Buka kamera')),
+                          onTap: !widget.enabled
+                              ? null
+                              : (_isEditMode || _hasText
+                                    ? _handleSend
+                                    : (_quickActionMode == QuickActionMode.mic
+                                          ? _startRecording
+                                          : _openUnifiedCamera)),
                           child: GestureDetector(
                             onVerticalDragStart:
                                 !widget.enabled || _hasText || _isEditMode
@@ -2420,8 +2639,18 @@ class _BlinkingDotState extends State<_BlinkingDot>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(vsync: this, duration: MekaarMotion.loop)
-      ..repeat(reverse: true);
+    _controller = AnimationController(vsync: this, duration: MekaarMotion.loop);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _controller.stop();
+      _controller.value = 1.0;
+    } else if (!_controller.isAnimating) {
+      _controller.repeat(reverse: true);
+    }
   }
 
   @override

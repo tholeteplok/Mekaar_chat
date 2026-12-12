@@ -112,16 +112,60 @@ Future<void> _initializeSecondaryServices() async {
     // 1. Inisialisasi Deep Link Service secara independen
     () async {
       try {
-        await DeepLinkService.initialize();
-
+        // PM-04: Pasang listener passwordRecovery SEBELUM DeepLinkService.initialize()
+        // agar event cold-start dari getInitialLink() tidak terlewat.
         Supabase.instance.client.auth.onAuthStateChange.listen((data) {
           if (data.event == AuthChangeEvent.passwordRecovery) {
             final context = AppNavigator.currentContext;
-            if (context != null && context.mounted) {
-              Navigator.pushNamed(context, AppRoutes.newPassword);
+            if (context == null || !context.mounted) {
+              DeepLinkService.markPendingPasswordRecovery();
+              return;
+            }
+
+            var isDuress = false;
+            var isGuestOrDecoy = false;
+            var isVaultLocked = false;
+            var isCallActive = false;
+
+            try {
+              final container = ProviderScope.containerOf(context, listen: false);
+              final authState = container.read(authProvider);
+              isDuress = authState.isDuressActive;
+              isGuestOrDecoy =
+                  authState.isGuestActive && !authState.isDuressActive;
+              final autoLock = container.read(autoLockControllerProvider);
+              isVaultLocked = autoLock.isAppLockedWithContainer(container);
+              final callOverlay = container.read(activeCallOverlayProvider);
+              final activeCallId = container.read(activeCallIdProvider);
+              isCallActive = callOverlay.hasActiveSession ||
+                  (activeCallId != null && activeCallId.isNotEmpty) ||
+                  AppNavigator.currentRouteName == AppRoutes.call;
+            } catch (_) {
+              isVaultLocked = true;
+            }
+
+            final decision = DeepLinkService.evaluateRecoveryNavigation(
+              isDuress: isDuress,
+              isGuestOrDecoy: isGuestOrDecoy,
+              isVaultLocked: isVaultLocked,
+              isCallActive: isCallActive,
+              isNavigatorReady: true,
+              alreadyOnNewPassword:
+                  AppNavigator.currentRouteName == AppRoutes.newPassword,
+            );
+
+            switch (decision) {
+              case RecoveryGateDecision.navigateNow:
+                Navigator.pushNamed(context, AppRoutes.newPassword);
+              case RecoveryGateDecision.queuePending:
+                DeepLinkService.markPendingPasswordRecovery();
+              case RecoveryGateDecision.rejectSilent:
+                break;
             }
           }
         });
+
+        await DeepLinkService.initialize();
       } catch (e) {
         logger.w('DeepLinkService initialization non-fatal error: $e');
       }

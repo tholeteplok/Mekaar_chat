@@ -132,7 +132,12 @@ class _MekaarLiveLocationBannerState extends State<MekaarLiveLocationBanner> {
                 const SizedBox(width: MekaarSpacing.xs),
                 Semantics(
                   button: true,
+                  excludeSemantics: true,
                   label: 'Hentikan berbagi lokasi live',
+                  onTap: () {
+                    HapticService.trigger(MekaarHapticIntent.warning);
+                    widget.onStop!();
+                  },
                   child: InkWell(
                     borderRadius: BorderRadius.circular(MekaarRadius.pill),
                     onTap: () {

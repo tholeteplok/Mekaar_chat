@@ -10,6 +10,7 @@ import '../../../core/constants/strings.dart';
 import '../../../core/constants/typography.dart';
 import '../../../core/routes/app_routes.dart';
 import '../../../core/utils/error_resolver.dart';
+import '../../../core/widgets/animations.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/bubbles/full_screen_image_viewer.dart';
 import '../../../core/widgets/custom_card.dart';
@@ -312,13 +313,75 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       context,
       title: MekaarCopy.deleteAccountPinTitle,
       subtitle: MekaarCopy.deleteAccountPinSubtitle,
+      allowDuress: false,
+      allowDecoy: false,
+      bindToActiveSession: true,
     );
 
-    if (!pinVerified || !mounted) return;
+    if (!pinVerified || !mounted || ref.read(authProvider).isDecoyActive) {
+      return;
+    }
+
+    final authNotifier = ref.read(authProvider.notifier);
+    if (authNotifier.isGoogleOnlyAccount) {
+      final confirmGoogle = await MekaarDialog.showConfirmation<bool>(
+        context: context,
+        title: MekaarCopy.deleteAccountGoogleTitle,
+        message: MekaarCopy.deleteAccountGoogleMessage,
+        isDestructive: true,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: MekaarColors.sosDeep,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text(MekaarCopy.deleteAccountGoogleAction),
+          ),
+        ],
+      );
+
+      if (confirmGoogle != true || !mounted) return;
+
+      try {
+        final googleIdToken = await authNotifier.reauthenticateWithGoogle();
+        if (googleIdToken == null || googleIdToken.isEmpty || !mounted) {
+          return;
+        }
+        final nav = Navigator.of(context);
+        await authNotifier.deleteAccountWithVerification(
+          googleIdToken: googleIdToken,
+        );
+        nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
+      } catch (e) {
+        if (mounted) {
+          MekaarSnackbar.error(
+            context,
+            'Gagal menghapus akun: ${ErrorResolver.resolve(e)}',
+          );
+        }
+      }
+      return;
+    }
+
+    final password = await MekaarDialog.showPasswordPrompt(
+      context: context,
+      title: MekaarCopy.deleteAccountPasswordTitle,
+      message: MekaarCopy.deleteAccountPasswordMessage,
+      hintText: MekaarCopy.deleteAccountPasswordHint,
+      confirmLabel: MekaarCopy.deleteAccountPasswordAction,
+      isDestructive: true,
+    );
+
+    if (password == null || password.isEmpty || !mounted) return;
 
     try {
       final nav = Navigator.of(context);
-      await ref.read(authProvider.notifier).deleteAccount();
+      await authNotifier.deleteAccount(password: password);
       nav.pushNamedAndRemoveUntil(AppRoutes.login, (route) => false);
     } catch (e) {
       if (mounted) {
@@ -434,37 +497,48 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                     Center(
                       child: Column(
                         children: [
-                          GestureDetector(
-                            onTap: _isUploadingAvatar
-                                ? null
-                                : _openFullAvatar,
-                            child: Stack(
-                              alignment: Alignment.bottomRight,
-                              children: [
-                                Avatar(
-                                  initial: userName,
-                                  imageUrl: profile?.avatarUrl,
-                                  size: 168,
-                                  heroTag: 'profile_full_avatar',
+                          Semantics(
+                            button: !_isUploadingAvatar,
+                            excludeSemantics: !_isUploadingAvatar,
+                            label: 'Lihat foto profil ukuran penuh',
+                            onTap: _isUploadingAvatar ? null : _openFullAvatar,
+                            child: MekaarFocusable(
+                              enabled: !_isUploadingAvatar,
+                              borderRadius: BorderRadius.circular(999),
+                              onActivate: _openFullAvatar,
+                              child: GestureDetector(
+                                onTap: _isUploadingAvatar
+                                    ? null
+                                    : _openFullAvatar,
+                                child: Stack(
+                                  alignment: Alignment.bottomRight,
+                                  children: [
+                                    Avatar(
+                                      initial: userName,
+                                      imageUrl: profile?.avatarUrl,
+                                      size: 168,
+                                      heroTag: 'profile_full_avatar',
+                                    ),
+                                    if (_isUploadingAvatar)
+                                      Container(
+                                        width: 168,
+                                        height: 168,
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.5,
+                                          ),
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Center(
+                                          child: CircularProgressIndicator(
+                                            color: Colors.white,
+                                            strokeWidth: 2.5,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
-                                if (_isUploadingAvatar)
-                                  Container(
-                                    width: 168,
-                                    height: 168,
-                                    decoration: BoxDecoration(
-                                      color: Colors.black.withValues(
-                                        alpha: 0.5,
-                                      ),
-                                      shape: BoxShape.circle,
-                                    ),
-                                    child: const Center(
-                                      child: CircularProgressIndicator(
-                                        color: Colors.white,
-                                        strokeWidth: 2.5,
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                              ),
                             ),
                           ),
                           const SizedBox(height: 12),
