@@ -119,6 +119,7 @@ class PasswordChangeAlertListener {
 
     final handledSet = <String>{
       ..._handledSecurityEventMarkers,
+      ..._inFlightSecurityEventMarkers,
       if (lastSeen != null && lastSeen.isNotEmpty) lastSeen,
       ?_lastHandledSecurityEventMarker,
     };
@@ -130,24 +131,50 @@ class PasswordChangeAlertListener {
       handledMarkers: handledSet,
     );
 
-    if (kind == SecurityAlertKind.passwordChanged) {
-      _lastHandledSecurityEventMarker = remoteEvent;
-      _handledSecurityEventMarkers.add(remoteEvent);
-      await _persistLastSeenSecurityEvent(userId, remoteEvent);
-      if (_triggerSecurityAlertOverride != null) {
-        await _triggerSecurityAlertOverride();
-      } else {
-        await _triggerSecurityAlert();
+    if (kind != null) {
+      await _dispatchSecurityAlertOnce(
+        kind: kind,
+        userId: userId,
+        marker: remoteEvent,
+      );
+    }
+  }
+
+  Future<void> _dispatchSecurityAlertOnce({
+    required SecurityAlertKind kind,
+    required String? userId,
+    required String marker,
+  }) async {
+    if (_disposed ||
+        _inFlightSecurityEventMarkers.contains(marker) ||
+        _handledSecurityEventMarkers.contains(marker) ||
+        _lastHandledSecurityEventMarker == marker) {
+      return;
+    }
+
+    _inFlightSecurityEventMarkers.add(marker);
+    try {
+      // T-4 (c): Tampilkan alert TERLEBIH DAHULU; hanya persist last-seen & tandai handled
+      // setelah penyajian alert berhasil agar kegagalan pra-tampil tidak menghilangkan alert permanen.
+      if (kind == SecurityAlertKind.passwordChanged) {
+        if (_triggerSecurityAlertOverride != null) {
+          await _triggerSecurityAlertOverride();
+        } else {
+          await _triggerSecurityAlert();
+        }
+      } else if (kind == SecurityAlertKind.e2eeIdentityReset) {
+        if (_triggerE2eeResetAlertOverride != null) {
+          await _triggerE2eeResetAlertOverride(marker);
+        } else {
+          await _triggerE2eeResetAlert();
+        }
       }
-    } else if (kind == SecurityAlertKind.e2eeIdentityReset) {
-      _lastHandledSecurityEventMarker = remoteEvent;
-      _handledSecurityEventMarkers.add(remoteEvent);
-      await _persistLastSeenSecurityEvent(userId, remoteEvent);
-      if (_triggerE2eeResetAlertOverride != null) {
-        await _triggerE2eeResetAlertOverride(remoteEvent);
-      } else {
-        await _triggerE2eeResetAlert();
-      }
+
+      _lastHandledSecurityEventMarker = marker;
+      _handledSecurityEventMarkers.add(marker);
+      await _persistLastSeenSecurityEvent(userId, marker);
+    } finally {
+      _inFlightSecurityEventMarkers.remove(marker);
     }
   }
 
@@ -173,6 +200,7 @@ class PasswordChangeAlertListener {
   bool _suspensionEnforced = false;
   String? _lastHandledSecurityEventMarker;
   final Set<String> _handledSecurityEventMarkers = <String>{};
+  final Set<String> _inFlightSecurityEventMarkers = <String>{};
   Timer? _sosRecheckTimer;
   String? _pendingSuspensionReason;
   String? _pendingSuspensionAt;
@@ -316,6 +344,7 @@ class PasswordChangeAlertListener {
 
     final handledSet = <String>{
       ..._handledSecurityEventMarkers,
+      ..._inFlightSecurityEventMarkers,
       ?_lastHandledSecurityEventMarker,
     };
 
@@ -329,25 +358,12 @@ class PasswordChangeAlertListener {
     final targetUserId =
         (newRecord['id'] as String?) ?? _ref?.read(supabaseServiceProvider).currentUserId;
 
-    if (kind == SecurityAlertKind.passwordChanged && newEvent != null) {
-      _lastHandledSecurityEventMarker = newEvent;
-      _handledSecurityEventMarkers.add(newEvent);
-      await _persistLastSeenSecurityEvent(targetUserId, newEvent);
-      if (_triggerSecurityAlertOverride != null) {
-        await _triggerSecurityAlertOverride();
-      } else {
-        await _triggerSecurityAlert();
-      }
-    } else if (kind == SecurityAlertKind.e2eeIdentityReset &&
-        newEvent != null) {
-      _lastHandledSecurityEventMarker = newEvent;
-      _handledSecurityEventMarkers.add(newEvent);
-      await _persistLastSeenSecurityEvent(targetUserId, newEvent);
-      if (_triggerE2eeResetAlertOverride != null) {
-        await _triggerE2eeResetAlertOverride(newEvent);
-      } else {
-        await _triggerE2eeResetAlert();
-      }
+    if (kind != null && newEvent != null) {
+      await _dispatchSecurityAlertOnce(
+        kind: kind,
+        userId: targetUserId,
+        marker: newEvent,
+      );
     }
   }
 

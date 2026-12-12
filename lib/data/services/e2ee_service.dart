@@ -256,14 +256,14 @@ class E2eeService {
   }
 
   /// Reset identitas E2EE secara sadar (user memilih ini karena lupa PIN).
-  /// Urutan fail-closed (T-E1-5):
-  /// 1. Daftarkan & tulis penanda `E2EE_IDENTITY_RESET:<uuid>` ke
-  ///    `profiles.last_security_event` TERLEBIH DAHULU lalu verifikasi
-  ///    hasil update `.select().maybeSingle()` (bila 0 baris / gagal / tidak
-  ///    cocok, batalkan reset agar backup & kunci lokal lama tidak hilang).
-  /// 2. Reset Ed25519 & X25519 lokal lalu publikasikan kunci publik baru.
-  /// 3. Kosongkan backup lama di server (`e2ee_key_backup = null`) dengan
-  ///    verifikasi baris kembali.
+  /// Urutan fail-closed (T-E1-5, T-4):
+  /// 1. Daftarkan & tulis penanda `E2EE_IDENTITY_RESET:<uuid>` sekaligus kosongkan
+  ///    `e2ee_key_backup = null` ke server, lalu verifikasi hasil update
+  ///    `.select('id, last_security_event, e2ee_key_backup').maybeSingle()`.
+  ///    Bila 0 baris / gagal / salah satu nilai tidak cocok, batalkan total
+  ///    TANPA menyentuh kunci lokal maupun backup.
+  /// 2. Hanya sesudah kedua kondisi server terverifikasi, hapus kunci lokal
+  ///    lama, reset identitas grup, dan terbitkan pasangan kunci baru.
   Future<void> forceResetIdentity({
     @visibleForTesting String? userIdForTest,
     @visibleForTesting
@@ -299,15 +299,22 @@ class E2eeService {
               .maybeSingle();
         };
 
-    final markerRow = await patchFn(userId, {'last_security_event': eventMarker});
-    if (markerRow == null ||
-        markerRow['last_security_event'] != eventMarker) {
+    // 1. Verifikasi KEDUA mutasi server (penanda reset DAN pengosongan backup)
+    //    SEBELUM destruksi kunci lokal apa pun dijalankan.
+    final serverRow = await patchFn(userId, {
+      'last_security_event': eventMarker,
+      'e2ee_key_backup': null,
+    });
+    if (serverRow == null ||
+        serverRow['last_security_event'] != eventMarker ||
+        !serverRow.containsKey('e2ee_key_backup') ||
+        serverRow['e2ee_key_backup'] != null) {
       throw StateError(
-        'Penulisan penanda reset keamanan mengembalikan 0 baris atau tidak cocok. Reset identitas dibatalkan agar kunci dan backup lama tetap utuh.',
+        'Penulisan penanda reset keamanan atau pengosongan backup mengembalikan 0 baris atau tidak cocok. Reset identitas dibatalkan agar kunci dan backup lama tetap utuh.',
       );
     }
 
-    // Hapus kunci lokal lama (jika ada) hanya setelah penanda event terverifikasi di server
+    // 2. Hapus kunci lokal lama (jika ada) hanya setelah penanda + pengosongan backup terverifikasi di server
     if (deleteLocalKeyForTest != null) {
       await deleteLocalKeyForTest(userId);
     } else {
@@ -334,14 +341,6 @@ class E2eeService {
       await publishIdentityForTest(userId);
     } else {
       await _generateAndPublishIdentity(userId, rethrowOnFailure: true);
-    }
-
-    // Hapus backup lama di server & verifikasi baris benar-benar terbarui
-    final backupRow = await patchFn(userId, {'e2ee_key_backup': null});
-    if (backupRow == null || backupRow['e2ee_key_backup'] != null) {
-      throw StateError(
-        'Pengosongan e2ee_key_backup mengembalikan 0 baris atau gagal terverifikasi.',
-      );
     }
   }
 

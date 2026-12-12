@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:mekaar_chat/data/models/user_model.dart';
 import 'package:mekaar_chat/data/services/e2ee_service.dart';
 import 'package:mekaar_chat/features/auth/providers/password_change_alert_listener.dart';
+import 'package:mekaar_chat/features/auth/screens/new_password_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,15 +26,13 @@ void main() {
         var keyDeleted = false;
         var groupReset = false;
         var identityPublished = false;
-        var backupClearCalled = false;
+        Map<String, dynamic>? seenPatch;
 
         await expectLater(
           E2eeService.instance.forceResetIdentity(
             userIdForTest: uid,
             profilePatchForTest: (userId, patch) async {
-              if (patch.containsKey('e2ee_key_backup')) {
-                backupClearCalled = true;
-              }
+              seenPatch = patch;
               // Simulasi RLS menolak / 0 baris ter-update (.maybeSingle() -> null)
               return null;
             },
@@ -50,10 +49,12 @@ void main() {
           throwsStateError,
         );
 
+        expect(seenPatch?.containsKey('last_security_event'), isTrue);
+        expect(seenPatch?.containsKey('e2ee_key_backup'), isTrue);
+        expect(seenPatch?['e2ee_key_backup'], isNull);
         expect(keyDeleted, isFalse);
         expect(groupReset, isFalse);
         expect(identityPublished, isFalse);
-        expect(backupClearCalled, isFalse);
       },
     );
 
@@ -78,28 +79,36 @@ void main() {
         );
         expect(keyDeleted, isFalse);
 
-        // Kasus berhasil mencatat penanda, namun pengosongan backup mengembalikan 0 baris
+        // Kontra-contoh cbc2067 (T-4a): penanda tercatat tetapi pengosongan e2ee_key_backup
+        // gagal / 0 baris / tidak null -> WAJIB batal TOTAL dengan NOL destruksi kunci lokal
+        keyDeleted = false;
+        var groupReset = false;
+        var identityPublished = false;
         await expectLater(
           E2eeService.instance.forceResetIdentity(
             userIdForTest: uid,
-            profilePatchForTest: (_, patch) async {
-              if (patch.containsKey('last_security_event')) {
-                return patch;
-              }
-              return null;
+            profilePatchForTest: (_, patch) async => {
+              'id': uid,
+              'last_security_event': patch['last_security_event'],
+              // Simulasikan e2ee_key_backup tetap non-null (gagal terhapus di server)
+              'e2ee_key_backup': 'STILL_PRESENT_BACKUP',
             },
             deleteLocalKeyForTest: (_) async => keyDeleted = true,
-            resetGroupIdentityForTest: (_) async {},
-            publishIdentityForTest: (_) async {},
+            resetGroupIdentityForTest: (_) async => groupReset = true,
+            publishIdentityForTest: (_) async => identityPublished = true,
           ),
           throwsStateError,
         );
-        expect(keyDeleted, isTrue);
+        expect(keyDeleted, isFalse);
+        expect(groupReset, isFalse);
+        expect(identityPublished, isFalse);
 
-        // Kasus sukses penuh
+        // Kasus sukses penuh (marker + backup null terverifikasi sebelum destruksi lokal)
+        final steps = <String>[];
         await E2eeService.instance.forceResetIdentity(
           userIdForTest: uid,
           profilePatchForTest: (_, patch) async {
+            steps.add('server_verified');
             if (patch.containsKey('e2ee_key_backup') &&
                 patch['e2ee_key_backup'] == null) {
               backupClearedVerified = true;
@@ -110,11 +119,15 @@ void main() {
               'e2ee_key_backup': null,
             };
           },
-          deleteLocalKeyForTest: (_) async {},
-          resetGroupIdentityForTest: (_) async {},
-          publishIdentityForTest: (_) async {},
+          deleteLocalKeyForTest: (_) async => steps.add('delete_local'),
+          resetGroupIdentityForTest: (_) async => steps.add('reset_group'),
+          publishIdentityForTest: (_) async => steps.add('publish_new'),
         );
         expect(backupClearedVerified, isTrue);
+        expect(
+          steps,
+          ['server_verified', 'delete_local', 'reset_group', 'publish_new'],
+        );
       },
     );
 
@@ -248,5 +261,96 @@ void main() {
       expect(e2eeService, contains(".select('id, last_security_event, e2ee_key_backup')"));
       expect(e2eeService, contains('.maybeSingle()'));
     });
+
+    test(
+      'T-4 (b): update PASSWORD_CHANGED 0-baris atau nilai tak cocok menolak dengan StateError (bukan ditelan)',
+      () async {
+        await expectLater(
+          NewPasswordScreen.persistVerifiedPasswordChangedMarker(
+            userId: uid,
+            eventMarker: 'PASSWORD_CHANGED:1001',
+            patchFn: (_, _) async => null,
+          ),
+          throwsStateError,
+        );
+
+        await expectLater(
+          NewPasswordScreen.persistVerifiedPasswordChangedMarker(
+            userId: uid,
+            eventMarker: 'PASSWORD_CHANGED:1002',
+            patchFn: (_, _) async => {'last_security_event': 'STALE'},
+          ),
+          throwsStateError,
+        );
+
+        await NewPasswordScreen.persistVerifiedPasswordChangedMarker(
+          userId: uid,
+          eventMarker: 'PASSWORD_CHANGED:1003',
+          patchFn: (_, m) async => {'last_security_event': m},
+        );
+      },
+    );
+
+    test(
+      'T-4 (c)(d): last-seen hanya dipersist sesudah alert tampil & race startup<->realtime memicu tepat 1 alert',
+      () async {
+        // (c) Jika alert gagal tampil sebelum selesai, last-seen TIDAK boleh dipersist
+        var failFirst = true;
+        var e2eeAlertCount = 0;
+        var listener = PasswordChangeAlertListener.forTest(
+          triggerSecurityAlertOverride: () async {},
+          triggerE2eeResetAlertOverride: (_) async {
+            if (failFirst) {
+              throw StateError('Overlay gagal');
+            }
+            e2eeAlertCount++;
+          },
+        );
+
+        await expectLater(
+          listener.checkPersistedSecurityEventOnStartup(
+            userId: uid,
+            remoteEvent: 'E2EE_IDENTITY_RESET:retryable-evt',
+          ),
+          throwsStateError,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('last_seen_security_event_$uid'), isNull);
+
+        // Restart / coba ulang berhasil menampilkan alert tepat sekali dan baru mem-persist last-seen
+        failFirst = false;
+        await listener.checkPersistedSecurityEventOnStartup(
+          userId: uid,
+          remoteEvent: 'E2EE_IDENTITY_RESET:retryable-evt',
+        );
+        expect(e2eeAlertCount, 1);
+        expect(
+          prefs.getString('last_seen_security_event_$uid'),
+          'E2EE_IDENTITY_RESET:retryable-evt',
+        );
+
+        // (d) Race startup <-> realtime untuk marker sama memicu tepat 1 alert (tanpa dobel & tanpa nol)
+        var pwAlerts = 0;
+        final raceListener = PasswordChangeAlertListener.forTest(
+          triggerSecurityAlertOverride: () async {
+            await Future<void>.delayed(const Duration(milliseconds: 30));
+            pwAlerts++;
+          },
+          triggerE2eeResetAlertOverride: (_) async {},
+        );
+
+        await Future.wait([
+          raceListener.checkPersistedSecurityEventOnStartup(
+            userId: uid,
+            remoteEvent: 'PASSWORD_CHANGED:race-evt',
+          ),
+          raceListener.processProfileUpdate(
+            oldRecord: {'id': uid, 'last_security_event': 'old'},
+            newRecord: {'id': uid, 'last_security_event': 'PASSWORD_CHANGED:race-evt'},
+          ),
+        ]);
+        expect(pwAlerts, 1);
+      },
+    );
   });
 }
