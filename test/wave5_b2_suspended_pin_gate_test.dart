@@ -529,6 +529,28 @@ void main() {
         expect(await storage.read(key: 'pin_hash_uid-a'), 'salt:pin_a_scoped');
         expect(prefs.getBool('has_pin_set'), isTrue);
 
+        // T-7(b): Meski last_local_auth_user_id sudah terisi uid-b akibat migrasi tertahan
+        // (`quarantined`/`pending`), resetPIN & signOut sesi B tetap gagal-tutup & nol penghapusan atas A.
+        SharedPreferences.setMockInitialValues({
+          'last_local_auth_user_id': 'uid-b',
+          'legacy_vault_migration_status': 'quarantined',
+          'has_pin_set': true,
+          'legacy_quarantine__has_pin_set': true,
+        });
+        FlutterSecureStorage.setMockInitialValues({
+          'pin_hash': 'salt:pin_a_unscoped',
+          'legacy_quarantine__pin_hash': 'salt:pin_a_quarantined',
+        });
+        await expectLater(repoB.resetPIN(), throwsA(isA<StateError>()));
+        await repoB.signOut();
+        expect(await storage.read(key: 'pin_hash'), 'salt:pin_a_unscoped');
+        expect(
+          await storage.read(key: 'legacy_quarantine__pin_hash'),
+          'salt:pin_a_quarantined',
+        );
+        final prefsQuar = await SharedPreferences.getInstance();
+        expect(prefsQuar.getBool('has_pin_set'), isTrue);
+
         // Struktur splash & alert listener mengirim flag serverHasPinIsFresh
         final splashSrc = File('lib/features/auth/screens/splash_screen.dart')
             .readAsStringSync();

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -794,6 +795,97 @@ void main() {
       expect(prefs.getString('legacy_vault_migration_status'), isNot('migrated'));
       expect(await MekaarSecureStorage.instance.read(key: 'pin_hash_uidA'), isNull);
       expect(await MekaarSecureStorage.instance.read(key: 'legacy_quarantine__pin_hash'), equals('saltA:hashA'));
+    });
+
+    test('T-3 regresi lanjutan: karantina pra-ada tanpa provenance + konflik klaim kriptografis tetap gagal-tutup', () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_t3_preexisting_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.databasesDirPathForTest = null;
+        LocalVaultDatabase.instance.appDocsDirPathForTest = null;
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+      final dbDir = Directory('${tmpRoot.path}/dbs')..createSync(recursive: true);
+      final appDocsDir = Directory('${tmpRoot.path}/docs')..createSync(recursive: true);
+      LocalVaultDatabase.instance.databasesDirPathForTest = dbDir.path;
+      LocalVaultDatabase.instance.appDocsDirPathForTest = appDocsDir.path;
+
+      // 1. Karantina pra-T-3 (belum ada legacy_quarantine_provenance_v1) + akun B sudah punya kunci sendiri
+      //    => tidak boleh mensintesis provenance milik B saat hasQuarantined == true.
+      FlutterSecureStorage.setMockInitialValues({
+        'legacy_quarantine__pin_hash': 'saltA:hashA',
+        'pin_hash_uidB': 'saltB:hashB',
+        'e2ee_identity_private_v1_uidB': 'privB',
+      });
+      SharedPreferences.setMockInitialValues({
+        'legacy_quarantine__has_pin_set': true,
+        'legacy_vault_migration_status': 'quarantined',
+      });
+
+      final repoB = AuthRepository(_FakeSupabaseService('uidB'));
+      await repoB.clearStaleLocalStateIfUserChanged('uidB');
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('legacy_quarantine_provenance_v1'), isNull);
+      expect(prefs.getString('legacy_vault_migration_status'), equals('quarantined'));
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'legacy_quarantine__pin_hash'),
+        equals('saltA:hashA'),
+      );
+
+      // 2. Klaim kriptografis validatePIN atas karantina ditolak bila provenance berkonflik (milik uidA)
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': 'saltA:hashA',
+        'e2ee_identity_private_v1_uidA': 'privA',
+      });
+      SharedPreferences.setMockInitialValues({'has_pin_set': true});
+      final repoInitA = AuthRepository(_FakeSupabaseService('uidB'));
+      await repoInitA.clearStaleLocalStateIfUserChanged('uidB');
+
+      final repoBCheck = AuthRepository(_FakeSupabaseService('uidB'));
+      // Buat PIN karantina memakai format salt:hash Argon2id nyata lewat setPIN A lalu karantina
+      final repoSetupA = AuthRepository(_FakeSupabaseService('uidA'));
+      FlutterSecureStorage.setMockInitialValues({
+        'e2ee_identity_private_v1_uidA': 'privA',
+      });
+      SharedPreferences.setMockInitialValues({});
+      await repoSetupA.setPIN('112233');
+      final realHashA = (await MekaarSecureStorage.instance.read(key: 'pin_hash_uidA'))!;
+      FlutterSecureStorage.setMockInitialValues({
+        'pin_hash': realHashA,
+        'e2ee_identity_private_v1_uidA': 'privA',
+      });
+      SharedPreferences.setMockInitialValues({'has_pin_set': true});
+      await repoBCheck.clearStaleLocalStateIfUserChanged('uidB');
+
+      // Sekarang karantina menyimpan realHashA dengan frozen provenance uidA ->
+      // meskipun B memasukkan '112233', validatePinForUser(userId: 'uidB') WAJIB false & nol migrasi ke B.
+      expect(await repoBCheck.validatePinForUser('112233', userId: 'uidB'), isFalse);
+      expect(await MekaarSecureStorage.instance.read(key: 'pin_hash_uidB'), isNull);
+      expect(await MekaarSecureStorage.instance.read(key: 'legacy_quarantine__pin_hash'), equals(realHashA));
+
+      // 3. Bila pemulihan A gagal parsial (mis. destination DB/hash konflik -> recovered == false),
+      //    validatePinForUser TIDAK boleh mengembalikan true ataupun menyetel has_pin_set true.
+      FlutterSecureStorage.setMockInitialValues({
+        'legacy_quarantine__pin_hash': realHashA,
+        'pin_hash_uidA': 'saltOther:hashDifferent',
+        'legacy_quarantine__sqlcipher_vault_master_salt_v2': 'c2FsdEE=',
+        'sqlcipher_vault_master_salt_v2_uidA': 'b3RoZXI=',
+        'e2ee_identity_private_v1_uidA': 'privA',
+      });
+      SharedPreferences.setMockInitialValues({
+        'legacy_quarantine__has_pin_set': true,
+        'legacy_vault_migration_status': 'quarantined',
+        'legacy_quarantine_provenance_v1': jsonEncode({
+          'scan_ok': true,
+          'strong_owners': ['uidA'],
+        }),
+      });
+      final repoA = AuthRepository(_FakeSupabaseService('uidA'));
+      expect(await repoA.validatePinForUser('112233', userId: 'uidA'), isFalse);
+      final prefsAfterFail = await SharedPreferences.getInstance();
+      expect(prefsAfterFail.getString('legacy_vault_migration_status'), equals('quarantined'));
     });
   });
 }

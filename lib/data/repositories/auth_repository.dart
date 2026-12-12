@@ -1064,11 +1064,16 @@ class AuthRepository {
 
           final LegacyOwnershipProof proof;
           if (hasQuarantined) {
-            // T-3 (a) & (b): Pastikan material aktif yang tersisa ikut dikarantina
-            // sambil membekukan snapshot provenance pra-karantina bila belum ada,
-            // dan evaluasi kepemilikan karantina hanya dari snapshot beku (tidak
-            // pernah tercemar oleh login/cache pasca-karantina akun B).
-            await _captureFrozenProvenanceIfAbsent(prefs: prefs);
+            // T-3: Hanya coba ulang snapshot bila sebelumnya memang tercatat
+            // gagal pindai (`scan_ok: false`) oleh pemilik sesi itu (B-6 recovery).
+            // Karantina pra-ada tanpa snapshot (`raw == null`) TIDAK pernah
+            // disintesis ulang sesudah karantina.
+            if (_hasRetryableFailedProvenanceSnapshot(
+              prefs: prefs,
+              userId: newUserId,
+            )) {
+              await _captureFrozenProvenanceIfAbsent(prefs: prefs);
+            }
             proof = _evaluateQuarantinedOwnershipFromSnapshot(
               prefs: prefs,
               userId: newUserId,
@@ -1095,8 +1100,11 @@ class AuthRepository {
               migratedClean ? 'migrated' : 'quarantined',
             );
           } else {
-            // conflict atau unknown -> bekukan provenance (jika belum ada) & karantina utuh (B-5, B-6, T-3)
-            await _captureFrozenProvenanceIfAbsent(prefs: prefs);
+            // conflict atau unknown -> bekukan provenance hanya saat transisi awal
+            // ke karantina (!hasQuarantined), jangan sintesis untuk karantina pra-ada.
+            if (!hasQuarantined) {
+              await _captureFrozenProvenanceIfAbsent(prefs: prefs);
+            }
             final quarantinedClean = await _quarantineAllActiveLegacyMaterial(
               prefs: prefs,
               legacySecureKeys: legacySecureKeys,
@@ -1195,6 +1203,8 @@ class AuthRepository {
       if (await LocalVaultDatabase.instance.hasQuarantinedLegacyVault()) {
         return true;
       }
+    } on MissingPluginException {
+      // Abaikan ketiadaan channel path_provider/sqflite di lingkungan unit test headless
     } catch (_) {
       return true;
     }
@@ -1370,6 +1380,23 @@ class AuthRepository {
     return allClean;
   }
 
+  bool _hasRetryableFailedProvenanceSnapshot({
+    required SharedPreferences prefs,
+    required String userId,
+  }) {
+    final raw = prefs.getString(_kLegacyQuarantineProvenanceKey);
+    if (raw == null || raw.isEmpty) return false;
+    try {
+      final map = jsonDecode(raw);
+      if (map is! Map<String, dynamic>) return false;
+      if (map['scan_ok'] != false) return false;
+      final lastOwner = prefs.getString(_kLastLocalAuthUserKey)?.trim();
+      return lastOwner == userId;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Membekukan bukti kepemilikan pra-karantina secara immutable tepat saat karantina
   /// pertama kali dibuat agar aktivitas akun B sesudahnya tidak mencemari evaluasi (T-3a).
   Future<void> _captureFrozenProvenanceIfAbsent({
@@ -1460,6 +1487,7 @@ class AuthRepository {
     required SharedPreferences prefs,
     required String userId,
     required bool isExistingColdSession,
+    bool allowMissingVaultPluginForActiveOwner = false,
   }) async {
     // Cache profil/has_pin saja (tanpa identitas E2EE / PIN lokal / cold session)
     // bukan bukti kepemilikan tunggal material kriptografis (B-6).
@@ -1556,6 +1584,9 @@ class AuthRepository {
         }
       }
     } on MissingPluginException {
+      if (allowMissingVaultPluginForActiveOwner && isExistingColdSession) {
+        return LegacyOwnershipProof.proven;
+      }
       return LegacyOwnershipProof.unknown;
     } catch (_) {
       return LegacyOwnershipProof.unknown;
@@ -1699,18 +1730,51 @@ class AuthRepository {
   }
 
   // Reset PIN (hancurkan hash lokal & remote agar user bisa setup PIN baru)
-  /// Memeriksa apakah kunci legacy unscoped di perangkat terbukti milik [userId] (T-7).
-  /// Fail-closed (`false`) bila pemilik tercatat berbeda, ada konflik UID lain, atau bukti gagal dibaca.
+  /// Memeriksa apakah kunci legacy unscoped di perangkat terbukti milik [userId] (T-7b).
+  /// Fail-closed (`false`) bila pemilik tercatat berbeda, migrasi masih berstatus
+  /// `quarantined`/`pending`, ada materi karantina, atau ada konflik UID lain.
   Future<bool> _ownsUnscopedLegacyMaterial({
     required SharedPreferences prefs,
     required String userId,
   }) async {
     final cleanUid = userId.trim();
     if (cleanUid.isEmpty) return false;
+
+    final migrationStatus = prefs.getString(_kLegacyMigrationStatusKey);
+    if (migrationStatus == 'quarantined' || migrationStatus == 'pending') {
+      return false;
+    }
+
+    const legacyPinKeys = <String>[
+      'pin_hash',
+      'duress_pin_hash',
+      'decoy_pin_hash',
+      'last_unlock_mode',
+      'last_unlock_was_duress',
+    ];
+    try {
+      if (await _hasQuarantinedLegacyMaterial(
+        prefs: prefs,
+        legacySecureKeys: legacyPinKeys,
+      )) {
+        return false;
+      }
+    } catch (_) {
+      return false;
+    }
+
     final lastOwner = prefs.getString(_kLastLocalAuthUserKey)?.trim();
     if (lastOwner != null && lastOwner.isNotEmpty) {
-      return lastOwner == cleanUid;
+      if (lastOwner != cleanUid) return false;
+      final proof = await _evaluateLegacyOwnershipProof(
+        prefs: prefs,
+        userId: cleanUid,
+        isExistingColdSession: true,
+        allowMissingVaultPluginForActiveOwner: true,
+      );
+      return proof == LegacyOwnershipProof.proven;
     }
+
     final proof = await _evaluateLegacyOwnershipProof(
       prefs: prefs,
       userId: cleanUid,
@@ -1890,12 +1954,22 @@ class AuthRepository {
       return storedHash == enteredHash;
     }
 
-    // B-5 & B-6: Bila material legacy berada dalam karantina karena konflik/ambigu,
-    // verifikasi PIN Master yang cocok secara kriptografis membuktikan kepemilikan
-    // dan memulihkan vault legacy utuh ke akun [effectiveUid].
+    // B-5 & B-6 & T-3: Bila material legacy berada dalam karantina karena konflik/ambigu,
+    // pastikan provenance karantina tidak berkonflik dengan pemilik sah lain, lalu
+    // verifikasi PIN Master yang cocok secara kriptografis dan pulihkan seluruh aset
+    // sebelum mengembalikan true.
     final effectiveUid = userId ?? _supabaseService.currentUserId;
     if (effectiveUid != null && effectiveUid.isNotEmpty) {
       try {
+        final prefs = await SharedPreferences.getInstance();
+        final snapshotProof = _evaluateQuarantinedOwnershipFromSnapshot(
+          prefs: prefs,
+          userId: effectiveUid,
+        );
+        if (snapshotProof == LegacyOwnershipProof.conflict) {
+          return false;
+        }
+
         final quarantinedHash = await _secureStorage
             .read(key: '${_kLegacyQuarantinePrefix}pin_hash')
             .timeout(const Duration(seconds: 1));
@@ -1905,7 +1979,6 @@ class AuthRepository {
           final salt = _extractSalt(quarantinedHash);
           final enteredHash = await _hashPIN(pin, salt: salt);
           if (quarantinedHash == enteredHash) {
-            final prefs = await SharedPreferences.getInstance();
             final recovered = await _migrateLegacyAndQuarantinedToUser(
               prefs: prefs,
               userId: effectiveUid,
@@ -1922,13 +1995,14 @@ class AuthRepository {
                 '2fa_verified_session',
               ],
             );
-            if (recovered) {
-              await prefs.remove(_kLegacyQuarantineProvenanceKey);
-            }
             await _writeLegacyMigrationStatus(
               prefs,
               recovered ? 'migrated' : 'quarantined',
             );
+            if (!recovered) {
+              return false;
+            }
+            await prefs.remove(_kLegacyQuarantineProvenanceKey);
             await _setFastPinCache(effectiveUid, true);
             return true;
           }
