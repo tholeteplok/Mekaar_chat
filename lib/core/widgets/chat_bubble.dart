@@ -345,12 +345,21 @@ class ChatBubble extends ConsumerWidget {
                     ? (activeSpec.gradient! as LinearGradient).colors
                     : const <Color>[];
                 final canvasBg = MekaarColors.backgroundOf(context);
-                final bg1 = MekaarColors.compositeOver(
+                final baseBg1 = MekaarColors.compositeOver(
                   activeSpec.backgroundColor,
                   canvasBg,
                 );
-                final bg2 = gradColors.length >= 2
+                final baseBg2 = gradColors.length >= 2
                     ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+                    : null;
+                final activeScrim = isComic ? null : activeSpec.contentScrimColor;
+                final bg1 = activeScrim != null
+                    ? MekaarColors.compositeOver(activeScrim, baseBg1)
+                    : baseBg1;
+                final bg2 = baseBg2 != null
+                    ? (activeScrim != null
+                          ? MekaarColors.compositeOver(activeScrim, baseBg2)
+                          : baseBg2)
                     : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
@@ -495,18 +504,25 @@ class ChatBubble extends ConsumerWidget {
                                   alignment: Alignment.centerLeft,
                                   widthFactor: 1.0,
                                   heightFactor: 1.0,
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(bottom: 4),
-                                    child: Text(
-                                      senderName!,
-                                      style: resolveBubbleTextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                        color: MekaarColors.accentOf(context),
-                                        fontFamily: fontFamily,
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: BubbleContentScrim(
+                                        scrimColor: (!isComic && chatPref.useCustomBubbleColors)
+                                            ? activeSpec.contentScrimColor
+                                            : null,
+                                        child: Text(
+                                          senderName!,
+                                          style: resolveBubbleTextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.bold,
+                                            color: (!isComic && chatPref.useCustomBubbleColors)
+                                                ? textColor
+                                                : MekaarColors.accentOf(context),
+                                            fontFamily: fontFamily,
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                  ),
                                 ),
                               ),
                             ),
@@ -516,7 +532,17 @@ class ChatBubble extends ConsumerWidget {
                     ],
                     // Reply preview
                     if (message.replyToId != null && !isDeleted)
-                      _buildQuotedReplyBox(context, fontFamily),
+                      _buildQuotedReplyBox(
+                        context,
+                        fontFamily,
+                        isCustomColors: !isComic && chatPref.useCustomBubbleColors,
+                        customTextColor: (!isComic && chatPref.useCustomBubbleColors)
+                            ? textColor
+                            : null,
+                        contentScrimColor: isComic
+                            ? null
+                            : activeSpec.contentScrimColor,
+                      ),
                     // Main content
                     _buildContentWidget(
                       context,
@@ -530,6 +556,7 @@ class ChatBubble extends ConsumerWidget {
                       receiptStatus: receiptStatus,
                       caption: mediaPayload.caption,
                       metaWidget: metaWidget,
+                      contentScrimColor: isComic ? null : activeSpec.contentScrimColor,
                       emojiCount: emojiCount,
                       singleCustom: singleCustom,
                     ),
@@ -559,12 +586,21 @@ class ChatBubble extends ConsumerWidget {
                     ? (activeSpec.gradient! as LinearGradient).colors
                     : const <Color>[];
                 final canvasBg = MekaarColors.backgroundOf(context);
-                final bg1 = MekaarColors.compositeOver(
+                final baseBg1 = MekaarColors.compositeOver(
                   activeSpec.backgroundColor,
                   canvasBg,
                 );
-                final bg2 = gradColors.length >= 2
+                final baseBg2 = gradColors.length >= 2
                     ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+                    : null;
+                final activeScrim = isComic ? null : activeSpec.contentScrimColor;
+                final bg1 = activeScrim != null
+                    ? MekaarColors.compositeOver(activeScrim, baseBg1)
+                    : baseBg1;
+                final bg2 = baseBg2 != null
+                    ? (activeScrim != null
+                          ? MekaarColors.compositeOver(activeScrim, baseBg2)
+                          : baseBg2)
                     : null;
                 final metaColor = isOnlyEmoji
                     ? MekaarColors.textMutedOf(context)
@@ -680,18 +716,25 @@ class ChatBubble extends ConsumerWidget {
                                     alignment: Alignment.centerLeft,
                                     widthFactor: 1.0,
                                     heightFactor: 1.0,
-                                    child: Padding(
-                                      padding: const EdgeInsets.only(bottom: 2),
-                                      child: Text(
-                                        senderName!,
-                                        style: resolveBubbleTextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.bold,
-                                          color: MekaarColors.accentOf(context),
-                                          fontFamily: fontFamily,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(bottom: 2),
+                                        child: BubbleContentScrim(
+                                          scrimColor: (!isComic && chatPref.useCustomBubbleColors)
+                                              ? activeSpec.contentScrimColor
+                                              : null,
+                                          child: Text(
+                                            senderName!,
+                                            style: resolveBubbleTextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: (!isComic && chatPref.useCustomBubbleColors)
+                                                  ? textColor
+                                                  : MekaarColors.accentOf(context),
+                                              fontFamily: fontFamily,
+                                            ),
+                                          ),
                                         ),
                                       ),
-                                    ),
                                   ),
                                 ),
                               ),
@@ -704,6 +747,13 @@ class ChatBubble extends ConsumerWidget {
                         context,
                         fontFamily,
                         isComic: isComic,
+                        isCustomColors: !isComic && chatPref.useCustomBubbleColors,
+                        customTextColor: (!isComic && chatPref.useCustomBubbleColors)
+                            ? textColor
+                            : null,
+                        contentScrimColor: isComic
+                            ? null
+                            : activeSpec.contentScrimColor,
                       ),
                     () {
                       final contentBody = _buildContentWidget(
@@ -719,6 +769,7 @@ class ChatBubble extends ConsumerWidget {
                         receiptStatus: receiptStatus,
                         caption: mediaPayload.caption,
                         metaWidget: metaWidget,
+                        contentScrimColor: isComic ? null : activeSpec.contentScrimColor,
                         emojiCount: emojiCount,
                         singleCustom: singleCustom,
                       );
@@ -953,6 +1004,7 @@ class ChatBubble extends ConsumerWidget {
     ReadReceiptStatus? receiptStatus,
     String caption = '',
     Widget? metaWidget,
+    Color? contentScrimColor,
     int? emojiCount,
     bool? singleCustom,
   }) {
@@ -1170,6 +1222,7 @@ class ChatBubble extends ConsumerWidget {
           receiptStatus: receiptStatus,
           caption: caption,
           metaWidget: metaWidget,
+          contentScrimColor: contentScrimColor,
           onViewOnceOpened: () => ViewOnceStore.markViewed(message.id),
           onSaveToVault:
               onSaveToVault != null && isMessageEligibleForVault(message)
@@ -1219,6 +1272,7 @@ class ChatBubble extends ConsumerWidget {
             isSelected: isSelected,
             receiptStatus: receiptStatus,
             caption: caption,
+            contentScrimColor: contentScrimColor,
             onViewOnceOpened: () => ViewOnceStore.markViewed(message.id),
             onSaveToVault:
                 onSaveToVault != null && isMessageEligibleForVault(message)
@@ -1237,6 +1291,7 @@ class ChatBubble extends ConsumerWidget {
           receiptStatus: receiptStatus,
           caption: caption,
           metaWidget: metaWidget,
+          contentScrimColor: contentScrimColor,
           fontFamily: fontFamily,
           onSaveToVault:
               onSaveToVault != null && isMessageEligibleForVault(message)
@@ -1253,6 +1308,9 @@ class ChatBubble extends ConsumerWidget {
     BuildContext context,
     String? fontFamily, {
     bool isComic = false,
+    bool isCustomColors = false,
+    Color? customTextColor,
+    Color? contentScrimColor,
   }) {
     String senderTitle = replyToSenderName ?? 'Pengirim';
     String previewText = 'Pesan yang dibalas';
@@ -1332,25 +1390,36 @@ class ChatBubble extends ConsumerWidget {
       );
     }
 
-    final accentColor = isMe
-        ? MekaarColors.accentOf(context)
-        : (Theme.of(context).brightness == Brightness.dark
-              ? MekaarColors.cyan
-              : MekaarColors.guardianTeal);
+    final useResolverColors = !isComic && isCustomColors && customTextColor != null;
+    final accentColor = useResolverColors
+        ? customTextColor
+        : (isMe
+              ? MekaarColors.accentOf(context)
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? MekaarColors.cyan
+                    : MekaarColors.guardianTeal));
 
-    final quoteBg = isMe
-        ? Colors.black.withValues(alpha: 0.15)
-        : (Theme.of(context).brightness == Brightness.dark
-              ? Colors.black.withValues(alpha: 0.25)
-              : Colors.black.withValues(alpha: 0.05));
+    final quoteBg = useResolverColors
+        ? Colors.transparent
+        : (isMe
+              ? Colors.black.withValues(alpha: 0.15)
+              : (Theme.of(context).brightness == Brightness.dark
+                    ? Colors.black.withValues(alpha: 0.25)
+                    : Colors.black.withValues(alpha: 0.05)));
 
-    final titleColor = isMe ? Colors.white : accentColor;
-    final bodyColor = isMe
-        ? Colors.white.withValues(alpha: 0.85)
-        : MekaarColors.textSecondaryOf(context);
+    final titleColor = useResolverColors
+        ? customTextColor
+        : (isMe ? Colors.white : accentColor);
+    final bodyColor = useResolverColors
+        ? customTextColor
+        : (isMe
+              ? Colors.white.withValues(alpha: 0.85)
+              : MekaarColors.textSecondaryOf(context));
 
-    final box = Container(
-      margin: const EdgeInsets.only(bottom: 6),
+    final innerBox = Container(
+      margin: useResolverColors
+          ? EdgeInsets.zero
+          : const EdgeInsets.only(bottom: 6),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: quoteBg,
@@ -1386,6 +1455,16 @@ class ChatBubble extends ConsumerWidget {
         ],
       ),
     );
+    final box = useResolverColors
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: BubbleContentScrim(
+              scrimColor: contentScrimColor,
+              padding: EdgeInsets.zero,
+              child: innerBox,
+            ),
+          )
+        : innerBox;
 
     if (!canTap) return box;
 

@@ -15,6 +15,7 @@ import '../animations.dart';
 import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 import 'read_receipt_icon.dart';
+import 'themed_bubble_container.dart';
 
 /// Komponen bubble terpusat untuk pesan media video.
 ///
@@ -34,6 +35,7 @@ class VideoBubble extends StatefulWidget {
   final ReadReceiptStatus? receiptStatus;
   final String caption;
   final Widget? metaWidget;
+  final Color? contentScrimColor;
   final String? fontFamily;
   final VoidCallback? onSaveToVault;
   final Future<void> Function()? onOpenVideo;
@@ -49,6 +51,7 @@ class VideoBubble extends StatefulWidget {
     this.receiptStatus,
     this.caption = '',
     this.metaWidget,
+    this.contentScrimColor,
     this.fontFamily,
     this.onSaveToVault,
     this.onOpenVideo,
@@ -428,26 +431,29 @@ class _VideoBubbleState extends State<VideoBubble> {
               if (hasCaption)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(10, 7, 10, 4),
-                  child: Column(
-                    crossAxisAlignment: widget.isMe
-                        ? CrossAxisAlignment.end
-                        : CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        widget.caption,
-                        style: resolveBubbleTextStyle(
-                          color: widget.textColor,
-                          fontSize: 15,
-                          height: 1.35,
-                          fontFamily: widget.fontFamily,
+                  child: BubbleContentScrim(
+                    scrimColor: widget.isComic ? null : widget.contentScrimColor,
+                    child: Column(
+                      crossAxisAlignment: widget.isMe
+                          ? CrossAxisAlignment.end
+                          : CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.caption,
+                          style: resolveBubbleTextStyle(
+                            color: widget.textColor,
+                            fontSize: 15,
+                            height: 1.35,
+                            fontFamily: widget.fontFamily,
+                          ),
                         ),
-                      ),
-                      if (widget.metaWidget != null) ...[
-                        const SizedBox(height: 2),
-                        widget.metaWidget!,
+                        if (widget.metaWidget != null) ...[
+                          const SizedBox(height: 2),
+                          widget.metaWidget!,
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
             ],

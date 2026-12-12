@@ -21,6 +21,7 @@ import '../mekaar_snackbar.dart';
 import 'bubble_media_helper.dart';
 import 'full_screen_image_viewer.dart';
 import 'read_receipt_icon.dart';
+import 'themed_bubble_container.dart';
 import 'view_once_store.dart';
 
 /// Bungkus image bubble agar pesan "Sekali Lihat" tersembunyi setelah dibuka
@@ -38,6 +39,7 @@ class ImageBubble extends ConsumerWidget {
   final ReadReceiptStatus? receiptStatus;
   final String caption;
   final Widget? metaWidget;
+  final Color? contentScrimColor;
   final VoidCallback onViewOnceOpened;
   final VoidCallback? onSaveToVault;
 
@@ -54,6 +56,7 @@ class ImageBubble extends ConsumerWidget {
     this.receiptStatus,
     this.caption = '',
     this.metaWidget,
+    this.contentScrimColor,
     required this.onViewOnceOpened,
     this.onSaveToVault,
   });
@@ -189,9 +192,12 @@ class ImageBubble extends ConsumerWidget {
               ),
               if (payload.caption.isNotEmpty) ...[
                 const SizedBox(height: 6),
-                Text(
-                  payload.caption,
-                  style: TextStyle(color: textColor, fontSize: 14),
+                BubbleContentScrim(
+                  scrimColor: contentScrimColor,
+                  child: Text(
+                    payload.caption,
+                    style: TextStyle(color: textColor, fontSize: 14),
+                  ),
                 ),
               ],
             ],
@@ -564,25 +570,28 @@ class ImageBubble extends ConsumerWidget {
           if (hasCaption)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 7, 10, 4),
-              child: Column(
-                crossAxisAlignment: isMe
-                    ? CrossAxisAlignment.end
-                    : CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    caption,
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 15,
-                      height: 1.35,
+              child: BubbleContentScrim(
+                scrimColor: isComic ? null : contentScrimColor,
+                child: Column(
+                  crossAxisAlignment: isMe
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      caption,
+                      style: TextStyle(
+                        color: textColor,
+                        fontSize: 15,
+                        height: 1.35,
+                      ),
                     ),
-                  ),
-                  if (metaWidget != null) ...[
-                    const SizedBox(height: 2),
-                    metaWidget!,
+                    if (metaWidget != null) ...[
+                      const SizedBox(height: 2),
+                      metaWidget!,
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
         ],

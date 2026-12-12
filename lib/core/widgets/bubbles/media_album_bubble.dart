@@ -155,9 +155,19 @@ class MediaAlbumBubble extends ConsumerWidget {
         ? (spec.gradient! as LinearGradient).colors
         : const <Color>[];
     final canvasBg = MekaarColors.backgroundOf(context);
-    final bg1 = MekaarColors.compositeOver(spec.backgroundColor, canvasBg);
-    final bg2 = gradColors.length >= 2
+    final baseBg1 = MekaarColors.compositeOver(spec.backgroundColor, canvasBg);
+    final baseBg2 = gradColors.length >= 2
         ? MekaarColors.compositeOver(gradColors.last, canvasBg)
+        : null;
+    final scrimColor = isComic ? null : spec.contentScrimColor;
+    final isCustomColors = !isComic && chatPref.useCustomBubbleColors;
+    final bg1 = scrimColor != null
+        ? MekaarColors.compositeOver(scrimColor, baseBg1)
+        : baseBg1;
+    final bg2 = baseBg2 != null
+        ? (scrimColor != null
+              ? MekaarColors.compositeOver(scrimColor, baseBg2)
+              : baseBg2)
         : null;
     final metaColor = MekaarColors.metaInkFor(bg1, bg2);
     final albumWidth = (MediaQuery.sizeOf(context).width * 0.72).clamp(
@@ -193,13 +203,18 @@ class MediaAlbumBubble extends ConsumerWidget {
                         senderKey: latest.senderId,
                         onTap: onSenderTap,
                       )
-                    : Text(
-                        senderName!,
-                        style: resolveBubbleTextStyle(
-                          color: MekaarColors.primaryOf(context),
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                          fontFamily: activeFontFamily,
+                    : BubbleContentScrim(
+                        scrimColor: isCustomColors ? scrimColor : null,
+                        child: Text(
+                          senderName!,
+                          style: resolveBubbleTextStyle(
+                            color: isCustomColors
+                                ? spec.textColor
+                                : MekaarColors.primaryOf(context),
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            fontFamily: activeFontFamily,
+                          ),
                         ),
                       ),
               ),
@@ -239,44 +254,54 @@ class MediaAlbumBubble extends ConsumerWidget {
                   child: _buildCollageGrid(context, albumWidth, allowHero),
                 ),
               ),
-            if (sharedCaption.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(6, 8, 6, 2),
-                child: Text(
-                  sharedCaption,
-                  style: resolveBubbleTextStyle(
-                    color: spec.textColor,
-                    fontSize: 14.5,
-                    height: 1.38,
-                    fontFamily: activeFontFamily,
-                  ),
-                ),
-              ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 4, 4, 2),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  Text(
-                    _timeFormat.format(latest.createdAt.toLocal()),
-                    style: TextStyle(
-                      fontSize: 11,
-                      color: metaColor,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  if (isMe && showReadReceipts && receiptStatus != null) ...[
-                    const SizedBox(width: 4),
-                    ReadReceiptIcon(
-                      status: receiptStatus,
-                      color: metaColor,
-                      readColor: isComic
-                          ? comicPalette.readCheck
-                          : MekaarColors.readReceiptColorFor(bg1, bg2),
+              padding: const EdgeInsets.fromLTRB(6, 6, 4, 2),
+              child: BubbleContentScrim(
+                scrimColor: scrimColor,
+                child: Column(
+                  crossAxisAlignment: isMe
+                      ? CrossAxisAlignment.end
+                      : CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (sharedCaption.isNotEmpty) ...[
+                      Text(
+                        sharedCaption,
+                        style: resolveBubbleTextStyle(
+                          color: spec.textColor,
+                          fontSize: 14.5,
+                          height: 1.38,
+                          fontFamily: activeFontFamily,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                    ],
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        Text(
+                          _timeFormat.format(latest.createdAt.toLocal()),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: metaColor,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        if (isMe && showReadReceipts && receiptStatus != null) ...[
+                          const SizedBox(width: 4),
+                          ReadReceiptIcon(
+                            status: receiptStatus,
+                            color: metaColor,
+                            readColor: isComic
+                                ? comicPalette.readCheck
+                                : MekaarColors.readReceiptColorFor(bg1, bg2),
+                          ),
+                        ],
+                      ],
                     ),
                   ],
-                ],
+                ),
               ),
             ),
           ],

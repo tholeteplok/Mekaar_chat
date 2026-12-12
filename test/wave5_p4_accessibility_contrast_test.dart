@@ -619,6 +619,556 @@ void main() {
         );
       }
     });
+
+    double worstQuantizedWithScrim(Color ink, Color scrim, Color c1, Color c2) {
+      final scrimQ = Color(scrim.toARGB32());
+      var worst = double.infinity;
+      for (var i = 0; i <= 200; i++) {
+        final stopQ = Color(Color.lerp(c1, c2, i / 200.0)!.toARGB32());
+        final blendedQ = Color(MekaarColors.compositeOver(scrimQ, stopQ).toARGB32());
+        final r = MekaarColors.contrastRatio(ink, blendedQ);
+        if (r < worst) worst = r;
+      }
+      return worst;
+    }
+
+    testWidgets('T-A9 (Caption media & album): ImageBubble, VideoBubble, dan MediaAlbumBubble ikut scrim >= 4.6 pada #FF00FF->#00FF00 & nol scrim pada warna lulus', (
+      tester,
+    ) async {
+      const extremePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        outgoingColor1: 'FF00FF',
+        outgoingColor2: '00FF00',
+        incomingColor1: 'FF00FF',
+        incomingColor2: '00FF00',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(extremePref.toJson()),
+      });
+
+      final tmpDir = Directory.systemTemp.createTempSync('mekaar_a9_img_');
+      addTearDown(() {
+        if (tmpDir.existsSync()) {
+          tmpDir.deleteSync(recursive: true);
+        }
+      });
+      final pngBytes = const <int>[
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
+        0x89, 0x00, 0x00, 0x00, 0x0A, 0x49, 0x44, 0x41,
+        0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00,
+        0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE,
+        0x42, 0x60, 0x82,
+      ];
+      final sampleImg = File('${tmpDir.path}/sample.png')..writeAsBytesSync(pngBytes);
+      setDecryptedMemoryCacheForTesting('a9_img', sampleImg);
+      setDecryptedMemoryCacheForTesting('a9_alb_1', sampleImg);
+      setDecryptedMemoryCacheForTesting('a9_alb_2', sampleImg);
+
+      final now = DateTime.now().toUtc();
+      final imgMsg = Message(
+        id: 'a9_img',
+        roomId: 'a9_room',
+        senderId: 'u_me',
+        content: '{"key":"k1","caption":"Caption gambar T-A9"}',
+        mediaUrl: 'https://example.supabase.co/storage/v1/object/public/chat-media/blobs/img.bin',
+        type: MessageType.image,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final vidMsg = Message(
+        id: 'a9_vid',
+        roomId: 'a9_room',
+        senderId: 'u_me',
+        content: '{"key":"k2","caption":"Caption video T-A9"}',
+        mediaUrl: 'https://example.supabase.co/storage/v1/object/public/chat-media/blobs/vid.mp4',
+        type: MessageType.video,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final albMsgs = [
+        Message(
+          id: 'a9_alb_1',
+          roomId: 'a9_room',
+          senderId: 'u_me',
+          content: '{"key":"a1","caption":"Caption album T-A9","album_id":"alb_a9"}',
+          mediaUrl: 'https://example.supabase.co/storage/v1/object/public/chat-media/blobs/a1.bin',
+          type: MessageType.image,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        Message(
+          id: 'a9_alb_2',
+          roomId: 'a9_room',
+          senderId: 'u_me',
+          content: '{"key":"a2","album_id":"alb_a9"}',
+          mediaUrl: 'https://example.supabase.co/storage/v1/object/public/chat-media/blobs/a2.bin',
+          type: MessageType.image,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    ChatBubble(message: imgMsg, isMe: true, animateEntrance: false),
+                    ChatBubble(message: vidMsg, isMe: true, animateEntrance: false),
+                    MediaAlbumBubble(messages: albMsgs, isMe: true),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final resolved = MekaarColors.ensureContrastGradient(
+        const Color(0xFFFF00FF),
+        const Color(0xFF00FF00),
+        canvasBg: MekaarColors.background,
+      );
+
+      for (final captionText in [
+        'Caption gambar T-A9',
+        'Caption video T-A9',
+        'Caption album T-A9',
+      ]) {
+        final textWidget = tester.widget<Text>(find.text(captionText));
+        expect(textWidget.style?.color, equals(resolved.ink));
+        final scrimFinder = find.ancestor(
+          of: find.text(captionText),
+          matching: find.byType(BubbleContentScrim),
+        );
+        expect(scrimFinder, findsOneWidget);
+        final scrimColor = tester.widget<BubbleContentScrim>(scrimFinder).scrimColor;
+        expect(scrimColor, equals(resolved.contentScrim));
+        expect(
+          worstQuantizedWithScrim(
+            textWidget.style!.color!,
+            scrimColor!,
+            const Color(0xFFFF00FF),
+            const Color(0xFF00FF00),
+          ),
+          greaterThanOrEqualTo(4.6),
+        );
+      }
+
+      // Warna lulus (#136CFC): caption tanpa scrim & warna asli tak bergeser
+      const safePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        outgoingColor1: '136CFC',
+        incomingColor1: '136CFC',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(safePref.toJson()),
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('a9_caption_safe'),
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    ChatBubble(message: imgMsg, isMe: true, animateEntrance: false),
+                    ChatBubble(message: vidMsg, isMe: true, animateEntrance: false),
+                    MediaAlbumBubble(messages: albMsgs, isMe: true),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      for (final captionText in [
+        'Caption gambar T-A9',
+        'Caption video T-A9',
+        'Caption album T-A9',
+      ]) {
+        final scrimFinder = find.ancestor(
+          of: find.text(captionText),
+          matching: find.byType(BubbleContentScrim),
+        );
+        expect(scrimFinder, findsOneWidget);
+        expect(tester.widget<BubbleContentScrim>(scrimFinder).scrimColor, isNull);
+      }
+    });
+
+    testWidgets('T-A9 (Quoted-reply): kotak balasan memakai tinta resolver & scrim >= 4.6 pada #FF00FF->#00FF00, tanpa scrim pada warna lulus', (
+      tester,
+    ) async {
+      const extremePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        outgoingColor1: 'FF00FF',
+        outgoingColor2: '00FF00',
+        incomingColor1: 'FF00FF',
+        incomingColor2: '00FF00',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(extremePref.toJson()),
+      });
+      final now = DateTime.now().toUtc();
+      final targetMsg = Message(
+        id: 'orig_q',
+        roomId: 'a9_room',
+        senderId: 'u_other',
+        content: 'Isi balasan T-A9',
+        type: MessageType.text,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final replyMsg = Message(
+        id: 'rep_q',
+        roomId: 'a9_room',
+        senderId: 'u_me',
+        content: 'Pesan utama',
+        replyToId: 'orig_q',
+        type: MessageType.text,
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: Scaffold(
+              body: ChatBubble(
+                message: replyMsg,
+                replyToMessage: targetMsg,
+                replyToSenderName: 'Sari',
+                isMe: true,
+                animateEntrance: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final resolved = MekaarColors.ensureContrastGradient(
+        const Color(0xFFFF00FF),
+        const Color(0xFF00FF00),
+        canvasBg: MekaarColors.background,
+      );
+
+      for (final label in ['Sari', 'Isi balasan T-A9']) {
+        final w = tester.widget<Text>(find.text(label));
+        expect(w.style?.color, equals(resolved.ink));
+        final scrimFinder = find.ancestor(
+          of: find.text(label),
+          matching: find.byType(BubbleContentScrim),
+        );
+        expect(scrimFinder, findsOneWidget);
+        final scrim = tester.widget<BubbleContentScrim>(scrimFinder).scrimColor!;
+        expect(scrim, equals(resolved.contentScrim));
+        expect(
+          worstQuantizedWithScrim(
+            w.style!.color!,
+            scrim,
+            const Color(0xFFFF00FF),
+            const Color(0xFF00FF00),
+          ),
+          greaterThanOrEqualTo(4.6),
+        );
+      }
+
+      // Warna lulus (#136CFC): tanpa scrim & tinta kontras
+      const safePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        outgoingColor1: '136CFC',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(safePref.toJson()),
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('a9_quote_safe'),
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: Scaffold(
+              body: ChatBubble(
+                message: replyMsg,
+                replyToMessage: targetMsg,
+                replyToSenderName: 'Sari',
+                isMe: true,
+                animateEntrance: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BubbleContentScrim>(
+          find.ancestor(
+            of: find.text('Isi balasan T-A9'),
+            matching: find.byType(BubbleContentScrim),
+          ),
+        ).scrimColor,
+        isNull,
+      );
+    });
+
+    testWidgets('T-A9 (Nama pengirim): ChatBubble dan MediaAlbumBubble ikut tinta resolver & scrim >= 4.6 pada #FF00FF->#00FF00, tanpa scrim pada warna lulus', (
+      tester,
+    ) async {
+      const extremePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        incomingColor1: 'FF00FF',
+        incomingColor2: '00FF00',
+        outgoingColor1: 'FF00FF',
+        outgoingColor2: '00FF00',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(extremePref.toJson()),
+      });
+      final now = DateTime.now().toUtc();
+      final incomingMsg = Message(
+        id: 'a9_sender_msg',
+        roomId: 'a9_room',
+        senderId: 'u_budi',
+        content: 'Halo grup',
+        type: MessageType.text,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final albMsgs = [
+        Message(
+          id: 'a9_s_alb1',
+          roomId: 'a9_room',
+          senderId: 'u_budi',
+          content: '{"key":"x1","album_id":"alb_s"}',
+          mediaUrl: 'https://example.supabase.co/storage/v1/object/public/chat-media/blobs/s1.bin',
+          type: MessageType.image,
+          createdAt: now,
+          updatedAt: now,
+        ),
+        Message(
+          id: 'a9_s_alb2',
+          roomId: 'a9_room',
+          senderId: 'u_budi',
+          content: '{"key":"x2","album_id":"alb_s"}',
+          mediaUrl: 'https://example.supabase.co/storage/v1/object/public/chat-media/blobs/s2.bin',
+          type: MessageType.image,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    ChatBubble(
+                      message: incomingMsg,
+                      isMe: false,
+                      senderName: 'Budi Chat',
+                      animateEntrance: false,
+                    ),
+                    MediaAlbumBubble(
+                      messages: albMsgs,
+                      isMe: false,
+                      senderName: 'Budi Album',
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final resolved = MekaarColors.ensureContrastGradient(
+        const Color(0xFFFF00FF),
+        const Color(0xFF00FF00),
+        canvasBg: MekaarColors.background,
+      );
+
+      for (final name in ['Budi Chat', 'Budi Album']) {
+        final w = tester.widget<Text>(find.text(name));
+        expect(w.style?.color, equals(resolved.ink));
+        final scrimFinder = find.ancestor(
+          of: find.text(name),
+          matching: find.byType(BubbleContentScrim),
+        );
+        expect(scrimFinder, findsOneWidget);
+        final scrim = tester.widget<BubbleContentScrim>(scrimFinder).scrimColor!;
+        expect(scrim, equals(resolved.contentScrim));
+        expect(
+          worstQuantizedWithScrim(
+            w.style!.color!,
+            scrim,
+            const Color(0xFFFF00FF),
+            const Color(0xFF00FF00),
+          ),
+          greaterThanOrEqualTo(4.6),
+        );
+      }
+
+      // Warna lulus (#136CFC): tanpa scrim
+      const safePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        incomingColor1: '136CFC',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(safePref.toJson()),
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('a9_sender_safe'),
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: Scaffold(
+              body: ChatBubble(
+                message: incomingMsg,
+                isMe: false,
+                senderName: 'Budi Chat',
+                animateEntrance: false,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<BubbleContentScrim>(
+          find.ancestor(
+            of: find.text('Budi Chat'),
+            matching: find.byType(BubbleContentScrim),
+          ),
+        ).scrimColor,
+        isNull,
+      );
+    });
+
+    testWidgets('T-A9 (Pratinjau tema & anti-duplikasi solver): pratinjau ChatThemeSettingsScreen masuk & keluar memakai scrim >= 4.6 pada #FF00FF->#00FF00 & nol scrim pada #136CFC', (
+      tester,
+    ) async {
+      const extremePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        outgoingColor1: 'FF00FF',
+        outgoingColor2: '00FF00',
+        incomingColor1: 'FF00FF',
+        incomingColor2: '00FF00',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(extremePref.toJson()),
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: const ChatThemeSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final resolved = MekaarColors.ensureContrastGradient(
+        const Color(0xFFFF00FF),
+        const Color(0xFF00FF00),
+        canvasBg: MekaarColors.background,
+      );
+      for (final previewLabel in [
+        'Halo! Lokasimu aman terkendali?',
+        'Aman! Rute pelindung aktif 🛡️',
+      ]) {
+        final w = tester.widget<Text>(find.text(previewLabel));
+        expect(w.style?.color, equals(resolved.ink));
+        final scrimFinder = find.ancestor(
+          of: find.text(previewLabel),
+          matching: find.byType(BubbleContentScrim),
+        );
+        expect(scrimFinder, findsOneWidget);
+        final scrim = tester.widget<BubbleContentScrim>(scrimFinder).scrimColor!;
+        expect(scrim, equals(resolved.contentScrim));
+        expect(
+          worstQuantizedWithScrim(
+            w.style!.color!,
+            scrim,
+            const Color(0xFFFF00FF),
+            const Color(0xFF00FF00),
+          ),
+          greaterThanOrEqualTo(4.6),
+        );
+      }
+
+      // Warna lulus (#136CFC): pratinjau tanpa scrim
+      const safePref = ChatThemePreference(
+        preset: ChatThemePreset.custom,
+        useCustomBubbleColors: true,
+        outgoingColor1: '136CFC',
+        incomingColor1: '136CFC',
+      );
+      SharedPreferences.setMockInitialValues({
+        'mekaar_chat_theme_pref': jsonEncode(safePref.toJson()),
+      });
+      await tester.pumpWidget(
+        ProviderScope(
+          key: const ValueKey('a9_preview_safe'),
+          child: MaterialApp(
+            theme: MekaarTheme.lightTheme(),
+            home: const ChatThemeSettingsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final previewLabel in [
+        'Halo! Lokasimu aman terkendali?',
+        'Aman! Rute pelindung aktif 🛡️',
+      ]) {
+        expect(
+          tester.widget<BubbleContentScrim>(
+            find.ancestor(
+              of: find.text(previewLabel),
+              matching: find.byType(BubbleContentScrim),
+            ),
+          ).scrimColor,
+          isNull,
+        );
+      }
+
+      // Grep: tidak ada salinan logika penyelesaian alpha scrim baru di luar jalur resolver bersama
+      final solverHits = <String>[];
+      for (final entity in Directory('lib').listSync(recursive: true)) {
+        if (entity is! File || !entity.path.endsWith('.dart')) continue;
+        final src = entity.readAsStringSync();
+        if (src.contains('_worstContrastWithScrim')) {
+          solverHits.add(entity.path.replaceAll('\\', '/'));
+        }
+      }
+      expect(solverHits, equals(['lib/core/constants/colors.dart']));
+    });
   });
 
   group('T-P4-4 — BottomNav, BottomSheet & Dialog Kontras dan Tata Kelola', () {
