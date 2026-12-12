@@ -652,16 +652,6 @@ Deno.serve(async (req: Request) => {
       console.warn("delete-account avatar cleanup warning:", storageErr);
     }
 
-    const decodeStoragePathOnce = (rawPath: string): string => {
-      const trimmed = rawPath.trim();
-      if (!trimmed) return "";
-      try {
-        return decodeURIComponent(trimmed);
-      } catch {
-        return trimmed;
-      }
-    };
-
     const rawPurgeMediaPaths = Array.isArray(
       (rpcData as Record<string, unknown> | null)?.purge_media_paths,
     )
@@ -672,7 +662,7 @@ Deno.serve(async (req: Request) => {
     const normalizedMediaPaths = Array.from(
       new Set(
         rawPurgeMediaPaths
-          .map(decodeStoragePathOnce)
+          .map((p) => p.trim())
           .filter((p) => p.length > 0),
       ),
     );
@@ -687,7 +677,7 @@ Deno.serve(async (req: Request) => {
     if (normalizedMediaPaths.length > 0) {
       const { data: verifiedPaths, error: filterErr } = await adminClient.rpc(
         "filter_unheld_chat_media_paths",
-        { p_paths: normalizedMediaPaths },
+        { p_paths: normalizedMediaPaths, p_already_decoded: true },
       );
 
       if (filterErr || !Array.isArray(verifiedPaths)) {
@@ -703,7 +693,7 @@ Deno.serve(async (req: Request) => {
           new Set(
             verifiedPaths
               .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
-              .map(decodeStoragePathOnce),
+              .map((p) => p.trim()),
           ),
         );
         const safeSet = new Set(safeMediaPaths);

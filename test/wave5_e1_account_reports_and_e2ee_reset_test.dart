@@ -331,7 +331,8 @@ void main() {
           expect(line.trimLeft().startsWith('#'), isFalse);
         }
         expect(ts, contains('filter_unheld_chat_media_paths'));
-        expect(ts, contains('decodeURIComponent'));
+        expect(ts, contains('p_already_decoded: true'));
+        expect(ts, isNot(contains('decodeURIComponent')));
         expect(ts, contains('media_cleanup'));
         expect(ts, contains('skipped_legal_hold'));
         expect(ts, contains('failed_batches'));
@@ -440,6 +441,42 @@ void main() {
           ),
         );
         expect(sql154.contains('current_user'), isFalse);
+      },
+    );
+
+    test(
+      'T-5 (B-9): Migrasi 155 men-decode jalur chat-media tepat satu kali (a%2520b -> a%20b) & tanpa decode ulang di EF',
+      () {
+        final sql155 = File(
+          'supabase/migrations/155_fix_single_pass_media_path_decode.sql',
+        ).readAsStringSync();
+        expect(
+          sql155,
+          contains('CREATE OR REPLACE FUNCTION public.delete_account_atomic(p_user_id UUID)'),
+        );
+        expect(
+          sql155,
+          contains('DROP FUNCTION IF EXISTS public.filter_unheld_chat_media_paths(TEXT[]);'),
+        );
+        expect(
+          sql155,
+          contains(
+            'CREATE OR REPLACE FUNCTION public.filter_unheld_chat_media_paths(\n  p_paths TEXT[],\n  p_already_decoded BOOLEAN DEFAULT false\n)',
+          ),
+        );
+        expect(
+          sql155,
+          contains(
+            'REVOKE ALL ON FUNCTION public.filter_unheld_chat_media_paths(TEXT[], BOOLEAN) FROM PUBLIC, anon, authenticated;',
+          ),
+        );
+        expect(
+          sql155,
+          contains(
+            'GRANT EXECUTE ON FUNCTION public.filter_unheld_chat_media_paths(TEXT[], BOOLEAN) TO service_role;',
+          ),
+        );
+        expect(sql155.contains('current_user'), isFalse);
       },
     );
   });
