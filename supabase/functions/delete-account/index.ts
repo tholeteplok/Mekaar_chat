@@ -23,7 +23,7 @@ const DEFAULT_GOOGLE_WEB_CLIENT_ID =
   "5478970655-cc7ai5bm7370leogup4pkv32rkrs1lae.apps.googleusercontent.com";
 const GOOGLE_TOKEN_MAX_AGE_SECONDS = 300;
 const SUSPENDED_RATE_LIMIT_MAX = 5;
-const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_WINDOW_SECONDS = 60;
 const STORAGE_BATCH_SIZE = 100;
 
 interface DeleteAccountPayload {
@@ -55,7 +55,6 @@ interface UserIdentityLike {
   identity_data?: Record<string, unknown> | null;
 }
 
-const suspendedAttempts = new Map<string, { count: number; resetAt: number }>();
 let jwksCache: { keys: GoogleJwk[]; fetchedAt: number } | null = null;
 
 function jsonResponse(
@@ -69,26 +68,41 @@ function jsonResponse(
 }
 
 function getClientIp(req: Request): string {
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  if (cfIp) return cfIp;
+
   const forwardedFor = req.headers.get("x-forwarded-for");
   if (forwardedFor) {
-    const first = forwardedFor.split(",")[0]?.trim();
-    if (first) return first;
+    const hops = forwardedFor
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0);
+    if (hops.length > 0) {
+      return hops[hops.length - 1];
+    }
   }
-  return req.headers.get("cf-connecting-ip")?.trim() || "unknown";
+  return "unknown";
 }
 
-function checkRateLimit(key: string, maxAttempts: number): boolean {
-  const now = Date.now();
-  const entry = suspendedAttempts.get(key);
-  if (!entry || now >= entry.resetAt) {
-    suspendedAttempts.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return true;
-  }
-  if (entry.count >= maxAttempts) {
+async function checkPersistentRateLimit(
+  adminClient: ReturnType<typeof createClient>,
+  bucketType: "ip" | "subj",
+  attemptKey: string,
+): Promise<boolean> {
+  const { data, error } = await adminClient.rpc(
+    "check_and_record_suspended_delete_attempt",
+    {
+      p_bucket_type: bucketType,
+      p_attempt_key: attemptKey,
+      p_max_attempts: SUSPENDED_RATE_LIMIT_MAX,
+      p_window_seconds: RATE_LIMIT_WINDOW_SECONDS,
+    },
+  );
+  if (error) {
+    console.error("suspended rate limit RPC error:", error.message);
     return false;
   }
-  entry.count += 1;
-  return true;
+  return data === true;
 }
 
 async function applyTimingJitter(): Promise<void> {
@@ -348,11 +362,8 @@ Deno.serve(async (req: Request) => {
       }
 
       const clientIp = getClientIp(req);
-      const rateSubject = identifier.toLowerCase() || "google-oidc";
-      if (
-        !checkRateLimit(`ip:${clientIp}`, SUSPENDED_RATE_LIMIT_MAX) ||
-        !checkRateLimit(`subj:${clientIp}:${rateSubject}`, SUSPENDED_RATE_LIMIT_MAX)
-      ) {
+      const ipAllowed = await checkPersistentRateLimit(adminClient, "ip", clientIp);
+      if (!ipAllowed) {
         return jsonResponse(
           {
             code: "RATE_LIMITED",
@@ -363,7 +374,8 @@ Deno.serve(async (req: Request) => {
       }
 
       if (password) {
-        if (!identifier) {
+        const rateSubject = identifier.toLowerCase();
+        if (!rateSubject) {
           await applyTimingJitter();
           return jsonResponse(
             {
@@ -371,6 +383,21 @@ Deno.serve(async (req: Request) => {
               error: "Verifikasi akun gagal. Periksa kembali identitas dan kata sandi Anda.",
             },
             403,
+          );
+        }
+
+        const subjAllowed = await checkPersistentRateLimit(
+          adminClient,
+          "subj",
+          `id:${rateSubject}`,
+        );
+        if (!subjAllowed) {
+          return jsonResponse(
+            {
+              code: "RATE_LIMITED",
+              error: "Terlalu banyak percobaan verifikasi. Coba lagi sebentar.",
+            },
+            429,
           );
         }
 
@@ -411,6 +438,21 @@ Deno.serve(async (req: Request) => {
               error: "Verifikasi identitas Google gagal. Penghapusan akun dibatalkan.",
             },
             403,
+          );
+        }
+
+        const googleSubAllowed = await checkPersistentRateLimit(
+          adminClient,
+          "subj",
+          `google:${claims.sub}`,
+        );
+        if (!googleSubAllowed) {
+          return jsonResponse(
+            {
+              code: "RATE_LIMITED",
+              error: "Terlalu banyak percobaan verifikasi. Coba lagi sebentar.",
+            },
+            429,
           );
         }
 

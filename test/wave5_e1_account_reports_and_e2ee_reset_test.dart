@@ -199,5 +199,42 @@ void main() {
       listener.dispose();
       PasswordChangeAlertListener.clearLocalSecurityEventsForTest();
     });
+
+    test('B-12 (Keputusan 4B): Migrasi 150 & EF delete-account memakai rate-limit DB persisten, subjek tanpa IP, dan hop IP tepercaya', () {
+      final sql150 = File(
+        'supabase/migrations/150_harden_suspended_delete_rate_limit.sql',
+      ).readAsStringSync();
+      expect(sql150, contains('CREATE TABLE IF NOT EXISTS public.suspended_delete_attempts'));
+      expect(sql150, contains('REVOKE ALL ON TABLE public.suspended_delete_attempts FROM PUBLIC, anon, authenticated'));
+      expect(sql150, contains('CREATE OR REPLACE FUNCTION public.check_and_record_suspended_delete_attempt('));
+      expect(sql150, contains('pg_advisory_xact_lock'));
+      expect(sql150, contains('REVOKE ALL ON FUNCTION public.check_and_record_suspended_delete_attempt('));
+      expect(sql150, contains('CREATE OR REPLACE FUNCTION public.verify_suspended_user_password('));
+      expect(sql150, contains('PERFORM crypt('));
+      expect(sql150, isNot(contains('current_user')));
+
+      final ts = File('supabase/functions/delete-account/index.ts').readAsStringSync();
+      for (final line in ts.split('\n')) {
+        expect(
+          line.trimLeft().startsWith('#'),
+          isFalse,
+          reason: 'Komentar # tidak boleh dipakai di Deno TS: $line',
+        );
+      }
+      expect(ts, isNot(contains('new Map')));
+      expect(ts, isNot(contains('subj:\${clientIp}:')));
+      expect(ts, contains('check_and_record_suspended_delete_attempt'));
+      expect(ts, contains('`id:\${rateSubject}`'));
+      expect(ts, contains('`google:\${claims.sub}`'));
+      expect(ts, contains('hops[hops.length - 1]'));
+      // cf-connecting-ip dicek lebih dulu daripada x-forwarded-for
+      final fnStart = ts.indexOf('function getClientIp');
+      final fnEnd = ts.indexOf('function checkPersistentRateLimit');
+      final fnBody = ts.substring(fnStart, fnEnd);
+      expect(
+        fnBody.indexOf('cf-connecting-ip'),
+        lessThan(fnBody.indexOf('x-forwarded-for')),
+      );
+    });
   });
 }
