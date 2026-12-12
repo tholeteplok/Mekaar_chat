@@ -1,0 +1,252 @@
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:mekaar_chat/data/models/user_model.dart';
+import 'package:mekaar_chat/data/services/e2ee_service.dart';
+import 'package:mekaar_chat/features/auth/providers/password_change_alert_listener.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  const uid = 'uid-b3-test';
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    PasswordChangeAlertListener.clearLocalSecurityEventsForTest();
+  });
+
+  group('B-3: Verifikasi 0-Baris Reset E2EE & Peringatan Startup Offline-Safe', () {
+    test(
+      'forceResetIdentity membatalkan seluruh langkah destruktif jika update last_security_event mengembalikan 0 baris (null)',
+      () async {
+        var keyDeleted = false;
+        var groupReset = false;
+        var identityPublished = false;
+        var backupClearCalled = false;
+
+        await expectLater(
+          E2eeService.instance.forceResetIdentity(
+            userIdForTest: uid,
+            profilePatchForTest: (userId, patch) async {
+              if (patch.containsKey('e2ee_key_backup')) {
+                backupClearCalled = true;
+              }
+              // Simulasi RLS menolak / 0 baris ter-update (.maybeSingle() -> null)
+              return null;
+            },
+            deleteLocalKeyForTest: (_) async {
+              keyDeleted = true;
+            },
+            resetGroupIdentityForTest: (_) async {
+              groupReset = true;
+            },
+            publishIdentityForTest: (_) async {
+              identityPublished = true;
+            },
+          ),
+          throwsStateError,
+        );
+
+        expect(keyDeleted, isFalse);
+        expect(groupReset, isFalse);
+        expect(identityPublished, isFalse);
+        expect(backupClearCalled, isFalse);
+      },
+    );
+
+    test(
+      'forceResetIdentity membatalkan reset jika nilai last_security_event kembali tidak cocok atau melempar error, dan memverifikasi pengosongan backup',
+      () async {
+        var keyDeleted = false;
+        var backupClearedVerified = false;
+
+        // Kasus nilai kembali tidak cocok
+        await expectLater(
+          E2eeService.instance.forceResetIdentity(
+            userIdForTest: uid,
+            profilePatchForTest: (_, _) async => {
+              'last_security_event': 'STALE_OTHER_MARKER',
+            },
+            deleteLocalKeyForTest: (_) async => keyDeleted = true,
+            resetGroupIdentityForTest: (_) async {},
+            publishIdentityForTest: (_) async {},
+          ),
+          throwsStateError,
+        );
+        expect(keyDeleted, isFalse);
+
+        // Kasus berhasil mencatat penanda, namun pengosongan backup mengembalikan 0 baris
+        await expectLater(
+          E2eeService.instance.forceResetIdentity(
+            userIdForTest: uid,
+            profilePatchForTest: (_, patch) async {
+              if (patch.containsKey('last_security_event')) {
+                return patch;
+              }
+              return null;
+            },
+            deleteLocalKeyForTest: (_) async => keyDeleted = true,
+            resetGroupIdentityForTest: (_) async {},
+            publishIdentityForTest: (_) async {},
+          ),
+          throwsStateError,
+        );
+        expect(keyDeleted, isTrue);
+
+        // Kasus sukses penuh
+        await E2eeService.instance.forceResetIdentity(
+          userIdForTest: uid,
+          profilePatchForTest: (_, patch) async {
+            if (patch.containsKey('e2ee_key_backup') &&
+                patch['e2ee_key_backup'] == null) {
+              backupClearedVerified = true;
+            }
+            return {
+              'id': uid,
+              'last_security_event': patch['last_security_event'],
+              'e2ee_key_backup': null,
+            };
+          },
+          deleteLocalKeyForTest: (_) async {},
+          resetGroupIdentityForTest: (_) async {},
+          publishIdentityForTest: (_) async {},
+        );
+        expect(backupClearedVerified, isTrue);
+      },
+    );
+
+    test(
+      'Startup offline-lalu-online: marker baru memicu tepat 1 alert, restart berikut 0 alert, & pembuat reset tidak meng-alert diri sendiri',
+      () async {
+        var passwordAlerts = 0;
+        final e2eeAlerts = <String>[];
+
+        var listener = PasswordChangeAlertListener.forTest(
+          triggerSecurityAlertOverride: () async => passwordAlerts++,
+          triggerE2eeResetAlertOverride: (m) async => e2eeAlerts.add(m),
+        );
+
+        // Perangkat lama memuat profil saat kembali online setelah offline selama reset E2EE terjadi
+        await listener.checkPersistedSecurityEventOnStartup(
+          userId: uid,
+          remoteEvent: 'E2EE_IDENTITY_RESET:remote-evt-1',
+        );
+        expect(e2eeAlerts, ['E2EE_IDENTITY_RESET:remote-evt-1']);
+        expect(passwordAlerts, 0);
+
+        // Restart penuh dengan instance listener & in-memory state baru -> 0 alert
+        PasswordChangeAlertListener.clearLocalSecurityEventsForTest();
+        listener = PasswordChangeAlertListener.forTest(
+          triggerSecurityAlertOverride: () async => passwordAlerts++,
+          triggerE2eeResetAlertOverride: (m) async => e2eeAlerts.add(m),
+        );
+        await listener.checkPersistedSecurityEventOnStartup(
+          userId: uid,
+          remoteEvent: 'E2EE_IDENTITY_RESET:remote-evt-1',
+        );
+        expect(e2eeAlerts.length, 1);
+
+        // Perubahan password baru juga dipicu tepat 1x pada startup berikutnya & 0x sesudahnya
+        await listener.checkPersistedSecurityEventOnStartup(
+          userId: uid,
+          remoteEvent: 'PASSWORD_CHANGED:pw-evt-2',
+        );
+        expect(passwordAlerts, 1);
+        await listener.checkPersistedSecurityEventOnStartup(
+          userId: uid,
+          remoteEvent: 'PASSWORD_CHANGED:pw-evt-2',
+        );
+        expect(passwordAlerts, 1);
+
+        // Sesi pembuat reset mencatat lokal secara persisten -> bahkan setelah restart 0 alert
+        await PasswordChangeAlertListener.recordLocalSecurityEventPersisted(
+          uid,
+          'E2EE_IDENTITY_RESET:self-evt-3',
+        );
+        PasswordChangeAlertListener.clearLocalSecurityEventsForTest();
+        listener = PasswordChangeAlertListener.forTest(
+          triggerSecurityAlertOverride: () async => passwordAlerts++,
+          triggerE2eeResetAlertOverride: (m) async => e2eeAlerts.add(m),
+        );
+        await listener.checkPersistedSecurityEventOnStartup(
+          userId: uid,
+          remoteEvent: 'E2EE_IDENTITY_RESET:self-evt-3',
+        );
+        expect(e2eeAlerts.length, 1);
+      },
+    );
+
+    test(
+      'Interleaving "Reset E2EE saat sesi lama menerima UPDATE profil lain": tepat satu alert E2EE & tidak tertukar kata sandi',
+      () async {
+        var passwordAlerts = 0;
+        final e2eeAlerts = <String>[];
+        final listener = PasswordChangeAlertListener.forTest(
+          triggerSecurityAlertOverride: () async => passwordAlerts++,
+          triggerE2eeResetAlertOverride: (m) async => e2eeAlerts.add(m),
+        );
+
+        // UPDATE profil pertama membawa reset E2EE baru bersamaan perubahan display_name
+        await listener.processProfileUpdate(
+          oldRecord: {'id': uid, 'display_name': 'Lama'},
+          newRecord: {
+            'id': uid,
+            'display_name': 'Baru',
+            'last_security_event': 'E2EE_IDENTITY_RESET:evt-interleave',
+          },
+        );
+        // UPDATE profil kedua menyusul (mengubah avatar/bio dengan last_security_event sama)
+        await listener.processProfileUpdate(
+          oldRecord: {
+            'id': uid,
+            'last_security_event': 'E2EE_IDENTITY_RESET:evt-interleave',
+          },
+          newRecord: {
+            'id': uid,
+            'bio': 'Updated bio',
+            'last_security_event': 'E2EE_IDENTITY_RESET:evt-interleave',
+          },
+        );
+
+        expect(e2eeAlerts, ['E2EE_IDENTITY_RESET:evt-interleave']);
+        expect(passwordAlerts, 0);
+      },
+    );
+
+    test('Profile memuat last_security_event dan kolom aman AuthRepository menyertakannya', () {
+      final now = DateTime.utc(2026, 12, 12).toIso8601String();
+      final p = Profile.fromJson({
+        'id': uid,
+        'username': 'u_b3',
+        'email': 'b3@mekaar.test',
+        'pin_hash': '',
+        'created_at': now,
+        'updated_at': now,
+        'last_security_event': 'E2EE_IDENTITY_RESET:abc',
+      });
+      expect(p.lastSecurityEvent, 'E2EE_IDENTITY_RESET:abc');
+      expect(p.toJson()['last_security_event'], 'E2EE_IDENTITY_RESET:abc');
+
+      final authRepoSrc = File(
+        'lib/data/repositories/auth_repository.dart',
+      ).readAsStringSync();
+      expect(authRepoSrc, contains('last_security_event'));
+    });
+
+    test('Struktural: seluruh pemanggil reset destruktif melewati jalur forceResetIdentity berpenanda', () {
+      final pinScreen = File('lib/features/auth/screens/pin_screen.dart').readAsStringSync();
+      final restoreSheet = File('lib/features/chat/widgets/chat_e2ee_restore_sheet.dart').readAsStringSync();
+      final authProvider = File('lib/features/auth/providers/auth_provider.dart').readAsStringSync();
+      final e2eeService = File('lib/data/services/e2ee_service.dart').readAsStringSync();
+
+      expect(pinScreen, contains('.forceResetIdentity()'));
+      expect(restoreSheet, contains('.forceResetIdentity()'));
+      expect(authProvider, contains('.forceResetAndPurgeOldMessages()'));
+      expect(e2eeService, contains(".select('id, last_security_event, e2ee_key_backup')"));
+      expect(e2eeService, contains('.maybeSingle()'));
+    });
+  });
+}

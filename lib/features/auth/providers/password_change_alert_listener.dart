@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:logger/logger.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solar_icons/solar_icons.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -26,6 +27,11 @@ enum SecurityAlertKind { passwordChanged, e2eeIdentityReset }
 class PasswordChangeAlertListener {
   static final Set<String> _localSecurityEventMarkers = <String>{};
 
+  static const String _kLastSeenSecurityEventPrefix =
+      'last_seen_security_event_';
+  static const String _kLocalSecurityEventsPrefix =
+      'local_security_event_markers_';
+
   /// Mendaftarkan penanda peristiwa keamanan yang dipicu oleh sesi lokal ini
   /// agar tidak memicu peringatan diri sendiri saat Realtime memantul kembali.
   static void registerLocalSecurityEvent(String marker) {
@@ -34,6 +40,115 @@ class PasswordChangeAlertListener {
       _localSecurityEventMarkers.remove(_localSecurityEventMarkers.first);
     }
     _localSecurityEventMarkers.add(marker);
+  }
+
+  /// Mencatat penanda peristiwa keamanan yang berasal dari sesi perangkat ini
+  /// secara persisten per [userId] agar pemeriksaan startup pasca-restart tidak
+  /// memperingatkan pembuat aksi sendiri (B-3).
+  static Future<void> recordLocalSecurityEventPersisted(
+    String userId,
+    String marker,
+  ) async {
+    if (marker.isEmpty) return;
+    registerLocalSecurityEvent(marker);
+    if (userId.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existing =
+          prefs.getStringList('$_kLocalSecurityEventsPrefix$userId') ??
+              <String>[];
+      final updated = <String>[
+        ...existing.where((e) => e != marker),
+        marker,
+      ];
+      if (updated.length > 32) {
+        updated.removeRange(0, updated.length - 32);
+      }
+      await prefs.setStringList('$_kLocalSecurityEventsPrefix$userId', updated);
+      await prefs.setString('$_kLastSeenSecurityEventPrefix$userId', marker);
+    } catch (_) {}
+  }
+
+  Future<void> _persistLastSeenSecurityEvent(
+    String? userId,
+    String marker,
+  ) async {
+    if (userId == null || userId.isEmpty || marker.isEmpty) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$_kLastSeenSecurityEventPrefix$userId', marker);
+    } catch (_) {}
+  }
+
+  /// Pemeriksaan startup offline-safe (B-3): membandingkan `last_security_event`
+  /// remote saat profil dimuat terhadap penanda terakhir yang dipersist per [userId].
+  /// Memicu alert tepat satu kali untuk event remote baru dan 0 kali pada restart
+  /// maupun untuk event yang berasal dari sesi perangkat ini sendiri.
+  Future<void> checkPersistedSecurityEventOnStartup({
+    required String userId,
+    required String? remoteEvent,
+  }) async {
+    if (_disposed ||
+        userId.isEmpty ||
+        remoteEvent == null ||
+        remoteEvent.isEmpty) {
+      return;
+    }
+
+    List<String> localMarkers = const <String>[];
+    String? lastSeen;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      localMarkers =
+          prefs.getStringList('$_kLocalSecurityEventsPrefix$userId') ??
+              const <String>[];
+      lastSeen = prefs.getString('$_kLastSeenSecurityEventPrefix$userId');
+    } catch (_) {}
+
+    if (_localSecurityEventMarkers.contains(remoteEvent) ||
+        localMarkers.contains(remoteEvent)) {
+      await _persistLastSeenSecurityEvent(userId, remoteEvent);
+      return;
+    }
+
+    if (lastSeen == remoteEvent) {
+      _handledSecurityEventMarkers.add(remoteEvent);
+      _lastHandledSecurityEventMarker = remoteEvent;
+      return;
+    }
+
+    final handledSet = <String>{
+      ..._handledSecurityEventMarkers,
+      if (lastSeen != null && lastSeen.isNotEmpty) lastSeen,
+      ?_lastHandledSecurityEventMarker,
+    };
+
+    final kind = classifySecurityEvent(
+      hasOldEventField: false,
+      oldEvent: null,
+      newEvent: remoteEvent,
+      handledMarkers: handledSet,
+    );
+
+    if (kind == SecurityAlertKind.passwordChanged) {
+      _lastHandledSecurityEventMarker = remoteEvent;
+      _handledSecurityEventMarkers.add(remoteEvent);
+      await _persistLastSeenSecurityEvent(userId, remoteEvent);
+      if (_triggerSecurityAlertOverride != null) {
+        await _triggerSecurityAlertOverride();
+      } else {
+        await _triggerSecurityAlert();
+      }
+    } else if (kind == SecurityAlertKind.e2eeIdentityReset) {
+      _lastHandledSecurityEventMarker = remoteEvent;
+      _handledSecurityEventMarkers.add(remoteEvent);
+      await _persistLastSeenSecurityEvent(userId, remoteEvent);
+      if (_triggerE2eeResetAlertOverride != null) {
+        await _triggerE2eeResetAlertOverride(remoteEvent);
+      } else {
+        await _triggerE2eeResetAlert();
+      }
+    }
   }
 
   @visibleForTesting
@@ -211,9 +326,13 @@ class PasswordChangeAlertListener {
       handledMarkers: handledSet,
     );
 
+    final targetUserId =
+        (newRecord['id'] as String?) ?? _ref?.read(supabaseServiceProvider).currentUserId;
+
     if (kind == SecurityAlertKind.passwordChanged && newEvent != null) {
       _lastHandledSecurityEventMarker = newEvent;
       _handledSecurityEventMarkers.add(newEvent);
+      await _persistLastSeenSecurityEvent(targetUserId, newEvent);
       if (_triggerSecurityAlertOverride != null) {
         await _triggerSecurityAlertOverride();
       } else {
@@ -223,6 +342,7 @@ class PasswordChangeAlertListener {
         newEvent != null) {
       _lastHandledSecurityEventMarker = newEvent;
       _handledSecurityEventMarkers.add(newEvent);
+      await _persistLastSeenSecurityEvent(targetUserId, newEvent);
       if (_triggerE2eeResetAlertOverride != null) {
         await _triggerE2eeResetAlertOverride(newEvent);
       } else {

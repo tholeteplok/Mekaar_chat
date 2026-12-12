@@ -51,6 +51,7 @@ class Profile {
   final String? legalHoldCaseRef;
   final String chatInvitationMode;
   final DateTime? usernameLastChangedAt;
+  final String? lastSecurityEvent;
 
   Profile({
     required this.id,
@@ -88,6 +89,7 @@ class Profile {
     this.legalHoldCaseRef,
     this.chatInvitationMode = 'approved_only',
     this.usernameLastChangedAt,
+    this.lastSecurityEvent,
   });
 
   bool get hasUsername => username.trim().isNotEmpty;
@@ -152,6 +154,7 @@ class Profile {
       usernameLastChangedAt: json['username_last_changed_at'] != null
           ? DateTime.parse(json['username_last_changed_at'] as String)
           : null,
+      lastSecurityEvent: json['last_security_event'] as String?,
     );
   }
 
@@ -191,6 +194,7 @@ class Profile {
       'legal_hold_case_ref': legalHoldCaseRef,
       'chat_invitation_mode': chatInvitationMode,
       'username_last_changed_at': usernameLastChangedAt?.toIso8601String(),
+      'last_security_event': lastSecurityEvent,
     };
   }
 
@@ -229,6 +233,7 @@ class Profile {
     String? legalHoldCaseRef,
     String? chatInvitationMode,
     DateTime? usernameLastChangedAt,
+    String? lastSecurityEvent,
   }) {
     return Profile(
       id: id ?? this.id,
@@ -267,6 +272,7 @@ class Profile {
       chatInvitationMode: chatInvitationMode ?? this.chatInvitationMode,
       usernameLastChangedAt:
           usernameLastChangedAt ?? this.usernameLastChangedAt,
+      lastSecurityEvent: lastSecurityEvent ?? this.lastSecurityEvent,
     );
   }
 }

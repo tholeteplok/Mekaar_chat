@@ -258,28 +258,63 @@ class E2eeService {
   /// Reset identitas E2EE secara sadar (user memilih ini karena lupa PIN).
   /// Urutan fail-closed (T-E1-5):
   /// 1. Daftarkan & tulis penanda `E2EE_IDENTITY_RESET:<uuid>` ke
-  ///    `profiles.last_security_event` TERLEBIH DAHULU (bila gagal, batalkan
-  ///    reset agar backup & kunci lokal lama tidak hilang).
+  ///    `profiles.last_security_event` TERLEBIH DAHULU lalu verifikasi
+  ///    hasil update `.select().maybeSingle()` (bila 0 baris / gagal / tidak
+  ///    cocok, batalkan reset agar backup & kunci lokal lama tidak hilang).
   /// 2. Reset Ed25519 & X25519 lokal lalu publikasikan kunci publik baru.
-  /// 3. Kosongkan backup lama di server (`e2ee_key_backup = null`).
-  Future<void> forceResetIdentity() async {
-    final userId = _supabase.currentUserId;
-    if (userId == null) return;
+  /// 3. Kosongkan backup lama di server (`e2ee_key_backup = null`) dengan
+  ///    verifikasi baris kembali.
+  Future<void> forceResetIdentity({
+    @visibleForTesting String? userIdForTest,
+    @visibleForTesting
+    Future<Map<String, dynamic>?> Function(
+      String userId,
+      Map<String, dynamic> patch,
+    )?
+        profilePatchForTest,
+    @visibleForTesting Future<void> Function(String userId)? deleteLocalKeyForTest,
+    @visibleForTesting
+    Future<void> Function(String userId)? resetGroupIdentityForTest,
+    @visibleForTesting Future<void> Function(String userId)? publishIdentityForTest,
+  }) async {
+    final userId = userIdForTest ?? _supabase.currentUserId;
+    if (userId == null || userId.isEmpty) return;
 
     _logger.w('⚠️ Force reset E2EE identity for user $userId — '
         'pesan lama tidak akan bisa dibaca lagi.');
 
     final eventMarker = _generateE2eeResetEventMarker();
-    PasswordChangeAlertListener.registerLocalSecurityEvent(eventMarker);
-    await _supabase.client
-        .from('profiles')
-        .update({'last_security_event': eventMarker})
-        .eq('id', userId);
+    await PasswordChangeAlertListener.recordLocalSecurityEventPersisted(
+      userId,
+      eventMarker,
+    );
 
-    // Hapus kunci lokal lama (jika ada) hanya setelah penanda event tertulis
-    try {
-      await _secureStorage.delete(key: _storageKeyFor(userId));
-    } catch (_) {}
+    final patchFn = profilePatchForTest ??
+        (String uid, Map<String, dynamic> patch) async {
+          return await _supabase.client
+              .from('profiles')
+              .update(patch)
+              .eq('id', uid)
+              .select('id, last_security_event, e2ee_key_backup')
+              .maybeSingle();
+        };
+
+    final markerRow = await patchFn(userId, {'last_security_event': eventMarker});
+    if (markerRow == null ||
+        markerRow['last_security_event'] != eventMarker) {
+      throw StateError(
+        'Penulisan penanda reset keamanan mengembalikan 0 baris atau tidak cocok. Reset identitas dibatalkan agar kunci dan backup lama tetap utuh.',
+      );
+    }
+
+    // Hapus kunci lokal lama (jika ada) hanya setelah penanda event terverifikasi di server
+    if (deleteLocalKeyForTest != null) {
+      await deleteLocalKeyForTest(userId);
+    } else {
+      try {
+        await _secureStorage.delete(key: _storageKeyFor(userId));
+      } catch (_) {}
+    }
 
     // Bersihkan state
     _identity = null;
@@ -288,16 +323,26 @@ class E2eeService {
     _needsRestore = false;
 
     // Reset kunci Ed25519 identitas grup sebelum mempublikasikan kunci publik baru
-    await GroupE2eeService.instance.resetIdentity(userId: userId);
+    if (resetGroupIdentityForTest != null) {
+      await resetGroupIdentityForTest(userId);
+    } else {
+      await GroupE2eeService.instance.resetIdentity(userId: userId);
+    }
 
     // Generate & publikasikan kunci baru (propagate kegagalan)
-    await _generateAndPublishIdentity(userId, rethrowOnFailure: true);
+    if (publishIdentityForTest != null) {
+      await publishIdentityForTest(userId);
+    } else {
+      await _generateAndPublishIdentity(userId, rethrowOnFailure: true);
+    }
 
-    // Hapus backup lama di server (sudah tidak cocok dengan kunci baru)
-    await _supabase.client
-        .from('profiles')
-        .update({'e2ee_key_backup': null})
-        .eq('id', userId);
+    // Hapus backup lama di server & verifikasi baris benar-benar terbarui
+    final backupRow = await patchFn(userId, {'e2ee_key_backup': null});
+    if (backupRow == null || backupRow['e2ee_key_backup'] != null) {
+      throw StateError(
+        'Pengosongan e2ee_key_backup mengembalikan 0 baris atau gagal terverifikasi.',
+      );
+    }
   }
 
   Future<void> _publishPublicKeyIfNeeded({

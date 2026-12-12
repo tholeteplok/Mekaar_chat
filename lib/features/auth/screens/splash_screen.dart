@@ -13,6 +13,7 @@ import '../../chat/providers/call_state_provider.dart';
 import '../../sos/providers/sos_provider.dart';
 import '../providers/auth_provider.dart';
 import '../providers/auto_lock_provider.dart';
+import '../providers/password_change_alert_listener.dart';
 import '../services/master_session_bootstrap.dart';
 
 class SplashScreen extends ConsumerStatefulWidget {
@@ -148,7 +149,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
       if (!mounted) return;
       if (freshProfile != null) {
         authNotifier.setProfileSilently(freshProfile);
+        await ref
+            .read(passwordChangeAlertListenerProvider)
+            .checkPersistedSecurityEventOnStartup(
+              userId: freshProfile.id,
+              remoteEvent: freshProfile.lastSecurityEvent,
+            );
       }
+      if (!mounted) return;
       final effectiveProfile = freshProfile ?? authState.profile;
 
       // 1. Suspension Lockout Check (dengan SOS immunity guard)

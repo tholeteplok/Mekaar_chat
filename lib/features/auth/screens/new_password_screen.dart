@@ -12,6 +12,7 @@ import '../../../core/widgets/custom_app_bar.dart';
 import '../../../core/widgets/mekaar_scaffold.dart';
 import '../../../core/widgets/mekaar_snackbar.dart';
 import '../providers/auth_provider.dart';
+import '../providers/password_change_alert_listener.dart';
 
 class NewPasswordScreen extends ConsumerStatefulWidget {
   final Future<void> Function(String newPassword)? onUpdatePassword;
@@ -94,15 +95,22 @@ class _NewPasswordScreenState extends ConsumerState<NewPasswordScreen> {
           UserAttributes(password: trimmedPassword),
         );
 
-        // PM-08: Kirim sinyal peristiwa keamanan unik ke perangkat lain sebelum mencabut seluruh sesi
+        // PM-08 & B-3: Kirim sinyal peristiwa keamanan unik & catat lokal
+        // agar pembuat perubahan kata sandi tidak memicu alert ke diri sendiri saat restart.
         if (uid != null && uid.isNotEmpty) {
           final eventMarker =
               'PASSWORD_CHANGED:${DateTime.now().toUtc().microsecondsSinceEpoch}';
+          await PasswordChangeAlertListener.recordLocalSecurityEventPersisted(
+            uid,
+            eventMarker,
+          );
           try {
             await client
                 .from('profiles')
                 .update({'last_security_event': eventMarker})
-                .eq('id', uid);
+                .eq('id', uid)
+                .select('last_security_event')
+                .maybeSingle();
           } catch (_) {}
         }
       }
