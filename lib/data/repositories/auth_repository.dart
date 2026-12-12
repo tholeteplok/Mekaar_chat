@@ -833,16 +833,30 @@ class AuthRepository {
       debugPrint('DeleteAccount wipe LocalMessageDatabase warning: $e');
     }
 
-    try {
-      await LocalVaultDatabase.instance.wipeAllSpaces(userId: userId);
-    } catch (e) {
-      debugPrint('DeleteAccount wipe LocalVaultDatabase warning: $e');
-    }
-
-    if (userId != null && userId.isNotEmpty) {
+    final cleanUserId = userId?.trim();
+    if (cleanUserId == null || cleanUserId.isEmpty) {
+      debugPrint(
+        'DeleteAccount wipe WARN: userId kosong — melewatkan wipe brankas & secret per-UID (fail-closed B-7).',
+      );
+    } else {
       try {
-        await DatabaseKeyService.instance.wipeScopedSecretsForUser(userId);
-      } catch (_) {}
+        final wipeResult = await LocalVaultDatabase.instance.wipeAllSpaces(
+          userId: cleanUserId,
+        );
+        if (!wipeResult.complete) {
+          debugPrint(
+            'DeleteAccount wipe Vault parsial: failedPaths=${wipeResult.failedPaths}, secretsWipeFailed=${wipeResult.secretsWipeFailed}',
+          );
+        }
+      } catch (e) {
+        debugPrint('DeleteAccount wipe LocalVaultDatabase warning: $e');
+      }
+
+      try {
+        await DatabaseKeyService.instance.wipeScopedSecretsForUser(cleanUserId);
+      } catch (e) {
+        debugPrint('DeleteAccount wipeScopedSecretsForUser warning: $e');
+      }
     }
 
     try {

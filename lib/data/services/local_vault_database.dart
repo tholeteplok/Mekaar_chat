@@ -11,6 +11,25 @@ import 'aegis_stream_cipher_service.dart';
 import 'database_key_service.dart';
 import 'supabase_service.dart';
 
+/// Hasil penghapusan brankas per-UID agar kegagalan parsial terlaporkan (B-7).
+class VaultWipeResult {
+  final String userId;
+  final int deletedDbFiles;
+  final int deletedVaultFiles;
+  final List<String> failedPaths;
+  final bool secretsWipeFailed;
+
+  const VaultWipeResult({
+    required this.userId,
+    required this.deletedDbFiles,
+    required this.deletedVaultFiles,
+    required this.failedPaths,
+    required this.secretsWipeFailed,
+  });
+
+  bool get complete => failedPaths.isEmpty && !secretsWipeFailed;
+}
+
 /// Database SQLite lokal terenkripsi (SQLCipher AES-256) untuk Brankas Berkas 3-Jalur.
 ///
 /// Fitur Keamanan:
@@ -32,6 +51,14 @@ class LocalVaultDatabase {
   Completer<Database>? _dbInitCompleter;
   VaultSpace _activeSpace = VaultSpace.master;
   String? _activeUserId;
+
+  @visibleForTesting
+  String? Function()? sessionUserIdResolverForTest;
+
+  @visibleForTesting
+  void setActiveUserIdForTest(String? uid) {
+    _activeUserId = uid;
+  }
 
   /// Menstandarkan segmen ID akun untuk penamaan berkas & direktori brankas.
   static String? sanitizeUserId(String? userId) {
@@ -64,6 +91,9 @@ class LocalVaultDatabase {
   String? _resolveEffectiveUserId(String? explicitUserId) {
     final clean = explicitUserId?.trim();
     if (clean != null && clean.isNotEmpty) return clean;
+    if (sessionUserIdResolverForTest != null) {
+      return sessionUserIdResolverForTest!();
+    }
     if (SupabaseService.isInitialized) {
       return SupabaseService().currentUserId;
     }
@@ -608,25 +638,34 @@ class LocalVaultDatabase {
 
   /// Menghapus seluruh berkas database SQLCipher brankas (Master, Guest, Duress)
   /// beserta folder berkas brankas terenkripsi (`vault_files/<uid>/`) saat hapus akun.
-  /// FAIL-CLOSED (T-E3-4): menolak keras jika [userId] kosong/null agar tidak
-  /// pernah menghapus pohon `vault_files/` milik akun lain pada perangkat yang sama.
-  Future<void> wipeAllSpaces({
-    String? userId,
+  /// FAIL-CLOSED (T-E3-4, B-7): mewajibkan [userId] eksplisit non-kosong (trim)
+  /// tanpa fallback sesi aktif/`_activeUserId` agar tidak pernah menyentuh akun lain.
+  Future<VaultWipeResult> wipeAllSpaces({
+    required String? userId,
     String? databasesDirPath,
     String? appDocsDirPath,
   }) async {
-    final effectiveUserId = _resolveEffectiveUserId(userId ?? _activeUserId);
+    final effectiveUserId = userId?.trim();
     final safeUid = sanitizeUserId(effectiveUserId);
-    if (effectiveUserId == null || safeUid == null) {
+    if (effectiveUserId == null ||
+        effectiveUserId.isEmpty ||
+        safeUid == null) {
       throw StateError(
-        'wipeAllSpaces ditolak: userId wajib tersedia untuk mencegah penghapusan data akun lain.',
+        'wipeAllSpaces ditolak: userId eksplisit non-kosong wajib diberikan (tanpa fallback sesi) untuk mencegah penghapusan data akun lain.',
       );
     }
 
-    try {
-      await close();
-    } catch (e) {
-      _logger.w('Gagal menutup koneksi brankas saat wipe: $e');
+    final failedPaths = <String>[];
+    var deletedDbFiles = 0;
+    var deletedVaultFiles = 0;
+    var secretsWipeFailed = false;
+
+    if (_activeUserId == null || _activeUserId == effectiveUserId) {
+      try {
+        await close();
+      } catch (e) {
+        _logger.w('Gagal menutup koneksi brankas saat wipe ($safeUid): $e');
+      }
     }
 
     try {
@@ -645,11 +684,22 @@ class LocalVaultDatabase {
               if (await file.exists()) {
                 await file.delete();
               }
+              if (await file.exists()) {
+                failedPaths.add(file.path);
+              } else {
+                deletedDbFiles++;
+              }
             }
-          } catch (_) {}
+          } catch (e) {
+            _logger.w('Gagal menghapus berkas DB brankas ${file.path}: $e');
+            failedPaths.add(file.path);
+          }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      _logger.w('Gagal mengakses direktori DB brankas saat wipe ($safeUid): $e');
+      failedPaths.add('databases:$safeUid');
+    }
 
     try {
       final resolvedAppDocs =
@@ -663,20 +713,51 @@ class LocalVaultDatabase {
           if (entity is File) {
             try {
               await AegisShredderService.instance.shredFile(entity.path);
-            } catch (_) {}
+              if (!await entity.exists()) {
+                deletedVaultFiles++;
+              }
+            } catch (e) {
+              _logger.w('Gagal shred berkas brankas ${entity.path}: $e');
+              failedPaths.add(entity.path);
+            }
           }
         }
         if (await vaultRoot.exists()) {
-          await vaultRoot.delete(recursive: true);
+          try {
+            await vaultRoot.delete(recursive: true);
+          } catch (e) {
+            _logger.w('Gagal menghapus direktori brankas ${vaultRoot.path}: $e');
+            failedPaths.add(vaultRoot.path);
+          }
         }
       }
-    } catch (_) {}
+    } catch (e) {
+      _logger.w('Gagal mengakses direktori berkas brankas ($safeUid): $e');
+      failedPaths.add('vault_files:$safeUid');
+    }
 
     try {
       await DatabaseKeyService.instance.wipeScopedSecretsForUser(
         effectiveUserId,
       );
-    } catch (_) {}
+    } catch (e) {
+      _logger.w('Gagal menghapus secret kunci brankas ($safeUid): $e');
+      secretsWipeFailed = true;
+    }
+
+    final result = VaultWipeResult(
+      userId: effectiveUserId,
+      deletedDbFiles: deletedDbFiles,
+      deletedVaultFiles: deletedVaultFiles,
+      failedPaths: List<String>.unmodifiable(failedPaths),
+      secretsWipeFailed: secretsWipeFailed,
+    );
+    if (!result.complete) {
+      _logger.w(
+        'wipeAllSpaces ($safeUid) selesai parsial: failedPaths=${result.failedPaths}, secretsWipeFailed=${result.secretsWipeFailed}',
+      );
+    }
+    return result;
   }
 
   @visibleForTesting

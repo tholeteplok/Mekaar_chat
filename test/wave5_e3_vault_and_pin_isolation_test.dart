@@ -344,5 +344,91 @@ void main() {
       await vaultLockB.initialized;
       expect(vaultLockB.state, isTrue);
     });
+
+    test("B-7 regresi: sesi aktif B + wipeAllSpaces('') dan (null) dan ('   ') menolak, berkas B utuh", () async {
+      final tmpRoot = await Directory.systemTemp.createTemp('mekaar_b7_wipe_test_');
+      addTearDown(() async {
+        LocalVaultDatabase.instance.sessionUserIdResolverForTest = null;
+        LocalVaultDatabase.instance.setActiveUserIdForTest(null);
+        if (await tmpRoot.exists()) {
+          await tmpRoot.delete(recursive: true);
+        }
+      });
+
+      final dbDir = Directory('${tmpRoot.path}/dbs')..createSync(recursive: true);
+      final appDocsDir = Directory('${tmpRoot.path}/docs')..createSync(recursive: true);
+
+      // Siapkan DB & berkas milik akun A dan akun B
+      final dirA = Directory(LocalVaultDatabase.scopedVaultFilesPath(appDocsDir.path, VaultSpace.master, 'uidA'))
+        ..createSync(recursive: true);
+      final fileA = File('${dirA.path}/item_a.aegis')..writeAsBytesSync([1, 2, 3]);
+      final dbA = File('${dbDir.path}/${LocalVaultDatabase.scopedDbFileName(VaultSpace.master, 'uidA')}')
+        ..writeAsBytesSync([4, 5, 6]);
+
+      final dirB = Directory(LocalVaultDatabase.scopedVaultFilesPath(appDocsDir.path, VaultSpace.master, 'uidB'))
+        ..createSync(recursive: true);
+      final fileB = File('${dirB.path}/item_b.aegis')..writeAsBytesSync([7, 8, 9]);
+      final dbB = File('${dbDir.path}/${LocalVaultDatabase.scopedDbFileName(VaultSpace.master, 'uidB')}')
+        ..writeAsBytesSync([10, 11, 12]);
+
+      FlutterSecureStorage.setMockInitialValues({
+        'vault_pinless_master_unlock_v1_uidA': '{"db_key":"kA","aegis_key_b64":"aA"}',
+        'vault_pinless_master_unlock_v1_uidB': '{"db_key":"kB","aegis_key_b64":"aB"}',
+      });
+
+      // Simulasikan sesi aktif B (baik di Supabase resolver maupun _activeUserId brankas)
+      LocalVaultDatabase.instance.sessionUserIdResolverForTest = () => 'uidB';
+      LocalVaultDatabase.instance.setActiveUserIdForTest('uidB');
+
+      // Contoh tandingan perilaku lama: jika memakai fallback (userId ?? _activeUserId) -> session resolver,
+      // string kosong/null akan jatuh ke uidB; perilaku B-7 WAJIB menolak keras untuk '', null, dan '   '.
+      for (final badUid in <String?>['', null, '   ', '\t\n']) {
+        await expectLater(
+          () => LocalVaultDatabase.instance.wipeAllSpaces(
+            userId: badUid,
+            databasesDirPath: dbDir.path,
+            appDocsDirPath: appDocsDir.path,
+          ),
+          throwsStateError,
+          reason: 'UID invalid ($badUid) saat sesi B aktif tidak boleh menyentuh brankas B',
+        );
+      }
+
+      expect(fileB.existsSync(), isTrue);
+      expect(dbB.existsSync(), isTrue);
+      expect(fileA.existsSync(), isTrue);
+      expect(dbA.existsSync(), isTrue);
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'vault_pinless_master_unlock_v1_uidB'),
+        isNotNull,
+      );
+
+      // DatabaseKeyService.clearPinlessMasterVaultUnlock dengan '' eksplisit juga menolak
+      await expectLater(
+        () => DatabaseKeyService.instance.clearPinlessMasterVaultUnlock(userId: ''),
+        throwsStateError,
+      );
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'vault_pinless_master_unlock_v1_uidB'),
+        isNotNull,
+      );
+
+      // Wipe dengan UID eksplisit valid ('  uidA  ') berhasil terisolasi dan berkas B tetap utuh
+      final result = await LocalVaultDatabase.instance.wipeAllSpaces(
+        userId: '  uidA  ',
+        databasesDirPath: dbDir.path,
+        appDocsDirPath: appDocsDir.path,
+      );
+      expect(result.complete, isTrue);
+      expect(result.userId, equals('uidA'));
+      expect(fileA.existsSync(), isFalse);
+      expect(dbA.existsSync(), isFalse);
+      expect(fileB.existsSync(), isTrue);
+      expect(dbB.existsSync(), isTrue);
+      expect(
+        await MekaarSecureStorage.instance.read(key: 'vault_pinless_master_unlock_v1_uidB'),
+        isNotNull,
+      );
+    });
   });
 }

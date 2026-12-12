@@ -405,10 +405,19 @@ class DatabaseKeyService {
   }
 
   /// Menghapus material buka-otomatis Brankas Master dari Hardware Keystore.
+  /// Fail-closed bila [userId] eksplisit diberikan sebagai string kosong/spasi.
   Future<void> clearPinlessMasterVaultUnlock({String? userId}) async {
-    try {
-      await _secureStorage.delete(key: _pinlessStorageKeyFor(userId: userId));
-    } catch (_) {}
+    if (userId != null && userId.trim().isEmpty) {
+      throw StateError(
+        'clearPinlessMasterVaultUnlock ditolak: userId eksplisit tidak boleh kosong.',
+      );
+    }
+    final resolvedUid = _sanitizeUid(_resolveEffectiveUserId(userId));
+    if (resolvedUid == null) {
+      _logger.w('clearPinlessMasterVaultUnlock dilewati: tidak ada userId aktif.');
+      return;
+    }
+    await _secureStorage.delete(key: '${_pinlessMasterVaultPinKey}_$resolvedUid');
   }
 
   /// Memigrasikan salt brankas & material pinless legacy (unscoped) ke namespace
@@ -465,10 +474,15 @@ class DatabaseKeyService {
     }
   }
 
-  /// Menghapus seluruh salt & pinless secret milik [userId] saat penghapusan akun (T-E3-4).
+  /// Menghapus seluruh salt & pinless secret milik [userId] saat penghapusan akun (T-E3-4, B-7).
   Future<void> wipeScopedSecretsForUser(String userId) async {
     final safeUid = _sanitizeUid(userId);
-    if (safeUid == null) return;
+    if (safeUid == null) {
+      throw StateError(
+        'wipeScopedSecretsForUser ditolak: userId eksplisit non-kosong wajib diberikan.',
+      );
+    }
+    Object? firstError;
     for (final base in const [
       _pinlessMasterVaultPinKey,
       _masterVaultSaltStorageKey,
@@ -477,7 +491,13 @@ class DatabaseKeyService {
     ]) {
       try {
         await _secureStorage.delete(key: '${base}_$safeUid');
-      } catch (_) {}
+      } catch (e) {
+        firstError ??= e;
+        _logger.w('Gagal menghapus secret ${base}_$safeUid: $e');
+      }
+    }
+    if (firstError != null) {
+      throw StateError('Gagal menghapus sebagian secret brankas untuk $safeUid: $firstError');
     }
   }
 
